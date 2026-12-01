@@ -1,0 +1,6 @@
+{
+  "name": "MeshPilot",
+  "description": "Network diagnostics, website monitoring, and security analysis core system powered by Geekflare API and Firebase.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

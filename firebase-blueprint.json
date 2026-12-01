@@ -1,0 +1,589 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated MeshPilot operator and customer profile.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Authentication UID"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 320,
+          "description": "Verified operator email address"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 128,
+          "description": "Operator display name"
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 512,
+          "description": "Profile avatar URL"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "suspended"],
+          "maxLength": 16,
+          "description": "Account operational status managed by administrators"
+        },
+        "internalNotes": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "Admin-only internal notes attached to customer profile"
+        },
+        "assignedAdminId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of assigned administrator"
+        },
+        "emailVerified": {
+          "type": "boolean",
+          "description": "Whether Firebase Auth verified the user email"
+        },
+        "planId": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Active plan identifier summary"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when user profile was created"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last profile update"
+        }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized MeshPilot administrator with enforced RBAC role and optional assigned users.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 320
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "role": {
+          "type": "string",
+          "enum": ["super_admin", "admin", "support_admin"],
+          "maxLength": 24
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "suspended"],
+          "maxLength": 16
+        },
+        "assignedUserIds": {
+          "type": "array",
+          "description": "Bounded list of assigned customer UIDs (up to 100)"
+        },
+        "twoFactorEnabled": {
+          "type": "boolean"
+        },
+        "createdByUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "inviteId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "status", "assignedUserIds", "twoFactorEnabled", "createdAt", "updatedAt"]
+    },
+    "AdminInvite": {
+      "title": "AdminInvite",
+      "description": "Super Admin issued invitation allowing an invited Google account to claim a specific admin role.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 320 },
+        "displayName": { "type": "string", "maxLength": 128 },
+        "role": { "type": "string", "enum": ["super_admin", "admin", "support_admin"], "maxLength": 24 },
+        "assignedUserIds": { "type": "array" },
+        "status": { "type": "string", "enum": ["pending", "claimed", "revoked"], "maxLength": 16 },
+        "invitedByUid": { "type": "string", "maxLength": 128 },
+        "invitedByEmail": { "type": "string", "maxLength": 320 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "displayName", "role", "assignedUserIds", "status", "invitedByUid", "invitedByEmail", "createdAt", "updatedAt"]
+    },
+    "ScanRecord": {
+      "title": "ScanRecord",
+      "description": "Completed or failed diagnostic scan returned by Geekflare API.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tool": { "type": "string", "enum": ["dns", "status", "redirect", "brokenlink", "openport", "tls", "ping", "loadtime"], "maxLength": 32 },
+        "target": { "type": "string", "maxLength": 512 },
+        "status": { "type": "string", "enum": ["success", "failed"], "maxLength": 16 },
+        "durationMs": { "type": "number" },
+        "creditsUsed": { "type": "number" },
+        "httpStatus": { "type": "number" },
+        "findingsCount": { "type": "number" },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "errorMessage": { "type": "string", "maxLength": 1000 },
+        "results": { "type": "object" },
+        "aiAnalysis": { "type": "string", "maxLength": 8000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "tool", "target", "status", "durationMs", "creditsUsed", "findingsCount", "summary", "results", "createdAt"]
+    },
+    "AuthorizedTarget": {
+      "title": "AuthorizedTarget",
+      "description": "Domain, hostname, or IP attested by the operator as authorized for active security scanning.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "target": { "type": "string", "maxLength": 255 },
+        "label": { "type": "string", "maxLength": 120 },
+        "attestation": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "target", "label", "attestation", "createdAt"]
+    },
+    "ApiUsageSummary": {
+      "title": "ApiUsageSummary",
+      "description": "Cumulative API scan and credit consumption metrics per operator.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "totalScans": { "type": "number" },
+        "totalCreditsUsed": { "type": "number" },
+        "lastCreditsRemaining": { "type": "number" },
+        "lastTool": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "totalScans", "totalCreditsUsed", "lastTool", "updatedAt"]
+    },
+    "PricingPlan": {
+      "title": "PricingPlan",
+      "description": "Database-configurable MeshPilot subscription plan and usage limits.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 64 },
+        "audience": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 500 },
+        "monthlyPriceInr": { "type": "number" },
+        "annualPriceInr": { "type": "number" },
+        "toolsIncluded": { "type": "array" },
+        "monthlyScanLimit": { "type": "number" },
+        "monitoredWebsitesLimit": { "type": "number" },
+        "scanHistoryDays": { "type": "number" },
+        "reportGenerationLimit": { "type": "number" },
+        "teamMembersLimit": { "type": "number" },
+        "apiAccessEnabled": { "type": "boolean" },
+        "reportAvailability": { "type": "string", "maxLength": 120 },
+        "supportLevel": { "type": "string", "maxLength": 120 },
+        "highlighted": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "active": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "disabled", "archived"], "maxLength": 16 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "name", "audience", "monthlyPriceInr", "annualPriceInr",
+        "toolsIncluded", "monthlyScanLimit", "monitoredWebsitesLimit",
+        "scanHistoryDays", "reportAvailability", "supportLevel",
+        "highlighted", "sortOrder", "active", "updatedAt"
+      ]
+    },
+    "UserSubscription": {
+      "title": "UserSubscription",
+      "description": "Customer subscription record linking a user to a pricing plan and billing lifecycle.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 320 },
+        "planId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "planName": { "type": "string", "maxLength": 64 },
+        "billingCycle": { "type": "string", "enum": ["monthly", "annual", "manual"], "maxLength": 16 },
+        "status": { "type": "string", "enum": ["active", "expired", "cancelled", "trial", "suspended"], "maxLength": 24 },
+        "startDate": { "type": "string", "maxLength": 64 },
+        "renewalDate": { "type": "string", "maxLength": 64 },
+        "autoRenew": { "type": "boolean" },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "updatedByEmail": { "type": "string", "maxLength": 320 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "userEmail", "planId", "planName", "billingCycle", "status", "startDate", "renewalDate", "autoRenew", "createdAt", "updatedAt"]
+    },
+    "PaymentTransaction": {
+      "title": "PaymentTransaction",
+      "description": "Verified Razorpay payment, failure, or refund record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 320 },
+        "subscriptionId": { "type": "string", "maxLength": 128 },
+        "planId": { "type": "string", "maxLength": 64 },
+        "planName": { "type": "string", "maxLength": 64 },
+        "gateway": { "type": "string", "enum": ["razorpay"], "maxLength": 24 },
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "orderId": { "type": "string", "maxLength": 128 },
+        "amountInr": { "type": "number" },
+        "currency": { "type": "string", "enum": ["INR"], "maxLength": 8 },
+        "paymentMethod": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["captured", "failed", "refunded", "partially_refunded", "pending"], "maxLength": 32 },
+        "refundAmountInr": { "type": "number" },
+        "refundReason": { "type": "string", "maxLength": 500 },
+        "invoiceNumber": { "type": "string", "maxLength": 64 },
+        "failureReason": { "type": "string", "maxLength": 500 },
+        "webhookVerified": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "userEmail", "gateway", "transactionId", "amountInr", "currency", "paymentMethod", "status", "webhookVerified", "createdAt", "updatedAt"]
+    },
+    "MonitoredWebsite": {
+      "title": "MonitoredWebsite",
+      "description": "Customer-monitored domain configuration and scheduling state.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 320 },
+        "domain": { "type": "string", "maxLength": 255 },
+        "label": { "type": "string", "maxLength": 120 },
+        "status": { "type": "string", "enum": ["active", "paused", "suspended"], "maxLength": 16 },
+        "scheduleFrequency": { "type": "string", "enum": ["manual", "hourly", "daily", "weekly"], "maxLength": 16 },
+        "associatedTools": { "type": "array" },
+        "lastScanAt": { "type": "string", "maxLength": 64 },
+        "nextScanAt": { "type": "string", "maxLength": 64 },
+        "lastHealthStatus": { "type": "string", "enum": ["healthy", "warning", "down", "unknown"], "maxLength": 16 },
+        "lastResponseMs": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "domain", "label", "status", "scheduleFrequency", "associatedTools", "createdAt", "updatedAt"]
+    },
+    "NotificationLog": {
+      "title": "NotificationLog",
+      "description": "Notification alert delivery attempt and status log.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 320 },
+        "channel": { "type": "string", "enum": ["email"], "maxLength": 16 },
+        "category": { "type": "string", "enum": ["downtime", "tls_expiry", "dns_change", "broken_link", "scan_failure", "scheduled_scan", "maintenance"], "maxLength": 32 },
+        "recipient": { "type": "string", "maxLength": 320 },
+        "subject": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["sent", "failed", "queued"], "maxLength": 16 },
+        "errorMessage": { "type": "string", "maxLength": 500 },
+        "relatedTarget": { "type": "string", "maxLength": 255 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "channel", "category", "recipient", "subject", "status", "createdAt"]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Customer support request with admin assignment, priority, and workflow status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userEmail": { "type": "string", "maxLength": 320 },
+        "userName": { "type": "string", "maxLength": 128 },
+        "subject": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "enum": ["Technical", "Billing", "Security", "API", "Account"], "maxLength": 32 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "status": { "type": "string", "enum": ["Open", "In Progress", "Waiting for Customer", "Resolved", "Closed"], "maxLength": 32 },
+        "priority": { "type": "string", "enum": ["Low", "Medium", "High", "Urgent"], "maxLength": 16 },
+        "assignedAdminUid": { "type": "string", "maxLength": 128 },
+        "assignedAdminEmail": { "type": "string", "maxLength": 320 },
+        "internalNotes": { "type": "string", "maxLength": 4000 },
+        "lastReplyAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "userId", "userEmail", "userName", "subject", "category", "description", "status", "priority", "createdAt", "updatedAt"]
+    },
+    "SupportTicketReply": {
+      "title": "SupportTicketReply",
+      "description": "Reply or admin-only internal note attached to a support ticket.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ticketId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorEmail": { "type": "string", "maxLength": 320 },
+        "authorName": { "type": "string", "maxLength": 128 },
+        "authorRole": { "type": "string", "enum": ["customer", "super_admin", "admin", "support_admin"], "maxLength": 24 },
+        "message": { "type": "string", "maxLength": 4000 },
+        "isInternal": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ticketId", "authorUid", "authorEmail", "authorName", "authorRole", "message", "isInternal", "createdAt"]
+    },
+    "CouponCode": {
+      "title": "CouponCode",
+      "description": "Promotional discount coupon configuration.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "code": { "type": "string", "maxLength": 32 },
+        "discountType": { "type": "string", "enum": ["percentage", "fixed"], "maxLength": 16 },
+        "discountValue": { "type": "number" },
+        "minPurchaseInr": { "type": "number" },
+        "maxRedemptions": { "type": "number" },
+        "redemptionCount": { "type": "number" },
+        "applicablePlanIds": { "type": "array" },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "active": { "type": "boolean" },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "code", "discountType", "discountValue", "minPurchaseInr", "maxRedemptions", "redemptionCount", "applicablePlanIds", "expiresAt", "active", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "CouponRedemption": {
+      "title": "CouponRedemption",
+      "description": "Historical log of promotional coupon usage.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "couponId": { "type": "string", "maxLength": 128 },
+        "code": { "type": "string", "maxLength": 32 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userEmail": { "type": "string", "maxLength": 320 },
+        "planId": { "type": "string", "maxLength": 64 },
+        "discountAppliedInr": { "type": "number" },
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "couponId", "code", "userId", "userEmail", "planId", "discountAppliedInr", "createdAt"]
+    },
+    "Announcement": {
+      "title": "Announcement",
+      "description": "Platform notice targeted to all users, specific plans, or specific user groups.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 2000 },
+        "severity": { "type": "string", "enum": ["info", "warning", "critical"], "maxLength": 16 },
+        "targetType": { "type": "string", "enum": ["all", "plans", "users"], "maxLength": 16 },
+        "targetPlanIds": { "type": "array" },
+        "targetUserIds": { "type": "array" },
+        "scheduledAt": { "type": "string", "maxLength": 64 },
+        "expiresAt": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["draft", "scheduled", "published", "expired"], "maxLength": 16 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdByEmail": { "type": "string", "maxLength": 320 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "message", "severity", "targetType", "targetPlanIds", "targetUserIds", "status", "createdByUid", "createdByEmail", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable administrative audit trail recording sensitive actions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "maxLength": 320 },
+        "actorRole": { "type": "string", "enum": ["super_admin", "admin", "support_admin"], "maxLength": 24 },
+        "action": { "type": "string", "maxLength": 80 },
+        "targetType": { "type": "string", "maxLength": 64 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 1000 },
+        "metadata": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "actorEmail", "actorRole", "action", "targetType", "targetId", "summary", "createdAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "Global platform configuration managed strictly by Super Admin.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "platformName": { "type": "string", "maxLength": 64 },
+        "supportEmail": { "type": "string", "maxLength": 320 },
+        "brandTagline": { "type": "string", "maxLength": 160 },
+        "registrationEnabled": { "type": "boolean" },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string", "maxLength": 500 },
+        "enforceEmailVerification": { "type": "boolean" },
+        "requireAdmin2FA": { "type": "boolean" },
+        "sessionTimeoutMinutes": { "type": "number" },
+        "maxFailedLogins": { "type": "number" },
+        "defaultApiTimeoutMs": { "type": "number" },
+        "reportRetentionDays": { "type": "number" },
+        "defaultReportFormats": { "type": "array" },
+        "emailAlertsEnabled": { "type": "boolean" },
+        "downtimeAlertsEnabled": { "type": "boolean" },
+        "tlsExpiryWarningDays": { "type": "number" },
+        "dnsChangeAlertsEnabled": { "type": "boolean" },
+        "brokenLinkAlertsEnabled": { "type": "boolean" },
+        "scanFailureAlertsEnabled": { "type": "boolean" },
+        "scheduledScanAlertsEnabled": { "type": "boolean" },
+        "updatedByEmail": { "type": "string", "maxLength": 320 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "platformName", "supportEmail", "brandTagline", "registrationEnabled", "maintenanceMode", "maintenanceMessage", "enforceEmailVerification", "requireAdmin2FA", "sessionTimeoutMinutes", "maxFailedLogins", "defaultApiTimeoutMs", "reportRetentionDays", "defaultReportFormats", "emailAlertsEnabled", "downtimeAlertsEnabled", "tlsExpiryWarningDays", "dnsChangeAlertsEnabled", "brokenLinkAlertsEnabled", "scanFailureAlertsEnabled", "scheduledScanAlertsEnabled", "updatedAt"]
+    },
+    "ContactSubmission": {
+      "title": "ContactSubmission",
+      "description": "Public contact form inquiry stored in Firestore for admin review.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "format": "email", "maxLength": 320 },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "message": { "type": "string", "minLength": 10, "maxLength": 4000 },
+        "status": { "type": "string", "enum": ["new", "reviewed"], "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "email", "subject", "message", "status", "createdAt"]
+    },
+    "ReportRecord": {
+      "title": "ReportRecord",
+      "description": "Generated individual tool diagnostic report (PDF, CSV, JSON) linked to an executed scan record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "scanId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tool": { "type": "string", "enum": ["dns", "status", "redirect", "brokenlink", "openport", "tls", "ping", "loadtime"], "maxLength": 32 },
+        "target": { "type": "string", "maxLength": 512 },
+        "format": { "type": "string", "enum": ["pdf", "csv", "json"], "maxLength": 16 },
+        "status": { "type": "string", "enum": ["completed", "queued", "failed"], "maxLength": 16 },
+        "storageLocation": { "type": "string", "maxLength": 256 },
+        "overallAssessment": { "type": "string", "maxLength": 120 },
+        "findingsCount": { "type": "number" },
+        "fileSizeBytes": { "type": "number" },
+        "reportData": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "scanId", "userId", "tool", "target", "format", "status", "storageLocation", "overallAssessment", "findingsCount", "reportData", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Customer profiles isolated to owner and authorized administrators."
+    },
+    "/adminUsers/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Authorized MeshPilot administrator accounts and roles."
+    },
+    "/adminInvites/{inviteId}": {
+      "schema": { "$ref": "#/entities/AdminInvite" },
+      "description": "Super Admin issued administrator invitations."
+    },
+    "/scans/{scanId}": {
+      "schema": { "$ref": "#/entities/ScanRecord" },
+      "description": "Persisted diagnostic scan history records."
+    },
+    "/authorizedTargets/{targetId}": {
+      "schema": { "$ref": "#/entities/AuthorizedTarget" },
+      "description": "Operator-attested authorized domains and IPs permitted for active scanning."
+    },
+    "/apiUsage/{userId}": {
+      "schema": { "$ref": "#/entities/ApiUsageSummary" },
+      "description": "Operator-scoped API usage and credit tracking counters."
+    },
+    "/pricingPlans/{planId}": {
+      "schema": { "$ref": "#/entities/PricingPlan" },
+      "description": "Publicly readable, Super Admin configurable MeshPilot pricing tiers and entitlements."
+    },
+    "/subscriptions/{subscriptionId}": {
+      "schema": { "$ref": "#/entities/UserSubscription" },
+      "description": "Customer subscription records managed by Super Admin and Admin."
+    },
+    "/paymentTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/PaymentTransaction" },
+      "description": "Razorpay payment, failure, and refund records restricted to owners and Super Admin."
+    },
+    "/monitoredWebsites/{siteId}": {
+      "schema": { "$ref": "#/entities/MonitoredWebsite" },
+      "description": "Monitored domain registry and scan schedules."
+    },
+    "/notificationLogs/{logId}": {
+      "schema": { "$ref": "#/entities/NotificationLog" },
+      "description": "Alert notification delivery logs."
+    },
+    "/supportTickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Customer support tickets managed by Support Admin, Admin, and Super Admin."
+    },
+    "/supportTickets/{ticketId}/replies/{replyId}": {
+      "schema": { "$ref": "#/entities/SupportTicketReply" },
+      "description": "Replies and internal admin notes attached to support tickets."
+    },
+    "/coupons/{couponId}": {
+      "schema": { "$ref": "#/entities/CouponCode" },
+      "description": "Promotional discount codes managed by Super Admin."
+    },
+    "/couponRedemptions/{redemptionId}": {
+      "schema": { "$ref": "#/entities/CouponRedemption" },
+      "description": "Coupon redemption audit log."
+    },
+    "/announcements/{announcementId}": {
+      "schema": { "$ref": "#/entities/Announcement" },
+      "description": "Platform announcements published to all or targeted customers."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable append-only administrative audit logs."
+    },
+    "/systemSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SystemSettings" },
+      "description": "Global platform settings strictly managed by Super Admin."
+    },
+    "/contactSubmissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/ContactSubmission" },
+      "description": "Publicly writable contact inquiries readable only by verified platform admins."
+    },
+    "/reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ReportRecord" },
+      "description": "Individual diagnostic report metadata and snapshots."
+    }
+  }
+}

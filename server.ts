@@ -1,0 +1,626 @@
+import 'dotenv/config';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer as createViteServer } from 'vite';
+import { requireAuth, type AuthRequest } from './src/server/middleware/auth.ts';
+import { createRateLimiter, RATE_LIMIT_CONFIG } from './src/server/middleware/rateLimit.ts';
+import {
+  DEFAULT_TIMEOUT_MS,
+  GeekflareApiError,
+  getActiveGeekflareApiKey,
+  getGeekflareConfigStatus,
+  runWithScanTelemetryContext,
+} from './src/server/lib/geekflareClient.ts';
+import { logger } from './src/server/lib/logger.ts';
+import { TargetValidationError } from './src/server/security/ssrfGuard.ts';
+import { runDnsScan } from './src/server/services/dnsService.ts';
+import { runSiteStatusScan } from './src/server/services/siteStatusService.ts';
+import { runRedirectScan } from './src/server/services/redirectService.ts';
+import { runBrokenLinkScan } from './src/server/services/brokenLinkService.ts';
+import { runPortScan } from './src/server/services/portScannerService.ts';
+import { runTlsScan } from './src/server/services/tlsService.ts';
+import { runPingScan } from './src/server/services/pingService.ts';
+import { runLoadTimeScan } from './src/server/services/loadTimeService.ts';
+import {
+  analyzeScanWithGemini,
+  isGeminiConfigured,
+  quickTriageWithGemini,
+} from './src/server/services/geminiService.ts';
+import {
+  deleteOwnedReportJob,
+  enqueueReportJob,
+  getOwnedReportJobDownload,
+  getOwnedReportJobStatus,
+} from './src/server/reports/reportJobManager.ts';
+import { createAdminAndPlatformRouter } from './src/server/admin/adminRoutes.ts';
+import {
+  getRuntimeState,
+  isUserSuspended,
+  resolveAdminRoleRecord,
+} from './src/server/admin/runtimeStore.ts';
+import type {
+  NormalizedScanResult,
+  ReportFormat,
+  ScanToolId,
+  SystemSettingsStatus,
+} from './src/shared/types.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PORT = Number(process.env.PORT || 3000);
+
+const VALID_TOOLS = new Set<ScanToolId>([
+  'dns',
+  'status',
+  'redirect',
+  'brokenlink',
+  'openport',
+  'tls',
+  'ping',
+  'loadtime',
+]);
+
+const VALID_REPORT_FORMATS = new Set<ReportFormat>(['pdf', 'csv', 'json']);
+
+const TOOL_TITLES: Record<ScanToolId, string> = {
+  dns: 'DNS Records',
+  status: 'Site Status',
+  redirect: 'Redirect Check',
+  brokenlink: 'Broken Link Check',
+  openport: 'Open Port Scanner',
+  tls: 'TLS Scan',
+  ping: 'Ping',
+  loadtime: 'Load Time',
+};
+
+function enforcePlatformPolicy(tool?: ScanToolId) {
+  return (req: AuthRequest, res: Response, next: NextFunction): void => {
+    const state = getRuntimeState();
+    const uid = req.user?.uid;
+    const email = req.user?.email;
+
+    if (uid && isUserSuspended(uid)) {
+      res.status(403).json({
+        ok: false,
+        error: 'Your MeshPilot account has been suspended by an administrator. Contact support for assistance.',
+      });
+      return;
+    }
+
+    if (state.settings.maintenanceMode) {
+      const isAdminCaller = uid ? Boolean(resolveAdminRoleRecord(uid, email)) : false;
+      if (!isAdminCaller) {
+        res.status(503).json({
+          ok: false,
+          maintenanceMode: true,
+          error:
+            state.settings.maintenanceMessage ||
+            'MeshPilot is currently undergoing scheduled maintenance.',
+        });
+        return;
+      }
+    }
+
+    // Backend plan entitlement enforcement when user has a synced subscription & plan
+    if (tool && uid) {
+      const sub = state.userSubscriptions[uid];
+      if (sub) {
+        if (sub.status === 'suspended' || sub.status === 'expired' || sub.status === 'cancelled') {
+          res.status(403).json({
+            ok: false,
+            error: `Your subscription status (${sub.status}) does not permit executing scans. Contact billing or support.`,
+          });
+          return;
+        }
+        const plan = state.plans[sub.planId];
+        if (plan && Array.isArray(plan.toolsIncluded) && plan.toolsIncluded.length > 0) {
+          const toolTitle = TOOL_TITLES[tool];
+          if (!plan.toolsIncluded.includes(toolTitle) && !plan.toolsIncluded.includes(tool)) {
+            res.status(403).json({
+              ok: false,
+              error: `Your active "${plan.name}" plan does not include ${toolTitle}. Upgrade your plan to unlock this scanner.`,
+            });
+            return;
+          }
+        }
+      }
+    }
+
+    next();
+  };
+}
+
+async function startServer() {
+  const app = express();
+  app.set('trust proxy', 1);
+
+  // Baseline security headers (omit X-Frame-Options for AI Studio iframe compatibility)
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('X-DNS-Prefetch-Control', 'off');
+    next();
+  });
+
+  app.use(
+    express.json({
+      limit: '2mb',
+      verify: (req, _res, buf) => {
+        (req as Request & { rawBody?: string }).rawBody = buf.toString('utf8');
+      },
+    })
+  );
+
+  // Public health endpoint
+  app.get('/api/health', (_req: Request, res: Response) => {
+    res.json({
+      ok: true,
+      service: 'MeshPilot Core',
+      timestamp: new Date().toISOString(),
+    });
+  });
+
+  // Admin RBAC, Platform Status, Coupons, Razorpay Webhook, Health & Config APIs
+  app.use('/api', createAdminAndPlatformRouter());
+
+  // Authenticated system configuration & API status endpoint
+  app.get('/api/settings/status', requireAuth, async (req: AuthRequest, res: Response) => {
+    const gf = getGeekflareConfigStatus();
+    let geekflareEndpointReachable: boolean | null = null;
+    let geekflareReachabilityMessage: string | null = null;
+
+    if (req.query.probe === 'true') {
+      const activeKey = getActiveGeekflareApiKey();
+      if (!activeKey) {
+        geekflareEndpointReachable = false;
+        geekflareReachabilityMessage = 'GEEKFLARE_API_KEY is not configured in server secrets.';
+      } else {
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 8000);
+          const probeRes = await fetch('https://api.geekflare.com/dnsrecord', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'x-api-key': activeKey,
+            },
+            body: JSON.stringify({ url: 'example.com' }),
+            signal: controller.signal,
+          });
+          clearTimeout(timer);
+          geekflareEndpointReachable = probeRes.ok;
+          geekflareReachabilityMessage = probeRes.ok
+            ? 'Live Geekflare API connection verified.'
+            : `Geekflare returned HTTP ${probeRes.status}. Check API key or credit balance.`;
+        } catch (err) {
+          geekflareEndpointReachable = false;
+          geekflareReachabilityMessage =
+            err instanceof Error ? `Connection probe failed: ${err.message}` : 'Connection probe failed.';
+        }
+      }
+    }
+
+    const payload: SystemSettingsStatus = {
+      backendHealthy: true,
+      geekflareConfigured: gf.configured,
+      geekflareMaskedKey: gf.maskedKey,
+      geekflareEndpointReachable,
+      geekflareReachabilityMessage,
+      geminiConfigured: isGeminiConfigured(),
+      rateLimits: {
+        standardPerMinute: RATE_LIMIT_CONFIG.standardPerMinute,
+        portScanPerMinute: RATE_LIMIT_CONFIG.portScanPerMinute,
+        requestTimeoutMs: getRuntimeState().settings.defaultApiTimeoutMs || DEFAULT_TIMEOUT_MS,
+      },
+      securityControls: {
+        ssrfProtection: true,
+        privateIpBlocking: true,
+        firebaseTokenVerification: true,
+        portScanAuthorizationGate: true,
+      },
+      serverTimestamp: new Date().toISOString(),
+    };
+
+    res.json(payload);
+  });
+
+  const standardLimiter = createRateLimiter('standard');
+  const openportLimiter = createRateLimiter('openport');
+  const aiLimiter = createRateLimiter('ai');
+
+  // 8 Independent Diagnostic Scan Routes (policy + telemetry wrapped)
+  app.post(
+    '/api/scan/dns',
+    requireAuth,
+    enforcePlatformPolicy('dns'),
+    standardLimiter,
+    async (req: AuthRequest, res: Response, next: NextFunction) => {
+      try {
+        const result = await runWithScanTelemetryContext(
+          {
+            userId: req.user!.uid,
+            userEmail: req.user?.email,
+            tool: 'dns',
+            target: String(req.body?.target || ''),
+          },
+          () => runDnsScan(req.body?.target, req.body?.options)
+        );
+        res.json(result);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  app.post(
+    '/api/scan/status',
+    requireAuth,
+    enforcePlatformPolicy('status'),
+    standardLimiter,
+    async (req: AuthRequest, res: Response, next: NextFunction) => {
+      try {
+        const result = await runWithScanTelemetryContext(
+          {
+            userId: req.user!.uid,
+            userEmail: req.user?.email,
+            tool: 'status',
+            target: String(req.body?.target || ''),
+          },
+          () => runSiteStatusScan(req.body?.target, req.body?.options)
+        );
+        res.json(result);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  app.post(
+    '/api/scan/redirect',
+    requireAuth,
+    enforcePlatformPolicy('redirect'),
+    standardLimiter,
+    async (req: AuthRequest, res: Response, next: NextFunction) => {
+      try {
+        const result = await runWithScanTelemetryContext(
+          {
+            userId: req.user!.uid,
+            userEmail: req.user?.email,
+            tool: 'redirect',
+            target: String(req.body?.target || ''),
+          },
+          () => runRedirectScan(req.body?.target, req.body?.options)
+        );
+        res.json(result);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  app.post(
+    '/api/scan/brokenlink',
+    requireAuth,
+    enforcePlatformPolicy('brokenlink'),
+    standardLimiter,
+    async (req: AuthRequest, res: Response, next: NextFunction) => {
+      try {
+        const result = await runWithScanTelemetryContext(
+          {
+            userId: req.user!.uid,
+            userEmail: req.user?.email,
+            tool: 'brokenlink',
+            target: String(req.body?.target || ''),
+          },
+          () => runBrokenLinkScan(req.body?.target, req.body?.options)
+        );
+        res.json(result);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  app.post(
+    '/api/scan/openport',
+    requireAuth,
+    enforcePlatformPolicy('openport'),
+    openportLimiter,
+    async (req: AuthRequest, res: Response, next: NextFunction) => {
+      try {
+        const result = await runWithScanTelemetryContext(
+          {
+            userId: req.user!.uid,
+            userEmail: req.user?.email,
+            tool: 'openport',
+            target: String(req.body?.target || ''),
+          },
+          () => runPortScan(req.body?.target, req.body?.authorizationConfirmed, req.body?.options)
+        );
+        res.json(result);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  app.post(
+    '/api/scan/tls',
+    requireAuth,
+    enforcePlatformPolicy('tls'),
+    standardLimiter,
+    async (req: AuthRequest, res: Response, next: NextFunction) => {
+      try {
+        const result = await runWithScanTelemetryContext(
+          {
+            userId: req.user!.uid,
+            userEmail: req.user?.email,
+            tool: 'tls',
+            target: String(req.body?.target || ''),
+          },
+          () => runTlsScan(req.body?.target, req.body?.options)
+        );
+        res.json(result);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  app.post(
+    '/api/scan/ping',
+    requireAuth,
+    enforcePlatformPolicy('ping'),
+    standardLimiter,
+    async (req: AuthRequest, res: Response, next: NextFunction) => {
+      try {
+        const result = await runWithScanTelemetryContext(
+          {
+            userId: req.user!.uid,
+            userEmail: req.user?.email,
+            tool: 'ping',
+            target: String(req.body?.target || ''),
+          },
+          () => runPingScan(req.body?.target, req.body?.options)
+        );
+        res.json(result);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  app.post(
+    '/api/scan/loadtime',
+    requireAuth,
+    enforcePlatformPolicy('loadtime'),
+    standardLimiter,
+    async (req: AuthRequest, res: Response, next: NextFunction) => {
+      try {
+        const result = await runWithScanTelemetryContext(
+          {
+            userId: req.user!.uid,
+            userEmail: req.user?.email,
+            tool: 'loadtime',
+            target: String(req.body?.target || ''),
+          },
+          () => runLoadTimeScan(req.body?.target, req.body?.options)
+        );
+        res.json(result);
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // Server-side Background Report Generation Routes
+  app.post(
+    '/api/reports/jobs',
+    requireAuth,
+    enforcePlatformPolicy(),
+    standardLimiter,
+    (req: AuthRequest, res: Response) => {
+      const uid = req.user?.uid;
+      if (!uid) {
+        res.status(401).json({ ok: false, error: 'Authentication required.' });
+        return;
+      }
+
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const scanId = typeof body.scanId === 'string' ? body.scanId.trim() : '';
+      const tool = body.tool as ScanToolId;
+      const target = typeof body.target === 'string' ? body.target.trim() : '';
+      const summary = typeof body.summary === 'string' ? body.summary : '';
+      const durationMs = typeof body.durationMs === 'number' && Number.isFinite(body.durationMs) ? body.durationMs : 0;
+      const scanTimestamp =
+        typeof body.scanTimestamp === 'string' && body.scanTimestamp ? body.scanTimestamp : new Date().toISOString();
+      const format = (typeof body.format === 'string' ? body.format.toLowerCase() : 'pdf') as ReportFormat;
+      const normalized = body.normalized as NormalizedScanResult | undefined;
+      const aiAnalysis = typeof body.aiAnalysis === 'string' ? body.aiAnalysis : undefined;
+
+      if (
+        !scanId ||
+        !VALID_TOOLS.has(tool) ||
+        !target ||
+        !VALID_REPORT_FORMATS.has(format) ||
+        !normalized ||
+        typeof normalized !== 'object' ||
+        normalized.kind !== tool
+      ) {
+        res.status(400).json({
+          ok: false,
+          error: 'Invalid report job payload. Valid scanId, tool, target, format, and normalized telemetry are required.',
+        });
+        return;
+      }
+
+      const jobStatus = enqueueReportJob(
+        uid,
+        {
+          scanId,
+          tool,
+          toolTitle: TOOL_TITLES[tool],
+          target,
+          summary,
+          durationMs,
+          scanTimestamp,
+          normalized,
+          aiAnalysis,
+        },
+        format
+      );
+
+      res.status(202).json({ ok: true, job: jobStatus });
+    }
+  );
+
+  app.get('/api/reports/jobs/:jobId', requireAuth, (req: AuthRequest, res: Response) => {
+    const uid = req.user?.uid;
+    const jobId = String(req.params.jobId || '');
+    if (!uid) {
+      res.status(401).json({ ok: false, error: 'Authentication required.' });
+      return;
+    }
+    const status = getOwnedReportJobStatus(uid, jobId);
+    if (!status) {
+      res.status(404).json({ ok: false, error: 'Report job not found or expired.' });
+      return;
+    }
+    res.json({ ok: true, job: status });
+  });
+
+  app.get('/api/reports/jobs/:jobId/download', requireAuth, (req: AuthRequest, res: Response) => {
+    const uid = req.user?.uid;
+    const jobId = String(req.params.jobId || '');
+    if (!uid) {
+      res.status(401).json({ ok: false, error: 'Authentication required.' });
+      return;
+    }
+    const file = getOwnedReportJobDownload(uid, jobId);
+    if (!file) {
+      res.status(404).json({ ok: false, error: 'Report artifact not ready, not found, or expired.' });
+      return;
+    }
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader('Content-Disposition', `attachment; filename="${file.fileName}"`);
+    res.setHeader('Content-Length', String(file.buffer.byteLength));
+    res.send(file.buffer);
+  });
+
+  app.delete('/api/reports/jobs/:jobId', requireAuth, (req: AuthRequest, res: Response) => {
+    const uid = req.user?.uid;
+    const jobId = String(req.params.jobId || '');
+    if (!uid) {
+      res.status(401).json({ ok: false, error: 'Authentication required.' });
+      return;
+    }
+    const deleted = deleteOwnedReportJob(uid, jobId);
+    if (!deleted) {
+      res.status(404).json({ ok: false, error: 'Report job not found.' });
+      return;
+    }
+    res.json({ ok: true });
+  });
+
+  // Server-side Gemini Intelligence Routes
+  app.post(
+    '/api/ai/analyze',
+    requireAuth,
+    enforcePlatformPolicy(),
+    aiLimiter,
+    async (req: AuthRequest, res: Response, next: NextFunction) => {
+      try {
+        const { tool, target, normalized, summary } = req.body ?? {};
+        if (!VALID_TOOLS.has(tool) || typeof target !== 'string' || !normalized || typeof summary !== 'string') {
+          res.status(400).json({ ok: false, error: 'Invalid scan payload for AI analysis.' });
+          return;
+        }
+        const analysis = await analyzeScanWithGemini({ tool, target, normalized, summary });
+        res.json({ ok: true, analysis });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  app.post(
+    '/api/ai/triage',
+    requireAuth,
+    enforcePlatformPolicy(),
+    aiLimiter,
+    async (req: AuthRequest, res: Response, next: NextFunction) => {
+      try {
+        const { tool, target, summary, findingsCount } = req.body ?? {};
+        if (!VALID_TOOLS.has(tool) || typeof target !== 'string' || typeof summary !== 'string') {
+          res.status(400).json({ ok: false, error: 'Invalid scan payload for triage.' });
+          return;
+        }
+        const triage = await quickTriageWithGemini({
+          tool,
+          target,
+          summary,
+          findingsCount: typeof findingsCount === 'number' ? findingsCount : 0,
+        });
+        res.json({ ok: true, triage });
+      } catch (err) {
+        next(err);
+      }
+    }
+  );
+
+  // Unknown API route handler
+  app.all('/api/*', (_req: Request, res: Response) => {
+    res.status(404).json({ ok: false, error: 'API endpoint not found.' });
+  });
+
+  // Centralized secure error handler
+  app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof TargetValidationError) {
+      res.status(err.statusCode).json({ ok: false, error: err.message });
+      return;
+    }
+    if (err instanceof GeekflareApiError) {
+      res.status(err.statusCode).json({
+        ok: false,
+        error: err.message,
+        upstreamStatus: err.upstreamStatus,
+      });
+      return;
+    }
+    logger.error('Unhandled backend error', {
+      path: req.path,
+      error: err instanceof Error ? err.message : 'Unknown internal error',
+    });
+    res.status(500).json({
+      ok: false,
+      error: err instanceof Error ? err.message : 'An unexpected server error occurred.',
+    });
+  });
+
+  // Mount Vite middleware in development or static dist in production
+  if (process.env.NODE_ENV === 'production') {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => {
+      res.sendFile(path.join(distDir, 'index.html'));
+    });
+  } else {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    logger.info(`MeshPilot server listening on http://0.0.0.0:${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  logger.error('Fatal server startup failure', {
+    error: err instanceof Error ? err.message : String(err),
+  });
+  process.exit(1);
+});

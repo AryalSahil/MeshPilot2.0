@@ -1,0 +1,439 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  limit,
+  onSnapshot,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  type Unsubscribe,
+} from 'firebase/firestore';
+import type { User } from 'firebase/auth';
+import { db, handleFirestoreError, OperationType } from './firebase.ts';
+import type {
+  ApiUsageSummary,
+  AuthorizedTarget,
+  ReportFormat,
+  ReportRecord,
+  ReportSnapshotPayload,
+  ReportStatus,
+  ScanExecutionResponse,
+  ScanRecord,
+  ScanToolId,
+} from '../shared/types.ts';
+
+function generateSafeId(prefix: string): string {
+  const rand =
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID().replace(/-/g, '').slice(0, 16)
+      : Math.random().toString(36).slice(2, 14);
+  return `${prefix}_${Date.now()}_${rand}`;
+}
+
+function truncate(val: string, maxLen: number): string {
+  if (val.length <= maxLen) return val;
+  return val.slice(0, maxLen);
+}
+
+/**
+ * Recursively strips `undefined` values so Firestore setDoc never rejects nested maps.
+ */
+function sanitizeForFirestore(value: unknown): unknown {
+  if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    if (typeof value === 'number' && !Number.isFinite(value)) return null;
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.slice(0, 250).map((item) => sanitizeForFirestore(item));
+  }
+  if (typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (v !== undefined) {
+        out[k] = sanitizeForFirestore(v);
+      }
+    }
+    return out;
+  }
+  return String(value);
+}
+
+export function timestampToMillis(ts: unknown): number {
+  if (!ts) return 0;
+  if (typeof ts === 'number') return ts;
+  if (typeof ts === 'string') return Date.parse(ts) || 0;
+  if (typeof ts === 'object') {
+    const maybe = ts as { toMillis?: () => number; seconds?: number };
+    if (typeof maybe.toMillis === 'function') return maybe.toMillis();
+    if (typeof maybe.seconds === 'number') return maybe.seconds * 1000;
+  }
+  return 0;
+}
+
+export async function syncUserProfile(user: User): Promise<void> {
+  const path = `users/${user.uid}`;
+  const ref = doc(db, 'users', user.uid);
+  try {
+    const existing = await getDoc(ref);
+    const displayName = truncate(user.displayName || user.email?.split('@')[0] || 'Operator', 128);
+    const email = truncate(user.email || '', 320);
+
+    if (!existing.exists()) {
+      await setDoc(ref, {
+        uid: user.uid,
+        email,
+        displayName,
+        ...(user.photoURL ? { photoURL: truncate(user.photoURL, 512) } : {}),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(ref, {
+        email,
+        displayName,
+        ...(user.photoURL ? { photoURL: truncate(user.photoURL, 512) } : {}),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeScans(
+  uid: string,
+  onData: (scans: ScanRecord[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const path = 'scans';
+  const q = query(collection(db, path), where('userId', '==', uid), limit(150));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: ScanRecord[] = snapshot.docs.map((d) => d.data() as ScanRecord);
+      items.sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
+      onData(items);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function saveSuccessfulScan(
+  uid: string,
+  execution: ScanExecutionResponse
+): Promise<string> {
+  const id = generateSafeId('scan');
+  const path = `scans/${id}`;
+
+  const payload: Record<string, unknown> = {
+    id,
+    userId: uid,
+    tool: execution.tool,
+    target: truncate(execution.target, 512),
+    status: 'success',
+    durationMs: Math.max(0, Math.round(execution.durationMs)),
+    creditsUsed: Math.max(0, Number(execution.creditsUsed) || 0),
+    findingsCount: Math.max(0, Math.round(execution.findingsCount)),
+    summary: truncate(execution.summary, 1000),
+    results: sanitizeForFirestore({
+      normalized: execution.normalized,
+      raw: execution.raw,
+    }) as Record<string, unknown>,
+    createdAt: serverTimestamp(),
+  };
+
+  if (typeof execution.httpStatus === 'number' && Number.isFinite(execution.httpStatus)) {
+    payload.httpStatus = Math.max(0, Math.min(999, Math.round(execution.httpStatus)));
+  }
+
+  try {
+    await setDoc(doc(db, 'scans', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+
+  await updateApiUsageCounters(
+    uid,
+    execution.tool,
+    execution.creditsUsed,
+    execution.creditsRemaining
+  );
+
+  return id;
+}
+
+export async function saveFailedScan(
+  uid: string,
+  tool: ScanToolId,
+  target: string,
+  durationMs: number,
+  errorMessage: string
+): Promise<string> {
+  const id = generateSafeId('scan');
+  const path = `scans/${id}`;
+  const cleanTarget = truncate(target.trim() || 'unknown-target', 512);
+  const cleanErr = truncate(errorMessage || 'Scan failed', 1000);
+
+  const payload = {
+    id,
+    userId: uid,
+    tool,
+    target: cleanTarget,
+    status: 'failed',
+    durationMs: Math.max(0, Math.round(durationMs)),
+    creditsUsed: 0,
+    findingsCount: 0,
+    summary: truncate(`Failed ${tool} scan for ${cleanTarget}: ${cleanErr}`, 1000),
+    errorMessage: cleanErr,
+    results: {},
+    createdAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'scans', id), payload);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+
+  await updateApiUsageCounters(uid, tool, 0, null);
+  return id;
+}
+
+export async function attachAiAnalysisToScan(scanId: string, analysis: string): Promise<void> {
+  const path = `scans/${scanId}`;
+  try {
+    await updateDoc(doc(db, 'scans', scanId), {
+      aiAnalysis: truncate(analysis, 8000),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteScanRecord(scanId: string): Promise<void> {
+  const path = `scans/${scanId}`;
+  try {
+    await deleteDoc(doc(db, 'scans', scanId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+async function updateApiUsageCounters(
+  uid: string,
+  lastTool: ScanToolId,
+  creditsDelta: number,
+  creditsRemaining: number | null
+): Promise<void> {
+  const path = `apiUsage/${uid}`;
+  const ref = doc(db, 'apiUsage', uid);
+  try {
+    const snap = await getDoc(ref);
+    if (!snap.exists()) {
+      await setDoc(ref, {
+        userId: uid,
+        totalScans: 1,
+        totalCreditsUsed: Math.max(0, creditsDelta),
+        ...(creditsRemaining !== null ? { lastCreditsRemaining: Math.max(0, creditsRemaining) } : {}),
+        lastTool,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      const current = snap.data() as ApiUsageSummary;
+      await updateDoc(ref, {
+        totalScans: (current.totalScans || 0) + 1,
+        totalCreditsUsed: (current.totalCreditsUsed || 0) + Math.max(0, creditsDelta),
+        ...(creditsRemaining !== null ? { lastCreditsRemaining: Math.max(0, creditsRemaining) } : {}),
+        lastTool,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export function subscribeApiUsage(
+  uid: string,
+  onData: (usage: ApiUsageSummary | null) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const path = `apiUsage/${uid}`;
+  return onSnapshot(
+    doc(db, 'apiUsage', uid),
+    (snapshot) => {
+      onData(snapshot.exists() ? (snapshot.data() as ApiUsageSummary) : null);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.GET, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export function subscribeAuthorizedTargets(
+  uid: string,
+  onData: (targets: AuthorizedTarget[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const path = 'authorizedTargets';
+  const q = query(collection(db, path), where('userId', '==', uid), limit(100));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list = snapshot.docs.map((d) => d.data() as AuthorizedTarget);
+      list.sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function addAuthorizedTarget(
+  uid: string,
+  target: string,
+  label: string
+): Promise<string> {
+  const id = generateSafeId('target');
+  const path = `authorizedTargets/${id}`;
+  try {
+    await setDoc(doc(db, 'authorizedTargets', id), {
+      id,
+      userId: uid,
+      target: truncate(target.trim().toLowerCase(), 255),
+      label: truncate(label.trim() || target.trim(), 120),
+      attestation: true,
+      createdAt: serverTimestamp(),
+    });
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function removeAuthorizedTarget(targetId: string): Promise<void> {
+  const path = `authorizedTargets/${targetId}`;
+  try {
+    await deleteDoc(doc(db, 'authorizedTargets', targetId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export function subscribeReports(
+  uid: string,
+  onData: (reports: ReportRecord[]) => void,
+  onError: (err: Error) => void
+): Unsubscribe {
+  const path = 'reports';
+  const q = query(collection(db, path), where('userId', '==', uid), limit(150));
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const items: ReportRecord[] = snapshot.docs.map((d) => d.data() as ReportRecord);
+      items.sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
+      onData(items);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, path);
+      } catch (wrapped) {
+        onError(wrapped instanceof Error ? wrapped : new Error(String(wrapped)));
+      }
+    }
+  );
+}
+
+export async function saveReportRecord(
+  uid: string,
+  params: {
+    scanId: string;
+    tool: ScanToolId;
+    target: string;
+    format: ReportFormat;
+    status: ReportStatus;
+    storageLocation: string;
+    overallAssessment: string;
+    findingsCount: number;
+    fileSizeBytes?: number;
+    reportData: ReportSnapshotPayload;
+  }
+): Promise<string> {
+  const id = generateSafeId('rep');
+  const path = `reports/${id}`;
+
+  const payload: Record<string, unknown> = {
+    id,
+    scanId: truncate(params.scanId, 128),
+    userId: uid,
+    tool: params.tool,
+    target: truncate(params.target, 512),
+    format: params.format,
+    status: params.status,
+    storageLocation: truncate(params.storageLocation || `reports/${id}.${params.format}`, 256),
+    overallAssessment: truncate(params.overallAssessment || 'Informational', 120),
+    findingsCount: Math.max(0, Math.round(params.findingsCount)),
+    reportData: sanitizeForFirestore(params.reportData) as Record<string, unknown>,
+    createdAt: serverTimestamp(),
+  };
+
+  if (typeof params.fileSizeBytes === 'number' && Number.isFinite(params.fileSizeBytes)) {
+    payload.fileSizeBytes = Math.max(0, Math.round(params.fileSizeBytes));
+  }
+
+  try {
+    await setDoc(doc(db, 'reports', id), payload);
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteReportRecord(reportId: string): Promise<void> {
+  const path = `reports/${reportId}`;
+  try {
+    await deleteDoc(doc(db, 'reports', reportId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function purgeExpiredReports(
+  reports: ReportRecord[],
+  olderThanDays: number
+): Promise<number> {
+  const cutoffMs = Date.now() - Math.max(1, olderThanDays) * 24 * 60 * 60 * 1000;
+  const expired = reports.filter((r) => {
+    const ms = timestampToMillis(r.createdAt);
+    return ms > 0 && ms < cutoffMs;
+  });
+
+  let deletedCount = 0;
+  for (const item of expired) {
+    await deleteReportRecord(item.id);
+    deletedCount += 1;
+  }
+  return deletedCount;
+}
+
