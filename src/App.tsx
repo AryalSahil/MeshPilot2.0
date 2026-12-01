@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { SpeedInsights } from '@vercel/speed-insights/react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   Bot,
@@ -715,6 +716,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <MeshPilotApp />
+      <SpeedInsights />
     </ErrorBoundary>
   );
 }
