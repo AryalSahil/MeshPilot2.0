@@ -1,3 +1,4 @@
+import { buildApiUrl, getAdminSessionToken } from './apiBase.ts';
 import type {
   AdminSessionInfo,
   AuthSessionUser,
@@ -25,7 +26,7 @@ export function getCsrfTokenFromCookie(): string {
   return '';
 }
 
-async function authFetch<T>(url: string, init?: RequestInit): Promise<T> {
+async function authFetch<T>(urlPath: string, init?: RequestInit): Promise<T> {
   const csrf = getCsrfTokenFromCookie();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -34,27 +35,48 @@ async function authFetch<T>(url: string, init?: RequestInit): Promise<T> {
     ...(init?.headers as Record<string, string> | undefined),
   };
 
-  const response = await fetch(url, {
-    ...init,
-    credentials: 'include',
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(buildApiUrl(urlPath), {
+      ...init,
+      credentials: 'include',
+      headers,
+    });
+  } catch {
+    const netErr = new Error(
+      'Unable to connect to the authentication server. Please try again.'
+    ) as Error & { statusCode?: number };
+    netErr.statusCode = 0;
+    throw netErr;
+  }
 
   const rawText = await response.text();
   let parsed: Record<string, unknown> = {};
+  let jsonParsed = false;
+
   if (rawText.trim()) {
     try {
       parsed = JSON.parse(rawText) as Record<string, unknown>;
+      jsonParsed = true;
     } catch {
-      parsed = { error: `Request failed with status ${response.status}` };
+      jsonParsed = false;
     }
   }
 
   if (!response.ok) {
-    const err = new Error(
-      (typeof parsed.error === 'string' && parsed.error) ||
-        `Authentication request failed (${response.status})`
-    ) as Error & {
+    let message: string;
+    if (jsonParsed && typeof parsed.error === 'string' && parsed.error) {
+      message = parsed.error;
+    } else if (response.status === 404) {
+      message =
+        'Authentication API route not found (404). Verify backend deployment routing or VITE_API_BASE_URL configuration.';
+    } else if (response.status === 502 || response.status === 503 || response.status === 504) {
+      message = 'Unable to connect to the authentication server. Please try again.';
+    } else {
+      message = `Authentication request failed (${response.status}).`;
+    }
+
+    const err = new Error(message) as Error & {
       statusCode?: number;
       requiresTotp?: boolean;
       needsInitialSetup?: boolean;
@@ -65,6 +87,10 @@ async function authFetch<T>(url: string, init?: RequestInit): Promise<T> {
     err.needsInitialSetup = Boolean(parsed.needsInitialSetup);
     err.requiresVerification = Boolean(parsed.requiresVerification);
     throw err;
+  }
+
+  if (!jsonParsed) {
+    throw new Error('Authentication server returned an unexpected non-JSON response.');
   }
 
   return parsed as T;
@@ -239,11 +265,12 @@ export async function deleteCookieReport(reportId: string): Promise<void> {
 export async function fetchAdminLoginActivityLogs(
   adminSessionToken?: string
 ): Promise<LoginActivityLogEntry[]> {
+  const token = adminSessionToken || getAdminSessionToken();
   const res = await authFetch<{ ok: boolean; logs: LoginActivityLogEntry[] }>(
     '/api/admin/auth/login-logs',
     {
       method: 'GET',
-      headers: adminSessionToken ? { 'X-Admin-Session': adminSessionToken } : undefined,
+      headers: token ? { 'X-Admin-Session': token } : undefined,
     }
   );
   return res.logs ?? [];
@@ -252,11 +279,12 @@ export async function fetchAdminLoginActivityLogs(
 export async function fetchAdminServerUserDirectory(
   adminSessionToken?: string
 ): Promise<CustomerProfileRecord[]> {
+  const token = adminSessionToken || getAdminSessionToken();
   const res = await authFetch<{ ok: boolean; users: CustomerProfileRecord[] }>(
     '/api/admin/users/directory',
     {
       method: 'GET',
-      headers: adminSessionToken ? { 'X-Admin-Session': adminSessionToken } : undefined,
+      headers: token ? { 'X-Admin-Session': token } : undefined,
     }
   );
   return res.users ?? [];

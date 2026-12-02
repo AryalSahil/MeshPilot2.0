@@ -1,4 +1,9 @@
 import { auth } from './firebase.ts';
+import {
+  buildApiUrl,
+  getAdminSessionToken,
+  setAdminSessionToken,
+} from './apiBase.ts';
 import { getCsrfTokenFromCookie } from './authApiClient.ts';
 import type {
   AccountStatus,
@@ -18,15 +23,7 @@ import type {
   SystemSettingsConfig,
 } from '../shared/types.ts';
 
-let inMemoryAdminSessionToken: string | null = null;
-
-export function setAdminSessionToken(token: string | null): void {
-  inMemoryAdminSessionToken = token;
-}
-
-export function getAdminSessionToken(): string | null {
-  return inMemoryAdminSessionToken;
-}
+export { getAdminSessionToken, setAdminSessionToken };
 
 async function getOptionalFirebaseToken(): Promise<string | null> {
   const user = auth.currentUser;
@@ -39,11 +36,12 @@ async function getOptionalFirebaseToken(): Promise<string | null> {
 }
 
 async function adminApiFetch<T>(
-  url: string,
+  urlPath: string,
   init?: RequestInit & { skipAdminHeader?: boolean }
 ): Promise<T> {
   const fbToken = await getOptionalFirebaseToken();
   const csrf = getCsrfTokenFromCookie();
+  const currentAdminToken = getAdminSessionToken();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     'X-Requested-With': 'MeshPilot',
@@ -52,31 +50,51 @@ async function adminApiFetch<T>(
     ...(init?.headers as Record<string, string> | undefined),
   };
 
-  if (!init?.skipAdminHeader && inMemoryAdminSessionToken) {
-    headers['X-Admin-Session'] = inMemoryAdminSessionToken;
+  if (!init?.skipAdminHeader && currentAdminToken) {
+    headers['X-Admin-Session'] = currentAdminToken;
   }
 
-  const response = await fetch(url, {
-    ...init,
-    credentials: 'include',
-    headers,
-  });
+  let response: Response;
+  try {
+    response = await fetch(buildApiUrl(urlPath), {
+      ...init,
+      credentials: 'include',
+      headers,
+    });
+  } catch {
+    const netErr = new Error(
+      'Unable to connect to the authentication server. Please try again.'
+    ) as Error & { statusCode?: number };
+    netErr.statusCode = 0;
+    throw netErr;
+  }
 
   const rawText = await response.text();
   let parsed: Record<string, unknown> = {};
+  let jsonParsed = false;
   if (rawText.trim()) {
     try {
       parsed = JSON.parse(rawText) as Record<string, unknown>;
+      jsonParsed = true;
     } catch {
-      parsed = { error: `Request failed with status ${response.status}` };
+      jsonParsed = false;
     }
   }
 
   if (!response.ok) {
-    const err = new Error(
-      (typeof parsed.error === 'string' && parsed.error) ||
-        `Admin API request failed (${response.status})`
-    ) as Error & {
+    let message: string;
+    if (jsonParsed && typeof parsed.error === 'string' && parsed.error) {
+      message = parsed.error;
+    } else if (response.status === 404) {
+      message =
+        'Admin API route not found (404). Verify backend deployment routing or VITE_API_BASE_URL configuration.';
+    } else if (response.status === 502 || response.status === 503 || response.status === 504) {
+      message = 'Unable to connect to the authentication server. Please try again.';
+    } else {
+      message = `Admin API request failed (${response.status}).`;
+    }
+
+    const err = new Error(message) as Error & {
       statusCode?: number;
       requiresTotp?: boolean;
       needsInitialSetup?: boolean;
@@ -91,9 +109,20 @@ async function adminApiFetch<T>(
 }
 
 export async function fetchPublicSystemStatus(): Promise<PublicSystemStatus> {
-  const res = await fetch('/api/public/status');
-  const data = (await res.json()) as { ok?: boolean; status?: PublicSystemStatus };
-  if (!res.ok || !data.status) {
+  try {
+    const res = await fetch(buildApiUrl('/api/public/status'), { credentials: 'include' });
+    const data = (await res.json()) as { ok?: boolean; status?: PublicSystemStatus };
+    if (!res.ok || !data.status) {
+      return {
+        maintenanceMode: false,
+        maintenanceMessage: '',
+        registrationEnabled: true,
+        platformName: 'MeshPilot',
+        brandTagline: 'Monitor. Secure. Optimize.',
+      };
+    }
+    return data.status;
+  } catch {
     return {
       maintenanceMode: false,
       maintenanceMessage: '',
@@ -102,7 +131,6 @@ export async function fetchPublicSystemStatus(): Promise<PublicSystemStatus> {
       brandTagline: 'Monitor. Secure. Optimize.',
     };
   }
-  return data.status;
 }
 
 export async function validateCouponCodeOnServer(params: {
@@ -361,7 +389,8 @@ export async function downloadAdminReportFromServer(params: {
 }): Promise<void> {
   const fbToken = await getOptionalFirebaseToken();
   const csrf = getCsrfTokenFromCookie();
-  const response = await fetch('/api/admin/reports/download', {
+  const currentAdminToken = getAdminSessionToken();
+  const response = await fetch(buildApiUrl('/api/admin/reports/download'), {
     method: 'POST',
     credentials: 'include',
     headers: {
@@ -369,7 +398,7 @@ export async function downloadAdminReportFromServer(params: {
       'X-Requested-With': 'MeshPilot',
       ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
       ...(fbToken ? { Authorization: `Bearer ${fbToken}` } : {}),
-      ...(inMemoryAdminSessionToken ? { 'X-Admin-Session': inMemoryAdminSessionToken } : {}),
+      ...(currentAdminToken ? { 'X-Admin-Session': currentAdminToken } : {}),
     },
     body: JSON.stringify(params),
   });

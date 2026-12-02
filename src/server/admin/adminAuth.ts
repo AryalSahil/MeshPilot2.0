@@ -282,7 +282,7 @@ export function authenticateAdminLogin(params: {
     return {
       ok: false,
       statusCode: 403,
-      error: 'Unauthorized administrator access.',
+      error: 'You do not have permission to access the admin panel.',
     };
   }
 
@@ -291,7 +291,7 @@ export function authenticateAdminLogin(params: {
     return {
       ok: false,
       statusCode: 403,
-      error: 'Unauthorized administrator access.',
+      error: 'You do not have permission to access the admin panel.',
     };
   }
 
@@ -341,7 +341,7 @@ export function authenticateAdminLogin(params: {
     return {
       ok: false,
       statusCode: 401,
-      error: 'Invalid credentials.',
+      error: 'Invalid email or password.',
     };
   }
 
@@ -354,7 +354,7 @@ export function authenticateAdminLogin(params: {
         ok: false,
         statusCode: 401,
         requiresTotp: true,
-        error: 'Verification required. Enter your 6-digit 2FA authenticator code.',
+        error: 'Enter your 6-digit 2FA authenticator code to continue.',
       };
     }
     if (!verifyTotpToken(totpState.secretBase32, totpCode)) {
@@ -363,7 +363,7 @@ export function authenticateAdminLogin(params: {
         ok: false,
         statusCode: 401,
         requiresTotp: true,
-        error: 'Invalid credentials. 2FA verification code did not match.',
+        error: 'Invalid 2FA verification code.',
       };
     }
   }
@@ -404,7 +404,7 @@ export function requireAdminRole(allowedRoles: AdminRole[]) {
     if (!activeRecord) {
       res.status(403).json({
         ok: false,
-        error: 'Unauthorized administrator access.',
+        error: 'You do not have permission to access the admin panel.',
       });
       return;
     }
@@ -419,7 +419,7 @@ export function requireAdminRole(allowedRoles: AdminRole[]) {
     if (!session) {
       const cookieResolved = resolveSessionFromCookie(req, 'admin');
       if (cookieResolved?.expired) {
-        res.status(401).json({ ok: false, error: 'Session expired.' });
+        res.status(401).json({ ok: false, error: 'Session expired. Please sign in again.' });
         return;
       }
       if (
@@ -441,7 +441,7 @@ export function requireAdminRole(allowedRoles: AdminRole[]) {
     if (!session) {
       res.status(401).json({
         ok: false,
-        error: 'Session expired.',
+        error: 'Session expired. Please sign in again.',
       });
       return;
     }
@@ -452,7 +452,7 @@ export function requireAdminRole(allowedRoles: AdminRole[]) {
     ) {
       res.status(403).json({
         ok: false,
-        error: 'Unauthorized administrator access.',
+        error: 'You do not have permission to access the admin panel.',
       });
       return;
     }

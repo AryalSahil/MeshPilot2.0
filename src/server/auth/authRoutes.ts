@@ -312,11 +312,11 @@ export function createAuthRouter(): Router {
         role: 'user',
         method: 'password',
         outcome: 'failure',
-        reason: 'Invalid credentials.',
+        reason: 'Invalid email or password.',
         ip,
         userAgent: ua,
       });
-      res.status(401).json({ ok: false, error: 'Invalid credentials.' });
+      res.status(401).json({ ok: false, error: 'Invalid email or password.' });
       return;
     }
 
@@ -508,7 +508,7 @@ export function createAuthRouter(): Router {
 
       res.json({ ok: true, user: toAuthSessionUser(session, account) });
     } catch {
-      res.status(401).json({ ok: false, error: 'Invalid credentials.' });
+      res.status(401).json({ ok: false, error: 'Authentication failed. Please sign in again.' });
     }
   });
 
@@ -702,7 +702,10 @@ export function createAuthRouter(): Router {
         ip,
         userAgent: ua,
       });
-      res.status(403).json({ ok: false, error: 'Unauthorized administrator access.' });
+      res.status(403).json({
+        ok: false,
+        error: 'You do not have permission to access the admin panel.',
+      });
       return;
     }
 

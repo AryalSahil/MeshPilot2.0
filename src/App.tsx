@@ -219,7 +219,7 @@ function MeshPilotApp() {
         setAdminSession(snap.adminSession);
         if (snap.sessionExpired) {
           setUserSessionNotice('Session expired. Please sign in again.');
-          setAdminSessionNotice('Session expired.');
+          setAdminSessionNotice('Session expired. Please sign in again.');
         }
       })
       .catch(() => {})
@@ -294,7 +294,7 @@ function MeshPilotApp() {
     // Prevent direct access to /admin/dashboard or /admin without verified admin session
     if ((route === '/admin/dashboard' || route === '/admin') && !adminSession) {
       if (effectiveUser && !adminSession) {
-        setAdminSessionNotice('Unauthorized administrator access.');
+        setAdminSessionNotice('You do not have permission to access the admin panel.');
       }
       navigateTo('/admin/login', true);
     }
@@ -544,13 +544,7 @@ function MeshPilotApp() {
     if (!adminSession) {
       return (
         <AdminAuthGate
-          firebaseUser={firebaseUser}
-          authLoading={authLoading}
           sessionNotice={adminSessionNotice}
-          onGoogleSignIn={async () => {
-            await handleGoogleSignIn(false);
-          }}
-          onSignOut={handleSignOut}
           onAuthenticated={(session) => {
             setAdminSessionNotice(null);
             setAdminSession(session);

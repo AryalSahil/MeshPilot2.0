@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type {
   AdminAccountStatus,
@@ -13,7 +14,9 @@ import type {
 
 export const ROOT_SUPER_ADMIN_EMAIL = 'sahil265064@gmail.com';
 
-const STATE_FILE_PATH = path.resolve(process.cwd(), '.meshpilot-admin-state.json');
+const STATE_FILE_PATH = process.env.VERCEL
+  ? path.join(os.tmpdir(), '.meshpilot-admin-state.json')
+  : path.resolve(process.cwd(), '.meshpilot-admin-state.json');
 
 export interface AdminDirectoryEntry {
   uid: string;

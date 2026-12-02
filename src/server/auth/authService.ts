@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { NextFunction, Request, Response } from 'express';
 import type {
@@ -20,12 +21,34 @@ import {
 } from '../admin/runtimeStore.ts';
 import { logger } from '../lib/logger.ts';
 
-const AUTH_STATE_PATH = path.resolve(process.cwd(), '.meshpilot-auth-state.json');
+const AUTH_STATE_PATH = process.env.VERCEL
+  ? path.join(os.tmpdir(), '.meshpilot-auth-state.json')
+  : path.resolve(process.cwd(), '.meshpilot-auth-state.json');
 const EPHEMERAL_USER_SECRET = crypto.randomBytes(32).toString('hex');
 
 export const USER_SESSION_COOKIE = 'meshpilot_session';
 export const ADMIN_SESSION_COOKIE = 'meshpilot_admin_session';
 export const CSRF_COOKIE = 'meshpilot_csrf';
+
+export function getConfiguredAllowedOrigins(): Set<string> {
+  const allowed = new Set<string>();
+  const rawList = [process.env.CORS_ALLOWED_ORIGINS, process.env.APP_URL]
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .join(',');
+  for (const item of rawList.split(',')) {
+    const trimmed = item.trim().replace(/\/+$/, '');
+    if (!trimmed) continue;
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        allowed.add(parsed.origin);
+      }
+    } catch {
+      // Ignore malformed origin entries
+    }
+  }
+  return allowed;
+}
 
 export interface ServerAuthAccount {
   uid: string;
@@ -73,6 +96,7 @@ export interface PasswordResetRecord {
 interface PersistedAuthState {
   accounts: Record<string, ServerAuthAccount>;
   sessions: Record<string, ServerSessionRecord>;
+  revokedSessionIds: string[];
   passwordResets: Record<string, PasswordResetRecord>;
   loginActivityLogs: LoginActivityLogEntry[];
   cookieScans: Record<string, ScanRecord[]>;
@@ -83,6 +107,7 @@ function createEmptyAuthState(): PersistedAuthState {
   return {
     accounts: {},
     sessions: {},
+    revokedSessionIds: [],
     passwordResets: {},
     loginActivityLogs: [],
     cookieScans: {},
@@ -100,6 +125,9 @@ function loadAuthState(): PersistedAuthState {
     return {
       accounts: parsed.accounts && typeof parsed.accounts === 'object' ? parsed.accounts : {},
       sessions: parsed.sessions && typeof parsed.sessions === 'object' ? parsed.sessions : {},
+      revokedSessionIds: Array.isArray(parsed.revokedSessionIds)
+        ? parsed.revokedSessionIds.slice(-1000)
+        : [],
       passwordResets:
         parsed.passwordResets && typeof parsed.passwordResets === 'object' ? parsed.passwordResets : {},
       loginActivityLogs: Array.isArray(parsed.loginActivityLogs)
@@ -500,8 +528,21 @@ export function clearAuthCookies(req: Request, res: Response, cookieNames: strin
 }
 
 // --- Session Creation, Signing, Verification, & Revocation ---
-function signSessionToken(sid: string, uid: string, portal: 'user' | 'admin', expSec: number): string {
-  const payload = Buffer.from(JSON.stringify({ sid, uid, portal, exp: expSec })).toString('base64url');
+interface SignedSessionClaims {
+  sid: string;
+  uid: string;
+  portal: 'user' | 'admin';
+  email: string;
+  displayName: string;
+  role: 'user' | AdminRole;
+  provider: 'password' | 'google';
+  rememberMe: boolean;
+  createdAt: string;
+  exp: number;
+}
+
+function signSessionToken(claims: SignedSessionClaims): string {
+  const payload = Buffer.from(JSON.stringify(claims)).toString('base64url');
   const sig = crypto
     .createHmac('sha256', getUserSigningSecret())
     .update(payload)
@@ -512,7 +553,7 @@ function signSessionToken(sid: string, uid: string, portal: 'user' | 'admin', ex
 function verifySignedToken(
   token: string,
   expectedPortal: 'user' | 'admin'
-): { sid: string; uid: string; portal: 'user' | 'admin'; exp: number } | null {
+): SignedSessionClaims | null {
   if (!token || !token.includes('.')) return null;
   const [payload, sig] = token.split('.');
   if (!payload || !sig) return null;
@@ -529,12 +570,7 @@ function verifySignedToken(
   }
 
   try {
-    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
-      sid: string;
-      uid: string;
-      portal: 'user' | 'admin';
-      exp: number;
-    };
+    const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as SignedSessionClaims;
     if (!parsed.sid || !parsed.uid || parsed.portal !== expectedPortal || !parsed.exp) {
       return null;
     }
@@ -571,19 +607,21 @@ export function createServerSession(params: {
   const nowMs = Date.now();
   const expSec = Math.floor((nowMs + durationSeconds * 1000) / 1000);
   const sid = `sid_${crypto.randomBytes(16).toString('hex')}`;
+  const normalizedEmail = normalizeEmail(params.email);
+  const createdAt = new Date(nowMs).toISOString();
 
   const session: ServerSessionRecord = {
     sid,
     uid: params.uid,
-    email: normalizeEmail(params.email),
+    email: normalizedEmail,
     displayName: params.displayName,
     portal: params.portal,
     role: params.role,
     provider: params.provider,
     rememberMe: params.rememberMe,
-    createdAt: new Date(nowMs).toISOString(),
+    createdAt,
     expiresAt: new Date(expSec * 1000).toISOString(),
-    lastActiveAt: new Date(nowMs).toISOString(),
+    lastActiveAt: createdAt,
     revoked: false,
     ip: getClientIp(params.req),
     userAgent: getClientUserAgent(params.req),
@@ -606,7 +644,18 @@ export function createServerSession(params: {
 
   return {
     session,
-    cookieToken: signSessionToken(sid, params.uid, params.portal, expSec),
+    cookieToken: signSessionToken({
+      sid,
+      uid: params.uid,
+      portal: params.portal,
+      email: normalizedEmail,
+      displayName: params.displayName,
+      role: params.role,
+      provider: params.provider,
+      rememberMe: params.rememberMe,
+      createdAt,
+      exp: expSec,
+    }),
     csrfToken: crypto.randomBytes(24).toString('hex'),
     maxAgeSeconds: params.rememberMe ? durationSeconds : undefined,
   };
@@ -626,20 +675,55 @@ export function resolveSessionFromCookie(
     return { session: null as unknown as ServerSessionRecord, expired: true };
   }
 
-  const stored = authState.sessions[parsed.sid];
-  if (!stored || stored.revoked || Date.parse(stored.expiresAt) <= Date.now()) {
+  if (authState.revokedSessionIds.includes(parsed.sid)) {
     return { session: null as unknown as ServerSessionRecord, expired: true };
   }
 
-  return { session: stored, expired: false };
+  const stored = authState.sessions[parsed.sid];
+  if (stored) {
+    if (stored.revoked || Date.parse(stored.expiresAt) <= Date.now()) {
+      return { session: null as unknown as ServerSessionRecord, expired: true };
+    }
+    return { session: stored, expired: false };
+  }
+
+  // On Vercel multi-instance serverless, an instance that didn't handle the initial login
+  // verifies the HMAC-signed token claims directly (stateless continuity).
+  if (process.env.VERCEL && parsed.email) {
+    const reconstructed: ServerSessionRecord = {
+      sid: parsed.sid,
+      uid: parsed.uid,
+      email: normalizeEmail(parsed.email),
+      displayName: parsed.displayName || parsed.email.split('@')[0],
+      portal: parsed.portal,
+      role: parsed.role || (parsed.portal === 'admin' ? 'admin' : 'user'),
+      provider: parsed.provider || 'password',
+      rememberMe: Boolean(parsed.rememberMe),
+      createdAt: parsed.createdAt || new Date().toISOString(),
+      expiresAt: new Date(parsed.exp * 1000).toISOString(),
+      lastActiveAt: new Date().toISOString(),
+      revoked: false,
+      ip: getClientIp(req),
+      userAgent: getClientUserAgent(req),
+    };
+    return { session: reconstructed, expired: false };
+  }
+
+  return { session: null as unknown as ServerSessionRecord, expired: true };
 }
 
 export function revokeSessionById(sid: string): void {
   const s = authState.sessions[sid];
   if (s) {
     s.revoked = true;
-    persistAuthState();
   }
+  if (!authState.revokedSessionIds.includes(sid)) {
+    authState.revokedSessionIds.push(sid);
+    if (authState.revokedSessionIds.length > 1000) {
+      authState.revokedSessionIds = authState.revokedSessionIds.slice(-1000);
+    }
+  }
+  persistAuthState();
 }
 
 export function revokeAllSessionsForUid(uid: string, portal?: 'user' | 'admin'): void {
@@ -647,10 +731,18 @@ export function revokeAllSessionsForUid(uid: string, portal?: 'user' | 'admin'):
   for (const s of Object.values(authState.sessions)) {
     if (s.uid === uid && (!portal || s.portal === portal)) {
       s.revoked = true;
+      if (!authState.revokedSessionIds.includes(s.sid)) {
+        authState.revokedSessionIds.push(s.sid);
+      }
       changed = true;
     }
   }
-  if (changed) persistAuthState();
+  if (changed) {
+    if (authState.revokedSessionIds.length > 1000) {
+      authState.revokedSessionIds = authState.revokedSessionIds.slice(-1000);
+    }
+    persistAuthState();
+  }
 }
 
 export function toAuthSessionUser(session: ServerSessionRecord, acc?: ServerAuthAccount | null): AuthSessionUser {
@@ -688,10 +780,13 @@ export function verifyCsrfMiddleware(req: Request, res: Response, next: NextFunc
 
   const origin = req.headers.origin;
   const host = (req.headers['x-forwarded-host'] || req.headers.host || '').toString().split(',')[0].trim();
+  const allowedOrigins = getConfiguredAllowedOrigins();
   if (origin && host) {
     try {
-      const originHost = new URL(origin).host;
-      if (originHost !== host) {
+      const originUrl = new URL(origin);
+      const isSameHost = originUrl.host === host;
+      const isAllowedCorsOrigin = allowedOrigins.has(originUrl.origin);
+      if (!isSameHost && !isAllowedCorsOrigin) {
         res.status(403).json({ ok: false, error: 'Cross-site request blocked by CSRF protection.' });
         return;
       }

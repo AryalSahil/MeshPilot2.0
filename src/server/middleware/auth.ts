@@ -8,7 +8,8 @@ import {
   resolveSessionFromCookie,
   type ServerSessionRecord,
 } from '../auth/authService.ts';
-import { getRuntimeState } from '../admin/runtimeStore.ts';
+import { verifyAdminSessionToken } from '../admin/adminAuth.ts';
+import { getRuntimeState, resolveAdminRoleRecord } from '../admin/runtimeStore.ts';
 
 export interface AuthRequest extends Request {
   user?: DecodedIdToken;
@@ -59,7 +60,7 @@ export async function requireAuth(req: AuthRequest, res: Response, next: NextFun
       });
       res.status(401).json({
         ok: false,
-        error: 'Session expired.',
+        error: 'Session expired. Please sign in again.',
       });
       return;
     }
@@ -72,6 +73,44 @@ export async function requireAuth(req: AuthRequest, res: Response, next: NextFun
     : resolveSessionFromCookie(req, 'user') || resolveSessionFromCookie(req, 'admin');
 
   if (!resolved) {
+    // Allow HMAC-verified X-Admin-Session header on admin endpoints (useful for cross-origin deployments)
+    const adminSessionHeader = req.headers['x-admin-session'];
+    const rawHeaderToken = typeof adminSessionHeader === 'string' ? adminSessionHeader.trim() : '';
+    if (isAdminPath && rawHeaderToken) {
+      const verified = verifyAdminSessionToken(rawHeaderToken);
+      if (verified) {
+        const record = resolveAdminRoleRecord(verified.uid, verified.email);
+        const acc = findAccountByUid(verified.uid);
+        const status =
+          record && record.status !== 'active'
+            ? record.status
+            : getEffectiveAccountStatus(verified.uid, acc);
+        if (status === 'suspended') {
+          res.status(403).json({ ok: false, error: 'Account suspended.' });
+          return;
+        }
+        if (status === 'disabled') {
+          res.status(403).json({ ok: false, error: 'Account disabled.' });
+          return;
+        }
+        if (!record) {
+          res.status(403).json({
+            ok: false,
+            error: 'You do not have permission to access the admin panel.',
+          });
+          return;
+        }
+        req.user = {
+          uid: verified.uid,
+          email: verified.email,
+          email_verified: true,
+          name: record.displayName || verified.email.split('@')[0],
+        } as unknown as DecodedIdToken;
+        next();
+        return;
+      }
+    }
+
     res.status(401).json({
       ok: false,
       error: 'Authentication required. Please sign in to continue.',
@@ -82,7 +121,7 @@ export async function requireAuth(req: AuthRequest, res: Response, next: NextFun
   if (resolved.expired || !resolved.session) {
     res.status(401).json({
       ok: false,
-      error: 'Session expired.',
+      error: 'Session expired. Please sign in again.',
     });
     return;
   }

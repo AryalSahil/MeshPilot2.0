@@ -2,7 +2,6 @@ import 'dotenv/config';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createServer as createViteServer } from 'vite';
 import { requireAuth, type AuthRequest } from './src/server/middleware/auth.ts';
 import { createRateLimiter, RATE_LIMIT_CONFIG } from './src/server/middleware/rateLimit.ts';
 import {
@@ -35,7 +34,10 @@ import {
 } from './src/server/reports/reportJobManager.ts';
 import { createAdminAndPlatformRouter } from './src/server/admin/adminRoutes.ts';
 import { createAuthRouter } from './src/server/auth/authRoutes.ts';
-import { verifyCsrfMiddleware } from './src/server/auth/authService.ts';
+import {
+  getConfiguredAllowedOrigins,
+  verifyCsrfMiddleware,
+} from './src/server/auth/authService.ts';
 import {
   getRuntimeState,
   getUserOperationalStatus,
@@ -143,7 +145,16 @@ function enforcePlatformPolicy(tool?: ScanToolId) {
   };
 }
 
-async function startServer() {
+function resolveRequestHostOrigin(req: Request): string | null {
+  const hostHeader = (req.headers['x-forwarded-host'] || req.headers.host || '') as string;
+  const host = hostHeader.split(',')[0].trim();
+  if (!host) return null;
+  const protoHeader = (req.headers['x-forwarded-proto'] || req.protocol || 'https') as string;
+  const proto = protoHeader.split(',')[0].trim() || 'https';
+  return `${proto}://${host}`;
+}
+
+export function createApiApp(): express.Express {
   const app = express();
   app.set('trust proxy', 1);
 
@@ -152,6 +163,56 @@ async function startServer() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('X-DNS-Prefetch-Control', 'off');
+    next();
+  });
+
+  // Strict CORS policy supporting same-origin and explicitly configured frontend origins
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+    if (originHeader) {
+      const sameOrigin = resolveRequestHostOrigin(req);
+      const allowedOrigins = getConfiguredAllowedOrigins();
+      const isAllowed = originHeader === sameOrigin || allowedOrigins.has(originHeader);
+
+      if (!isAllowed) {
+        if (req.method === 'OPTIONS') {
+          res.status(403).json({
+            ok: false,
+            error: 'Origin not permitted by CORS policy.',
+          });
+          return;
+        }
+        next();
+        return;
+      }
+
+      res.setHeader('Access-Control-Allow-Origin', originHeader);
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type, Authorization, X-CSRF-Token, X-Admin-Session, X-Requested-With'
+      );
+
+      if (req.method === 'OPTIONS') {
+        res.status(204).end();
+        return;
+      }
+    } else if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+
+    next();
+  });
+
+  // If hosting platform (e.g. Vercel) already parsed the request body and ended the stream,
+  // mark _body = true so express.json skips reading an already-consumed stream.
+  app.use((req, _res, next) => {
+    if (req.readableEnded && req.body !== undefined) {
+      (req as Request & { _body?: boolean })._body = true;
+    }
     next();
   });
 
@@ -616,6 +677,12 @@ async function startServer() {
     });
   });
 
+  return app;
+}
+
+async function startServer() {
+  const app = createApiApp();
+
   // Mount Vite middleware in development or static dist in production
   if (process.env.NODE_ENV === 'production') {
     const distDir = path.resolve(__dirname, 'dist');
@@ -624,6 +691,7 @@ async function startServer() {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -636,9 +704,11 @@ async function startServer() {
   });
 }
 
-startServer().catch((err) => {
-  logger.error('Fatal server startup failure', {
-    error: err instanceof Error ? err.message : String(err),
+if (!process.env.VERCEL && process.env.MESHPILOT_NO_LISTEN !== '1') {
+  startServer().catch((err) => {
+    logger.error('Fatal server startup failure', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    process.exit(1);
   });
-  process.exit(1);
-});
+}

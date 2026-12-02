@@ -1,4 +1,5 @@
 import { auth } from './firebase.ts';
+import { buildApiUrl } from './apiBase.ts';
 import { getCsrfTokenFromCookie } from './authApiClient.ts';
 import type {
   NormalizedScanResult,
@@ -20,43 +21,58 @@ async function getOptionalBearerToken(): Promise<string | null> {
   }
 }
 
-async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
+async function apiRequest<T>(urlPath: string, init?: RequestInit): Promise<T> {
   const token = await getOptionalBearerToken();
   const csrf = getCsrfTokenFromCookie();
-  const response = await fetch(url, {
-    ...init,
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Requested-With': 'MeshPilot',
-      ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(init?.headers ?? {}),
-    },
-  });
+  let response: Response;
+  try {
+    response = await fetch(buildApiUrl(urlPath), {
+      ...init,
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Requested-With': 'MeshPilot',
+        ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(init?.headers ?? {}),
+      },
+    });
+  } catch {
+    throw new Error('Unable to connect to the backend server. Please try again.');
+  }
 
   const contentType = response.headers.get('content-type') || '';
   const rawText = await response.text();
   let data: Record<string, unknown> = {};
+  let jsonParsed = false;
 
   if (rawText.trim()) {
     try {
       data = JSON.parse(rawText) as Record<string, unknown>;
+      jsonParsed = true;
     } catch {
+      jsonParsed = false;
       if (response.ok) {
         throw new Error(
           `Expected JSON from backend (${contentType || 'unknown content-type'}), received non-JSON response.`
         );
       }
-      data = { error: `Request failed with status ${response.status}` };
     }
   }
 
   if (!response.ok) {
-    const errMsg =
-      (typeof data.error === 'string' && data.error) ||
-      `Request failed with status ${response.status}`;
-    throw new Error(errMsg);
+    if (jsonParsed && typeof data.error === 'string' && data.error) {
+      throw new Error(data.error);
+    }
+    if (response.status === 404) {
+      throw new Error(
+        'API endpoint not found (404). Verify backend deployment routing or VITE_API_BASE_URL configuration.'
+      );
+    }
+    if (response.status === 502 || response.status === 503 || response.status === 504) {
+      throw new Error('Unable to connect to the backend server. Please try again.');
+    }
+    throw new Error(`Request failed with status ${response.status}.`);
   }
 
   return data as T;
@@ -147,7 +163,7 @@ export async function pollReportJobStatus(jobId: string): Promise<ReportJobStatu
 
 export async function downloadReportJobFile(jobId: string, fallbackFileName: string): Promise<number> {
   const token = await getOptionalBearerToken();
-  const response = await fetch(`/api/reports/jobs/${encodeURIComponent(jobId)}/download`, {
+  const response = await fetch(buildApiUrl(`/api/reports/jobs/${encodeURIComponent(jobId)}/download`), {
     method: 'GET',
     credentials: 'include',
     headers: {
