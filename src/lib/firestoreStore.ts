@@ -13,7 +13,32 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import { db, handleFirestoreError, OperationType } from './firebase.ts';
+import {
+  deleteCookieReport,
+  deleteCookieScan,
+  saveCookieReport,
+  saveCookieScan,
+} from './authApiClient.ts';
+import { auth, db, handleFirestoreError, OperationType } from './firebase.ts';
+
+const cookieWorkspaceListeners = new Set<() => void>();
+
+export function subscribeCookieWorkspaceRefresh(listener: () => void): () => void {
+  cookieWorkspaceListeners.add(listener);
+  return () => {
+    cookieWorkspaceListeners.delete(listener);
+  };
+}
+
+export function notifyCookieWorkspaceRefresh(): void {
+  for (const listener of cookieWorkspaceListeners) {
+    try {
+      listener();
+    } catch {
+      // ignore listener errors
+    }
+  }
+}
 import type {
   ApiUsageSummary,
   AuthorizedTarget,
@@ -157,6 +182,30 @@ export async function saveSuccessfulScan(
     payload.httpStatus = Math.max(0, Math.min(999, Math.round(execution.httpStatus)));
   }
 
+  if (!auth.currentUser) {
+    await saveCookieScan({
+      id,
+      userId: uid,
+      tool: execution.tool,
+      target: truncate(execution.target, 512),
+      status: 'success',
+      durationMs: Math.max(0, Math.round(execution.durationMs)),
+      creditsUsed: Math.max(0, Number(execution.creditsUsed) || 0),
+      findingsCount: Math.max(0, Math.round(execution.findingsCount)),
+      summary: truncate(execution.summary, 1000),
+      ...(typeof execution.httpStatus === 'number' && Number.isFinite(execution.httpStatus)
+        ? { httpStatus: Math.max(0, Math.min(999, Math.round(execution.httpStatus))) }
+        : {}),
+      results: {
+        normalized: execution.normalized,
+        raw: execution.raw,
+      },
+      createdAt: new Date().toISOString(),
+    });
+    notifyCookieWorkspaceRefresh();
+    return id;
+  }
+
   try {
     await setDoc(doc(db, 'scans', id), payload);
   } catch (error) {
@@ -200,6 +249,25 @@ export async function saveFailedScan(
     createdAt: serverTimestamp(),
   };
 
+  if (!auth.currentUser) {
+    await saveCookieScan({
+      id,
+      userId: uid,
+      tool,
+      target: cleanTarget,
+      status: 'failed',
+      durationMs: Math.max(0, Math.round(durationMs)),
+      creditsUsed: 0,
+      findingsCount: 0,
+      summary: truncate(`Failed ${tool} scan for ${cleanTarget}: ${cleanErr}`, 1000),
+      errorMessage: cleanErr,
+      results: {},
+      createdAt: new Date().toISOString(),
+    });
+    notifyCookieWorkspaceRefresh();
+    return id;
+  }
+
   try {
     await setDoc(doc(db, 'scans', id), payload);
   } catch (error) {
@@ -211,6 +279,9 @@ export async function saveFailedScan(
 }
 
 export async function attachAiAnalysisToScan(scanId: string, analysis: string): Promise<void> {
+  if (!auth.currentUser) {
+    return;
+  }
   const path = `scans/${scanId}`;
   try {
     await updateDoc(doc(db, 'scans', scanId), {
@@ -222,6 +293,11 @@ export async function attachAiAnalysisToScan(scanId: string, analysis: string): 
 }
 
 export async function deleteScanRecord(scanId: string): Promise<void> {
+  if (!auth.currentUser) {
+    await deleteCookieScan(scanId);
+    notifyCookieWorkspaceRefresh();
+    return;
+  }
   const path = `scans/${scanId}`;
   try {
     await deleteDoc(doc(db, 'scans', scanId));
@@ -402,6 +478,28 @@ export async function saveReportRecord(
     payload.fileSizeBytes = Math.max(0, Math.round(params.fileSizeBytes));
   }
 
+  if (!auth.currentUser) {
+    await saveCookieReport({
+      id,
+      scanId: truncate(params.scanId, 128),
+      userId: uid,
+      tool: params.tool,
+      target: truncate(params.target, 512),
+      format: params.format,
+      status: params.status,
+      storageLocation: truncate(params.storageLocation || `reports/${id}.${params.format}`, 256),
+      overallAssessment: truncate(params.overallAssessment || 'Informational', 120),
+      findingsCount: Math.max(0, Math.round(params.findingsCount)),
+      ...(typeof params.fileSizeBytes === 'number' && Number.isFinite(params.fileSizeBytes)
+        ? { fileSizeBytes: Math.max(0, Math.round(params.fileSizeBytes)) }
+        : {}),
+      reportData: params.reportData,
+      createdAt: new Date().toISOString(),
+    });
+    notifyCookieWorkspaceRefresh();
+    return id;
+  }
+
   try {
     await setDoc(doc(db, 'reports', id), payload);
     return id;
@@ -411,6 +509,11 @@ export async function saveReportRecord(
 }
 
 export async function deleteReportRecord(reportId: string): Promise<void> {
+  if (!auth.currentUser) {
+    await deleteCookieReport(reportId);
+    notifyCookieWorkspaceRefresh();
+    return;
+  }
   const path = `reports/${reportId}`;
   try {
     await deleteDoc(doc(db, 'reports', reportId));

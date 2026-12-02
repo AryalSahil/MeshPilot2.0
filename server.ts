@@ -34,9 +34,11 @@ import {
   getOwnedReportJobStatus,
 } from './src/server/reports/reportJobManager.ts';
 import { createAdminAndPlatformRouter } from './src/server/admin/adminRoutes.ts';
+import { createAuthRouter } from './src/server/auth/authRoutes.ts';
+import { verifyCsrfMiddleware } from './src/server/auth/authService.ts';
 import {
   getRuntimeState,
-  isUserSuspended,
+  getUserOperationalStatus,
   resolveAdminRoleRecord,
 } from './src/server/admin/runtimeStore.ts';
 import type {
@@ -80,12 +82,22 @@ function enforcePlatformPolicy(tool?: ScanToolId) {
     const uid = req.user?.uid;
     const email = req.user?.email;
 
-    if (uid && isUserSuspended(uid)) {
-      res.status(403).json({
-        ok: false,
-        error: 'Your MeshPilot account has been suspended by an administrator. Contact support for assistance.',
-      });
-      return;
+    if (uid) {
+      const status = getUserOperationalStatus(uid);
+      if (status === 'suspended') {
+        res.status(403).json({
+          ok: false,
+          error: 'Account suspended.',
+        });
+        return;
+      }
+      if (status === 'disabled') {
+        res.status(403).json({
+          ok: false,
+          error: 'Account disabled.',
+        });
+        return;
+      }
     }
 
     if (state.settings.maintenanceMode) {
@@ -160,6 +172,12 @@ async function startServer() {
       timestamp: new Date().toISOString(),
     });
   });
+
+  // CSRF protection for cookie-authenticated state-changing requests
+  app.use('/api', verifyCsrfMiddleware);
+
+  // Authentication, Sessions, Recovery, Verification & Cookie Workspace APIs
+  app.use('/api', createAuthRouter());
 
   // Admin RBAC, Platform Status, Coupons, Razorpay Webhook, Health & Config APIs
   app.use('/api', createAdminAndPlatformRouter());

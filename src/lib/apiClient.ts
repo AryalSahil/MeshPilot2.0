@@ -1,4 +1,5 @@
 import { auth } from './firebase.ts';
+import { getCsrfTokenFromCookie } from './authApiClient.ts';
 import type {
   NormalizedScanResult,
   ReportFormat,
@@ -9,21 +10,27 @@ import type {
   SystemSettingsStatus,
 } from '../shared/types.ts';
 
-async function getBearerToken(): Promise<string> {
+async function getOptionalBearerToken(): Promise<string | null> {
   const user = auth.currentUser;
-  if (!user) {
-    throw new Error('You must sign in to execute diagnostic requests.');
+  if (!user) return null;
+  try {
+    return await user.getIdToken();
+  } catch {
+    return null;
   }
-  return user.getIdToken();
 }
 
 async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
-  const token = await getBearerToken();
+  const token = await getOptionalBearerToken();
+  const csrf = getCsrfTokenFromCookie();
   const response = await fetch(url, {
     ...init,
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
+      'X-Requested-With': 'MeshPilot',
+      ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init?.headers ?? {}),
     },
   });
@@ -139,11 +146,12 @@ export async function pollReportJobStatus(jobId: string): Promise<ReportJobStatu
 }
 
 export async function downloadReportJobFile(jobId: string, fallbackFileName: string): Promise<number> {
-  const token = await getBearerToken();
+  const token = await getOptionalBearerToken();
   const response = await fetch(`/api/reports/jobs/${encodeURIComponent(jobId)}/download`, {
     method: 'GET',
+    credentials: 'include',
     headers: {
-      Authorization: `Bearer ${token}`,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
   });
 

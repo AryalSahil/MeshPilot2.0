@@ -36,6 +36,7 @@ export interface PersistedRuntimeState {
   totpSecrets: Record<string, TotpEnrollmentEntry>;
   adminDirectory: Record<string, AdminDirectoryEntry>;
   suspendedUserIds: string[];
+  disabledUserIds: string[];
   userSubscriptions: Record<
     string,
     {
@@ -83,6 +84,7 @@ function createInitialState(): PersistedRuntimeState {
     totpSecrets: {},
     adminDirectory: {},
     suspendedUserIds: [],
+    disabledUserIds: [],
     userSubscriptions: {},
     plans: {},
     coupons: {},
@@ -110,6 +112,7 @@ function loadStateFromDisk(): PersistedRuntimeState {
           ? parsed.adminDirectory
           : {},
       suspendedUserIds: Array.isArray(parsed.suspendedUserIds) ? parsed.suspendedUserIds : [],
+      disabledUserIds: Array.isArray(parsed.disabledUserIds) ? parsed.disabledUserIds : [],
       userSubscriptions:
         parsed.userSubscriptions && typeof parsed.userSubscriptions === 'object'
           ? parsed.userSubscriptions
@@ -187,6 +190,16 @@ export function isUserSuspended(uid: string): boolean {
   return runtimeState.suspendedUserIds.includes(uid);
 }
 
+export function isUserDisabled(uid: string): boolean {
+  return runtimeState.disabledUserIds.includes(uid);
+}
+
+export function getUserOperationalStatus(uid: string): AdminAccountStatus {
+  if (runtimeState.disabledUserIds.includes(uid)) return 'disabled';
+  if (runtimeState.suspendedUserIds.includes(uid)) return 'suspended';
+  return 'active';
+}
+
 export function setUserSuspendedState(uid: string, suspended: boolean): void {
   const set = new Set(runtimeState.suspendedUserIds);
   if (suspended) {
@@ -195,6 +208,17 @@ export function setUserSuspendedState(uid: string, suspended: boolean): void {
     set.delete(uid);
   }
   runtimeState.suspendedUserIds = Array.from(set);
+  persistRuntimeState();
+}
+
+export function setUserDisabledState(uid: string, disabled: boolean): void {
+  const set = new Set(runtimeState.disabledUserIds);
+  if (disabled) {
+    set.add(uid);
+  } else {
+    set.delete(uid);
+  }
+  runtimeState.disabledUserIds = Array.from(set);
   persistRuntimeState();
 }
 

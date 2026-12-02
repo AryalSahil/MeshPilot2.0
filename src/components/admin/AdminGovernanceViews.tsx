@@ -30,6 +30,7 @@ import { timestampToMillis } from '../../lib/firestoreStore.ts';
 import type {
   AdminSessionInfo,
   AuditLogRecord,
+  LoginActivityLogEntry,
   NotificationLogRecord,
   ReportFormat,
   SystemHealthSnapshot,
@@ -224,11 +225,19 @@ export function AdminMonitoringAlertsView({
 }
 
 // ============================================================================
-// 2. AdminAuditLogsView (Super Admin Only — Immutable Audit Trail)
+// 2. AdminAuditLogsView (Super Admin Only — Audit Trail & Login Activity Logs)
 // ============================================================================
-export function AdminAuditLogsView({ logs }: { logs: AuditLogRecord[] }) {
+export function AdminAuditLogsView({
+  logs,
+  loginLogs = [],
+}: {
+  logs: AuditLogRecord[];
+  loginLogs?: LoginActivityLogEntry[];
+}) {
+  const [logTab, setLogTab] = useState<'audit' | 'auth'>('audit');
   const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState('all');
+  const [portalFilter, setPortalFilter] = useState<'all' | 'user' | 'admin'>('all');
 
   const actions = useMemo(() => {
     const s = new Set<string>();
@@ -252,10 +261,61 @@ export function AdminAuditLogsView({ logs }: { logs: AuditLogRecord[] }) {
     });
   }, [logs, search, actionFilter]);
 
+  const filteredLoginLogs = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return loginLogs.filter((l) => {
+      if (portalFilter !== 'all' && l.portal !== portalFilter) return false;
+      if (q) {
+        return (
+          l.email.toLowerCase().includes(q) ||
+          l.method.toLowerCase().includes(q) ||
+          (l.reason || '').toLowerCase().includes(q) ||
+          l.ip.toLowerCase().includes(q)
+        );
+      }
+      return true;
+    });
+  }, [loginLogs, search, portalFilter]);
+
   return (
     <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setLogTab('audit')}
+            className={`px-4 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+              logTab === 'audit'
+                ? 'bg-emerald-600 border-emerald-500 text-white'
+                : 'bg-[#111827] border-slate-800 text-slate-300 hover:text-white'
+            }`}
+          >
+            Admin Audit Trail ({logs.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setLogTab('auth')}
+            className={`px-4 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
+              logTab === 'auth'
+                ? 'bg-emerald-600 border-emerald-500 text-white'
+                : 'bg-[#111827] border-slate-800 text-slate-300 hover:text-white'
+            }`}
+          >
+            Login &amp; Auth Activity ({loginLogs.length})
+          </button>
+        </div>
+      </div>
+
       <div className="p-4 rounded-xl bg-[#0C1322] border border-slate-800/80 text-xs text-slate-300">
-        Audit logs are append-only in Firestore (<span className="font-mono text-emerald-400">allow update, delete: if false</span>) to preserve tamper-evident administrative history.
+        {logTab === 'audit' ? (
+          <>
+            Audit logs are append-only in Firestore (
+            <span className="font-mono text-emerald-400">allow update, delete: if false</span>) to
+            preserve tamper-evident administrative history.
+          </>
+        ) : (
+          'Authentication events capture customer and administrator logins, logouts, lockouts, verifications, and password resets.'
+        )}
       </div>
 
       <div className="bg-[#111827] border border-slate-800/80 rounded-xl p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
@@ -265,28 +325,87 @@ export function AdminAuditLogsView({ logs }: { logs: AuditLogRecord[] }) {
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by actor email, action, target ID, or summary..."
+            placeholder={
+              logTab === 'audit'
+                ? 'Search by actor email, action, target ID, or summary...'
+                : 'Search by email, method, reason, or IP...'
+            }
             className="w-full pl-9 pr-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
           />
         </div>
-        <select
-          value={actionFilter}
-          onChange={(e) => setActionFilter(e.target.value)}
-          className="px-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-200 font-mono"
-        >
-          <option value="all">All Actions</option>
-          {actions.map((a) => (
-            <option key={a} value={a}>
-              {a}
-            </option>
-          ))}
-        </select>
+        {logTab === 'audit' ? (
+          <select
+            value={actionFilter}
+            onChange={(e) => setActionFilter(e.target.value)}
+            className="px-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-200 font-mono"
+          >
+            <option value="all">All Actions</option>
+            {actions.map((a) => (
+              <option key={a} value={a}>
+                {a}
+              </option>
+            ))}
+          </select>
+        ) : (
+          <select
+            value={portalFilter}
+            onChange={(e) => setPortalFilter(e.target.value as 'all' | 'user' | 'admin')}
+            className="px-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-200"
+          >
+            <option value="all">All Portals</option>
+            <option value="user">User Portal (/login)</option>
+            <option value="admin">Admin Portal (/admin/login)</option>
+          </select>
+        )}
       </div>
 
-      {filtered.length === 0 ? (
+      {logTab === 'audit' ? (
+        filtered.length === 0 ? (
+          <AdminEmptyState
+            title="No Audit Events Recorded"
+            description="Sensitive logins, role changes, API key updates, refunds, and settings changes appear here."
+          />
+        ) : (
+          <div className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden">
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-800/80 bg-[#0C1322] text-slate-400">
+                    <th className="py-3 px-4 font-semibold">Timestamp</th>
+                    <th className="py-3 px-4 font-semibold">Actor</th>
+                    <th className="py-3 px-4 font-semibold">Action</th>
+                    <th className="py-3 px-4 font-semibold">Target</th>
+                    <th className="py-3 px-4 font-semibold">Summary</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-800/60">
+                  {filtered.map((l) => (
+                    <tr key={l.id} className="hover:bg-slate-800/30">
+                      <td className="py-2.5 px-4 font-mono text-slate-400 whitespace-nowrap">
+                        {formatDateTime(timestampToMillis(l.createdAt))}
+                      </td>
+                      <td className="py-2.5 px-4">
+                        <div className="font-mono text-slate-200">{l.actorEmail}</div>
+                        <div className="text-[11px] text-emerald-400">
+                          {ADMIN_ROLE_LABELS[l.actorRole] || l.actorRole}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-4 font-mono text-blue-400">{l.action}</td>
+                      <td className="py-2.5 px-4 font-mono text-slate-400">
+                        {l.targetType}:{l.targetId}
+                      </td>
+                      <td className="py-2.5 px-4 text-slate-200 max-w-md">{l.summary}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )
+      ) : filteredLoginLogs.length === 0 ? (
         <AdminEmptyState
-          title="No Audit Events Recorded"
-          description="Sensitive logins, role changes, API key updates, refunds, and settings changes appear here."
+          title="No Login Activity Recorded"
+          description="Authentication attempts, lockouts, logouts, and password resets appear here."
         />
       ) : (
         <div className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden">
@@ -295,29 +414,46 @@ export function AdminAuditLogsView({ logs }: { logs: AuditLogRecord[] }) {
               <thead>
                 <tr className="border-b border-slate-800/80 bg-[#0C1322] text-slate-400">
                   <th className="py-3 px-4 font-semibold">Timestamp</th>
-                  <th className="py-3 px-4 font-semibold">Actor</th>
-                  <th className="py-3 px-4 font-semibold">Action</th>
-                  <th className="py-3 px-4 font-semibold">Target</th>
-                  <th className="py-3 px-4 font-semibold">Summary</th>
+                  <th className="py-3 px-4 font-semibold">Email</th>
+                  <th className="py-3 px-4 font-semibold">Portal / Role</th>
+                  <th className="py-3 px-4 font-semibold">Method</th>
+                  <th className="py-3 px-4 font-semibold">Outcome</th>
+                  <th className="py-3 px-4 font-semibold">Detail / IP</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60">
-                {filtered.map((l) => (
+                {filteredLoginLogs.map((l) => (
                   <tr key={l.id} className="hover:bg-slate-800/30">
                     <td className="py-2.5 px-4 font-mono text-slate-400 whitespace-nowrap">
-                      {formatDateTime(timestampToMillis(l.createdAt))}
+                      {formatDateTime(Date.parse(l.createdAt))}
                     </td>
+                    <td className="py-2.5 px-4 font-mono text-slate-200">{l.email}</td>
                     <td className="py-2.5 px-4">
-                      <div className="font-mono text-slate-200">{l.actorEmail}</div>
-                      <div className="text-[11px] text-emerald-400">
-                        {ADMIN_ROLE_LABELS[l.actorRole] || l.actorRole}
-                      </div>
+                      <span
+                        className={`font-mono ${
+                          l.portal === 'admin' ? 'text-blue-400' : 'text-slate-300'
+                        }`}
+                      >
+                        {l.portal}
+                      </span>{' '}
+                      <span className="text-slate-500">({l.role})</span>
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-blue-400">{l.action}</td>
-                    <td className="py-2.5 px-4 font-mono text-slate-400">
-                      {l.targetType}:{l.targetId}
+                    <td className="py-2.5 px-4 font-mono text-slate-300">{l.method}</td>
+                    <td className="py-2.5 px-4">
+                      <span
+                        className={
+                          l.outcome === 'success'
+                            ? 'text-emerald-400 font-medium'
+                            : 'text-red-400 font-medium'
+                        }
+                      >
+                        {l.outcome}
+                      </span>
                     </td>
-                    <td className="py-2.5 px-4 text-slate-200 max-w-md">{l.summary}</td>
+                    <td className="py-2.5 px-4 text-slate-300">
+                      <div>{l.reason || '—'}</div>
+                      <div className="font-mono text-[11px] text-slate-500">{l.ip}</div>
+                    </td>
                   </tr>
                 ))}
               </tbody>

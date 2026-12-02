@@ -5,13 +5,18 @@ import {
   CheckCircle2,
   FileText,
   Loader2,
-  LogIn,
-  Shield,
   Wrench,
   X,
   XCircle,
 } from 'lucide-react';
 import { fetchPublicSystemStatus, setAdminSessionToken } from './lib/adminApiClient.ts';
+import {
+  fetchBackendSessionStatus,
+  fetchCookieWorkspace,
+  logoutAdminSession,
+  logoutUserSession,
+  syncGoogleSessionWithBackend,
+} from './lib/authApiClient.ts';
 import {
   subscribeMySubscription,
   subscribePublishedAnnouncements,
@@ -23,6 +28,7 @@ import {
   saveReportRecord,
   subscribeApiUsage,
   subscribeAuthorizedTargets,
+  subscribeCookieWorkspaceRefresh,
   subscribeReports,
   subscribeScans,
   syncUserProfile,
@@ -48,16 +54,19 @@ import { DocumentationPage } from './components/public/DocumentationPage.tsx';
 import { FeaturesPage } from './components/public/FeaturesPage.tsx';
 import { HomePage } from './components/public/HomePage.tsx';
 import { LegalAndResourcePages } from './components/public/LegalAndResourcePages.tsx';
+import { PasswordRecoveryPage } from './components/public/PasswordRecoveryPage.tsx';
 import { PricingPage } from './components/public/PricingPage.tsx';
 import { PublicFooter } from './components/public/PublicFooter.tsx';
 import { PublicNavbar } from './components/public/PublicNavbar.tsx';
 import type { PublicRoute } from './components/public/publicTypes.ts';
 import { SolutionsPage } from './components/public/SolutionsPage.tsx';
 import type {
+  ActiveUserIdentity,
   AdminSessionInfo,
   AnnouncementRecord,
   ApiUsageSummary,
   AuthorizedTarget,
+  AuthSessionUser,
   PublicSystemStatus,
   ReportRecord,
   ScanRecord,
@@ -76,6 +85,7 @@ const VALID_ROUTES = new Set<PublicRoute>([
   '/contact',
   '/login',
   '/register',
+  '/forgot-password',
   '/dashboard',
   '/privacy',
   '/terms',
@@ -85,6 +95,8 @@ const VALID_ROUTES = new Set<PublicRoute>([
   '/faq',
   '/admin',
   '/admin/login',
+  '/admin/forgot-password',
+  '/admin/dashboard',
 ]);
 
 function normalizeRoute(pathname: string): PublicRoute {
@@ -107,9 +119,13 @@ function isScanTool(section: NavSectionId): section is ScanToolId {
 function MeshPilotApp() {
   const [route, setRoute] = useState<PublicRoute>(() => normalizeRoute(window.location.pathname));
 
-  const [user, setUser] = useState<User | null>(null);
-  const [authLoading, setAuthLoading] = useState(true);
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [firebaseLoading, setFirebaseLoading] = useState(true);
+  const [backendUser, setBackendUser] = useState<AuthSessionUser | null>(null);
+  const [backendLoading, setBackendLoading] = useState(true);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [userSessionNotice, setUserSessionNotice] = useState<string | null>(null);
+  const [adminSessionNotice, setAdminSessionNotice] = useState<string | null>(null);
 
   const [activeSection, setActiveSection] = useState<NavSectionId>('overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -138,10 +154,42 @@ function MeshPilotApp() {
   const [modalAiError, setModalAiError] = useState<string | null>(null);
   const [modalPdfLoading, setModalPdfLoading] = useState(false);
 
-  const navigateTo = useCallback((nextRoute: PublicRoute) => {
+  const authLoading = firebaseLoading || backendLoading;
+
+  const effectiveUser: ActiveUserIdentity | null = useMemo(() => {
+    if (firebaseUser) {
+      return {
+        uid: firebaseUser.uid,
+        email: firebaseUser.email,
+        displayName: firebaseUser.displayName,
+        photoURL: firebaseUser.photoURL,
+        emailVerified: firebaseUser.emailVerified,
+        role: backendUser?.role || 'user',
+        provider: 'google',
+      };
+    }
+    if (backendUser) {
+      return {
+        uid: backendUser.uid,
+        email: backendUser.email,
+        displayName: backendUser.displayName,
+        photoURL: null,
+        emailVerified: backendUser.emailVerified,
+        role: backendUser.role,
+        provider: backendUser.provider,
+      };
+    }
+    return null;
+  }, [firebaseUser, backendUser]);
+
+  const navigateTo = useCallback((nextRoute: PublicRoute, replace = false) => {
     const normalized = normalizeRoute(nextRoute);
     if (window.location.pathname !== normalized) {
-      window.history.pushState({}, '', normalized);
+      if (replace) {
+        window.history.replaceState({}, '', normalized);
+      } else {
+        window.history.pushState({}, '', normalized);
+      }
     }
     setRoute(normalized);
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -161,122 +209,252 @@ function MeshPilotApp() {
       .catch(() => {});
   }, [route]);
 
+  // Hydrate HttpOnly cookie-based User & Admin sessions on mount
+  useEffect(() => {
+    let active = true;
+    void fetchBackendSessionStatus()
+      .then((snap) => {
+        if (!active) return;
+        setBackendUser(snap.user);
+        setAdminSession(snap.adminSession);
+        if (snap.sessionExpired) {
+          setUserSessionNotice('Session expired. Please sign in again.');
+          setAdminSessionNotice('Session expired.');
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setBackendLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Listen to Firebase Auth state (Google SSO)
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (currentUser) => {
-      setUser(currentUser);
-      setAuthLoading(false);
+      setFirebaseUser(currentUser);
+      setFirebaseLoading(false);
       if (currentUser) {
         void syncUserProfile(currentUser).catch((err) => {
           console.error('Failed to sync profile:', err);
         });
-      } else {
-        setAdminSessionToken(null);
-        setAdminSession(null);
-        setScans([]);
-        setReports([]);
-        setAuthorizedTargets([]);
-        setApiUsage(null);
-        setSubscription(null);
-        setPublishedAnnouncements([]);
+        void currentUser
+          .getIdToken()
+          .then((idToken) => syncGoogleSessionWithBackend(idToken, false))
+          .then((res) => {
+            setBackendUser(res.user);
+          })
+          .catch(async (err) => {
+            const msg = err instanceof Error ? err.message : '';
+            if (
+              msg.includes('suspended') ||
+              msg.includes('disabled') ||
+              msg.includes('Verification required')
+            ) {
+              setAuthError(msg);
+              setBackendUser(null);
+              await signOut(auth).catch(() => {});
+            }
+          });
       }
     });
     return () => unsub();
   }, []);
 
+  // Strict Route Guards & Authenticated Redirects
   useEffect(() => {
-    if (!user) return;
-    setScansLoading(true);
-    setReportsLoading(true);
-    setFirestoreError(null);
+    if (authLoading) return;
 
-    const unsubScans = subscribeScans(
-      user.uid,
-      (list) => {
-        setScans(list);
-        setScansLoading(false);
-        setInspectedScan((curr) =>
-          curr ? list.find((item) => item.id === curr.id) ?? curr : null
-        );
-      },
-      (err) => {
-        setFirestoreError(err.message);
-        setScansLoading(false);
+    // Customer already authenticated -> redirect away from customer auth pages
+    if (
+      effectiveUser &&
+      (route === '/login' || route === '/register' || route === '/forgot-password')
+    ) {
+      navigateTo('/dashboard', true);
+      return;
+    }
+
+    // Unauthenticated visitor trying to open /dashboard -> redirect to /login
+    if (route === '/dashboard' && !effectiveUser) {
+      navigateTo('/login', true);
+      return;
+    }
+
+    // Admin already authenticated -> redirect away from /admin/login & /admin/forgot-password
+    if (
+      adminSession &&
+      (route === '/admin/login' || route === '/admin/forgot-password' || route === '/admin')
+    ) {
+      navigateTo('/admin/dashboard', true);
+      return;
+    }
+
+    // Prevent direct access to /admin/dashboard or /admin without verified admin session
+    if ((route === '/admin/dashboard' || route === '/admin') && !adminSession) {
+      if (effectiveUser && !adminSession) {
+        setAdminSessionNotice('Unauthorized administrator access.');
       }
-    );
+      navigateTo('/admin/login', true);
+    }
+  }, [authLoading, route, effectiveUser, adminSession, navigateTo]);
 
-    const unsubReports = subscribeReports(
-      user.uid,
-      (list) => {
-        setReports(list);
-        setReportsLoading(false);
-      },
-      (err) => {
-        setFirestoreError(err.message);
-        setReportsLoading(false);
-      }
-    );
+  // Load workspace scans/reports via Firestore (for Google Firebase users) or Cookie API (for Email/Password users)
+  useEffect(() => {
+    if (!effectiveUser) {
+      setScans([]);
+      setReports([]);
+      setAuthorizedTargets([]);
+      setApiUsage(null);
+      setSubscription(null);
+      setPublishedAnnouncements([]);
+      return;
+    }
 
-    const unsubTargets = subscribeAuthorizedTargets(
-      user.uid,
-      (list) => setAuthorizedTargets(list),
-      (err) => setFirestoreError(err.message)
-    );
+    if (firebaseUser) {
+      setScansLoading(true);
+      setReportsLoading(true);
+      setFirestoreError(null);
 
-    const unsubUsage = subscribeApiUsage(
-      user.uid,
-      (usage) => setApiUsage(usage),
-      (err) => setFirestoreError(err.message)
-    );
+      const unsubScans = subscribeScans(
+        firebaseUser.uid,
+        (list) => {
+          setScans(list);
+          setScansLoading(false);
+          setInspectedScan((curr) =>
+            curr ? list.find((item) => item.id === curr.id) ?? curr : null
+          );
+        },
+        (err) => {
+          setFirestoreError(err.message);
+          setScansLoading(false);
+        }
+      );
 
-    const unsubSub = subscribeMySubscription(
-      user.uid,
-      (sub) => setSubscription(sub),
-      () => {}
-    );
+      const unsubReports = subscribeReports(
+        firebaseUser.uid,
+        (list) => {
+          setReports(list);
+          setReportsLoading(false);
+        },
+        (err) => {
+          setFirestoreError(err.message);
+          setReportsLoading(false);
+        }
+      );
 
-    const unsubAnnouncements = subscribePublishedAnnouncements(
-      (list) => setPublishedAnnouncements(list),
-      () => {}
-    );
+      const unsubTargets = subscribeAuthorizedTargets(
+        firebaseUser.uid,
+        (list) => setAuthorizedTargets(list),
+        (err) => setFirestoreError(err.message)
+      );
 
-    return () => {
-      unsubScans();
-      unsubReports();
-      unsubTargets();
-      unsubUsage();
-      unsubSub();
-      unsubAnnouncements();
+      const unsubUsage = subscribeApiUsage(
+        firebaseUser.uid,
+        (usage) => setApiUsage(usage),
+        (err) => setFirestoreError(err.message)
+      );
+
+      const unsubSub = subscribeMySubscription(
+        firebaseUser.uid,
+        (sub) => setSubscription(sub),
+        () => {}
+      );
+
+      const unsubAnnouncements = subscribePublishedAnnouncements(
+        (list) => setPublishedAnnouncements(list),
+        () => {}
+      );
+
+      return () => {
+        unsubScans();
+        unsubReports();
+        unsubTargets();
+        unsubUsage();
+        unsubSub();
+        unsubAnnouncements();
+      };
+    }
+
+    // Cookie-authenticated user workspace bridge
+    let active = true;
+    const refreshCookieWs = () => {
+      setScansLoading(true);
+      setReportsLoading(true);
+      void fetchCookieWorkspace()
+        .then((ws) => {
+          if (!active) return;
+          setScans(ws.scans);
+          setReports(ws.reports);
+          setInspectedScan((curr) =>
+            curr ? ws.scans.find((item) => item.id === curr.id) ?? curr : null
+          );
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (active) {
+            setScansLoading(false);
+            setReportsLoading(false);
+          }
+        });
     };
-  }, [user]);
+
+    refreshCookieWs();
+    const unsubWs = subscribeCookieWorkspaceRefresh(refreshCookieWs);
+    return () => {
+      active = false;
+      unsubWs();
+    };
+  }, [effectiveUser, firebaseUser]);
 
   const targetedAnnouncements = useMemo(() => {
-    if (!user) return [];
+    if (!effectiveUser) return [];
     const activePlanId = subscription?.planId || 'plan_free';
     return publishedAnnouncements.filter((a) => {
       if (a.targetType === 'all') return true;
-      if (a.targetType === 'users') return a.targetUserIds.includes(user.uid);
+      if (a.targetType === 'users') return a.targetUserIds.includes(effectiveUser.uid);
       if (a.targetType === 'plans') return a.targetPlanIds.includes(activePlanId);
       return false;
     });
-  }, [publishedAnnouncements, user, subscription]);
+  }, [publishedAnnouncements, effectiveUser, subscription]);
 
-  const handleSignIn = async () => {
+  const handleGoogleSignIn = async (rememberMe = false) => {
     setAuthError(null);
+    setUserSessionNotice(null);
     try {
-      await signInWithPopup(auth, googleAuthProvider);
-      if (route === '/login' || route === '/register') {
+      const cred = await signInWithPopup(auth, googleAuthProvider);
+      const idToken = await cred.user.getIdToken();
+      const res = await syncGoogleSessionWithBackend(idToken, rememberMe);
+      setBackendUser(res.user);
+      if (route === '/login' || route === '/register' || route === '/forgot-password') {
         navigateTo('/dashboard');
       }
     } catch (err) {
+      await signOut(auth).catch(() => {});
+      setBackendUser(null);
       setAuthError(err instanceof Error ? err.message : 'Google Sign-In failed.');
     }
+  };
+
+  const handleEmailAuthenticated = (sessionUser: AuthSessionUser) => {
+    setAuthError(null);
+    setUserSessionNotice(null);
+    setBackendUser(sessionUser);
+    navigateTo('/dashboard');
   };
 
   const handleSignOut = async () => {
     setInspectedScan(null);
     setAdminSessionToken(null);
     setAdminSession(null);
-    await signOut(auth);
+    setBackendUser(null);
+    setAdminSessionNotice(null);
+    await Promise.all([
+      logoutUserSession(),
+      logoutAdminSession(),
+      signOut(auth).catch(() => {}),
+    ]);
   };
 
   const handleAnalyzeInspected = async () => {
@@ -300,7 +478,7 @@ function MeshPilotApp() {
   };
 
   const handleModalDownloadPdf = async () => {
-    if (!user || !inspectedScan || !inspectedScan.results?.normalized) return;
+    if (!effectiveUser || !inspectedScan || !inspectedScan.results?.normalized) return;
     setModalPdfLoading(true);
     setModalAiError(null);
     try {
@@ -318,7 +496,7 @@ function MeshPilotApp() {
         aiAnalysis: inspectedScan.aiAnalysis,
         format: 'pdf',
       });
-      await saveReportRecord(user.uid, {
+      await saveReportRecord(effectiveUser.uid, {
         scanId: inspectedScan.id,
         tool: inspectedScan.tool,
         target: inspectedScan.target,
@@ -345,22 +523,40 @@ function MeshPilotApp() {
     }
   };
 
-  // Dedicated Super Admin & Admin Portal (/admin and /admin/login)
-  if (route === '/admin' || route === '/admin/login') {
-    if (!adminSession || !user) {
+  // Dedicated Admin Password Recovery Route (/admin/forgot-password)
+  if (route === '/admin/forgot-password') {
+    return <PasswordRecoveryPage portal="admin" onNavigate={(r) => navigateTo(r)} />;
+  }
+
+  // Dedicated Super Admin & Admin Portal (/admin, /admin/login, /admin/dashboard)
+  if (route === '/admin' || route === '/admin/login' || route === '/admin/dashboard') {
+    if (authLoading) {
+      return (
+        <div className="min-h-screen bg-[#060A14] text-slate-100 flex items-center justify-center p-6">
+          <div className="flex items-center gap-3 text-sm text-slate-400">
+            <Loader2 className="w-5 h-5 animate-spin text-blue-400" />
+            <span>Verifying administrator session...</span>
+          </div>
+        </div>
+      );
+    }
+
+    if (!adminSession) {
       return (
         <AdminAuthGate
-          user={user}
+          firebaseUser={firebaseUser}
           authLoading={authLoading}
-          onGoogleSignIn={handleSignIn}
+          sessionNotice={adminSessionNotice}
+          onGoogleSignIn={async () => {
+            await handleGoogleSignIn(false);
+          }}
           onSignOut={handleSignOut}
           onAuthenticated={(session) => {
+            setAdminSessionNotice(null);
             setAdminSession(session);
-            if (route === '/admin/login') {
-              navigateTo('/admin');
-            }
+            navigateTo('/admin/dashboard');
           }}
-          onBackToSite={() => navigateTo('/')}
+          onNavigate={(r) => navigateTo(r)}
         />
       );
     }
@@ -368,7 +564,8 @@ function MeshPilotApp() {
     return (
       <AdminShell
         session={adminSession}
-        onLockAdminSession={() => {
+        onLockAdminSession={async () => {
+          await logoutAdminSession();
           setAdminSessionToken(null);
           setAdminSession(null);
           navigateTo('/admin/login');
@@ -382,7 +579,24 @@ function MeshPilotApp() {
     );
   }
 
-  // Maintenance Mode Gate for public site and user dashboard (bypassed for /admin & active admin session)
+  // Dedicated Customer Password Recovery Route (/forgot-password)
+  if (route === '/forgot-password') {
+    return (
+      <div className="min-h-screen bg-[#090E1A] text-slate-100 flex flex-col">
+        <PublicNavbar
+          currentRoute={route}
+          user={effectiveUser}
+          onNavigate={(r) => navigateTo(r)}
+        />
+        <main className="flex-1">
+          <PasswordRecoveryPage portal="user" onNavigate={(r) => navigateTo(r)} />
+        </main>
+        <PublicFooter onNavigate={(r) => navigateTo(r)} />
+      </div>
+    );
+  }
+
+  // Maintenance Mode Gate for public site and customer dashboard (bypassed for active admin session)
   if (publicStatus.maintenanceMode && !adminSession) {
     return (
       <div className="min-h-screen bg-[#090E1A] text-slate-100 flex items-center justify-center p-6">
@@ -417,27 +631,41 @@ function MeshPilotApp() {
   if (route !== '/dashboard') {
     return (
       <div className="min-h-screen bg-[#090E1A] text-slate-100 flex flex-col">
-        <PublicNavbar currentRoute={route} user={user} onNavigate={navigateTo} />
+        <PublicNavbar
+          currentRoute={route}
+          user={effectiveUser}
+          onNavigate={(r) => navigateTo(r)}
+        />
 
         <main className="flex-1">
-          {route === '/' && <HomePage user={user} onNavigate={navigateTo} />}
-          {route === '/features' && <FeaturesPage user={user} onNavigate={navigateTo} />}
-          {route === '/solutions' && <SolutionsPage user={user} onNavigate={navigateTo} />}
-          {route === '/pricing' && <PricingPage user={user} onNavigate={navigateTo} />}
-          {(route === '/docs' || route === '/documentation') && (
-            <DocumentationPage user={user} onNavigate={navigateTo} />
+          {route === '/' && <HomePage user={effectiveUser} onNavigate={(r) => navigateTo(r)} />}
+          {route === '/features' && (
+            <FeaturesPage user={effectiveUser} onNavigate={(r) => navigateTo(r)} />
           )}
-          {route === '/about' && <AboutPage user={user} onNavigate={navigateTo} />}
+          {route === '/solutions' && (
+            <SolutionsPage user={effectiveUser} onNavigate={(r) => navigateTo(r)} />
+          )}
+          {route === '/pricing' && (
+            <PricingPage user={effectiveUser} onNavigate={(r) => navigateTo(r)} />
+          )}
+          {(route === '/docs' || route === '/documentation') && (
+            <DocumentationPage user={effectiveUser} onNavigate={(r) => navigateTo(r)} />
+          )}
+          {route === '/about' && (
+            <AboutPage user={effectiveUser} onNavigate={(r) => navigateTo(r)} />
+          )}
           {route === '/contact' && <ContactPage />}
           {(route === '/login' || route === '/register') && (
             <AuthPage
               mode={route === '/login' ? 'login' : 'register'}
-              user={user}
+              user={effectiveUser}
               authLoading={authLoading}
               authError={authError}
+              sessionNotice={userSessionNotice}
               registrationEnabled={publicStatus.registrationEnabled}
-              onGoogleSignIn={() => void handleSignIn()}
-              onNavigate={navigateTo}
+              onGoogleSignIn={(rememberMe) => handleGoogleSignIn(rememberMe)}
+              onEmailAuthenticated={handleEmailAuthenticated}
+              onNavigate={(r) => navigateTo(r)}
             />
           )}
           {(route === '/privacy' ||
@@ -445,10 +673,24 @@ function MeshPilotApp() {
             route === '/cookies' ||
             route === '/support' ||
             route === '/help' ||
-            route === '/faq') && <LegalAndResourcePages route={route} onNavigate={navigateTo} />}
+            route === '/faq') && (
+            <LegalAndResourcePages route={route} onNavigate={(r) => navigateTo(r)} />
+          )}
         </main>
 
-        <PublicFooter onNavigate={navigateTo} />
+        <PublicFooter onNavigate={(r) => navigateTo(r)} />
+      </div>
+    );
+  }
+
+  // /dashboard Route (requires authenticated effectiveUser)
+  if (authLoading || !effectiveUser) {
+    return (
+      <div className="min-h-screen bg-[#090E1A] text-slate-100 flex items-center justify-center p-6">
+        <div className="flex items-center gap-3 text-sm text-slate-400">
+          <Loader2 className="w-5 h-5 animate-spin text-emerald-400" />
+          <span>Loading your MeshPilot workspace...</span>
+        </div>
       </div>
     );
   }
@@ -466,119 +708,78 @@ function MeshPilotApp() {
       <div className="flex-1 flex flex-col min-w-0">
         <TopBar
           activeSection={activeSection}
-          user={user}
+          user={effectiveUser}
           authLoading={authLoading}
-          onSignIn={() => void handleSignIn()}
-          onSignOut={() => void handleSignOut()}
+          onSignIn={() => navigateTo('/login')}
+          onSignOut={() => void handleSignOut().then(() => navigateTo('/login'))}
           onOpenMobileNav={() => setMobileNavOpen(true)}
         />
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1400px] w-full mx-auto">
-          {authLoading ? (
-            <div className="h-64 rounded-xl bg-[#111827] border border-slate-800/80 animate-pulse" />
-          ) : !user ? (
-            <div className="max-w-xl mx-auto mt-10 bg-[#111827] border border-slate-800/80 rounded-xl p-8 text-center space-y-5">
-              <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center mx-auto">
-                <Shield className="w-6 h-6 text-emerald-400" />
+          <div className="space-y-6">
+            {firestoreError && (
+              <div className="p-4 rounded-xl bg-red-950/30 border border-red-900/60 text-xs text-red-300">
+                Database sync error: {firestoreError}
               </div>
-              <div className="space-y-2">
-                <h2 className="text-xl font-semibold text-slate-100">
-                  MeshPilot Security Operations Console
-                </h2>
-                <p className="text-sm text-slate-400 leading-relaxed">
-                  Sign in with your Google account to authenticate API requests, execute real-time
-                  Geekflare diagnostics, and store scan history in your private workspace.
-                </p>
-              </div>
-              {authError && (
-                <div className="p-3 rounded-lg bg-red-950/30 border border-red-900/50 text-xs text-red-300">
-                  {authError}
-                </div>
-              )}
-              <div className="flex flex-wrap items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => void handleSignIn()}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition-colors"
-                >
-                  <LogIn className="w-4 h-4" />
-                  <span>Sign in with Google</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => navigateTo('/')}
-                  className="px-4 py-2.5 text-sm font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
-                >
-                  Back to Website
-                </button>
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-6">
-              {firestoreError && (
-                <div className="p-4 rounded-xl bg-red-950/30 border border-red-900/60 text-xs text-red-300">
-                  Database sync error: {firestoreError}
-                </div>
-              )}
+            )}
 
-              {activeSection === 'overview' && (
-                <OverviewDashboard
-                  scans={scans}
-                  loading={scansLoading}
-                  announcements={targetedAnnouncements}
-                  subscription={subscription}
-                  onNavigate={setActiveSection}
-                  onInspectScan={(scan) => {
-                    setModalAiError(null);
-                    setInspectedScan(scan);
-                  }}
-                />
-              )}
+            {activeSection === 'overview' && (
+              <OverviewDashboard
+                scans={scans}
+                loading={scansLoading}
+                announcements={targetedAnnouncements}
+                subscription={subscription}
+                onNavigate={setActiveSection}
+                onInspectScan={(scan) => {
+                  setModalAiError(null);
+                  setInspectedScan(scan);
+                }}
+              />
+            )}
 
-              {isScanTool(activeSection) && (
-                <ScannerWorkspace
-                  toolId={activeSection}
-                  userId={user.uid}
-                  authorizedTargets={authorizedTargets}
-                  recentToolScans={scans.filter((s) => s.tool === activeSection)}
-                  toolReports={reports.filter((r) => r.tool === activeSection)}
-                  onInspectScan={(scan) => {
-                    setModalAiError(null);
-                    setInspectedScan(scan);
-                  }}
-                />
-              )}
+            {isScanTool(activeSection) && (
+              <ScannerWorkspace
+                toolId={activeSection}
+                userId={effectiveUser.uid}
+                authorizedTargets={authorizedTargets}
+                recentToolScans={scans.filter((s) => s.tool === activeSection)}
+                toolReports={reports.filter((r) => r.tool === activeSection)}
+                onInspectScan={(scan) => {
+                  setModalAiError(null);
+                  setInspectedScan(scan);
+                }}
+              />
+            )}
 
-              {activeSection === 'reports' && (
-                <ReportsView reports={reports} loading={reportsLoading} />
-              )}
+            {activeSection === 'reports' && (
+              <ReportsView reports={reports} loading={reportsLoading} />
+            )}
 
-              {activeSection === 'history' && (
-                <ScanHistoryView
-                  userId={user.uid}
-                  scans={scans}
-                  loading={scansLoading}
-                  onInspectScan={(scan) => {
-                    setModalAiError(null);
-                    setInspectedScan(scan);
-                  }}
-                />
-              )}
+            {activeSection === 'history' && (
+              <ScanHistoryView
+                userId={effectiveUser.uid}
+                scans={scans}
+                loading={scansLoading}
+                onInspectScan={(scan) => {
+                  setModalAiError(null);
+                  setInspectedScan(scan);
+                }}
+              />
+            )}
 
-              {activeSection === 'settings' && (
-                <SettingsView
-                  userId={user.uid}
-                  userEmail={user.email}
-                  userName={user.displayName}
-                  apiUsage={apiUsage}
-                  authorizedTargets={authorizedTargets}
-                  subscription={subscription}
-                  onOpenAdminPortal={() => navigateTo('/admin')}
-                  onViewPlans={() => navigateTo('/pricing')}
-                />
-              )}
-            </div>
-          )}
+            {activeSection === 'settings' && (
+              <SettingsView
+                userId={effectiveUser.uid}
+                userEmail={effectiveUser.email}
+                userName={effectiveUser.displayName}
+                apiUsage={apiUsage}
+                authorizedTargets={authorizedTargets}
+                subscription={subscription}
+                onOpenAdminPortal={() => navigateTo('/admin/login')}
+                onViewPlans={() => navigateTo('/pricing')}
+              />
+            )}
+          </div>
         </main>
       </div>
 
@@ -627,11 +828,15 @@ function MeshPilotApp() {
                       Failed
                     </span>
                   )}
-                  <span className="text-slate-600" aria-hidden="true">·</span>
+                  <span className="text-slate-600" aria-hidden="true">
+                    ·
+                  </span>
                   <span className="font-mono text-slate-300 tabular-nums">
                     {inspectedScan.durationMs} ms
                   </span>
-                  <span className="text-slate-600" aria-hidden="true">·</span>
+                  <span className="text-slate-600" aria-hidden="true">
+                    ·
+                  </span>
                   <span className="text-slate-400 tabular-nums">
                     {timestampToMillis(inspectedScan.createdAt)
                       ? new Date(timestampToMillis(inspectedScan.createdAt)).toLocaleString()

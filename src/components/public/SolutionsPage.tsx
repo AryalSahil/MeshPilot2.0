@@ -8,12 +8,12 @@ import {
   ServerCog,
   Shield,
 } from 'lucide-react';
-import type { User } from 'firebase/auth';
 import { usePageSeo } from '../../lib/usePageSeo.ts';
+import type { ActiveUserIdentity } from '../../shared/types.ts';
 import type { PublicRoute } from './publicTypes.ts';
 
 interface SolutionsPageProps {
-  user: User | null;
+  user: ActiveUserIdentity | null;
   onNavigate: (route: PublicRoute) => void;
 }
 

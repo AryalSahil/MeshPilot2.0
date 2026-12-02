@@ -28,7 +28,7 @@ import {
   updateSupportTicketAdmin,
 } from '../lib/adminStore.ts';
 import { fetchSystemStatus } from '../lib/apiClient.ts';
-import { testFirestoreConnection } from '../lib/firebase.ts';
+import { auth, testFirestoreConnection } from '../lib/firebase.ts';
 import {
   addAuthorizedTarget,
   removeAuthorizedTarget,
@@ -117,7 +117,12 @@ export function SettingsView({
     try {
       const [sys, dbRes] = await Promise.all([
         fetchSystemStatus(probe),
-        testFirestoreConnection(),
+        auth.currentUser
+          ? testFirestoreConnection()
+          : Promise.resolve({
+              ok: true,
+              message: 'Cookie-authenticated session active (server persistence enabled).',
+            }),
       ]);
       setStatus(sys);
       setDbStatus({ ok: dbRes.ok, message: dbRes.message });
@@ -145,7 +150,7 @@ export function SettingsView({
   }, [userEmail]);
 
   useEffect(() => {
-    if (!userId) return;
+    if (!userId || !auth.currentUser) return;
     const unsubSites = subscribeMyMonitoredWebsites(
       userId,
       (list) => setMonitoredSites(list),

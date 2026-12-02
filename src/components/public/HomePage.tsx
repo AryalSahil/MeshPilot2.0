@@ -15,14 +15,13 @@ import {
   Signal,
   Zap,
 } from 'lucide-react';
-import type { User } from 'firebase/auth';
 import { usePageSeo } from '../../lib/usePageSeo.ts';
-import type { ScanToolId } from '../../shared/types.ts';
+import type { ActiveUserIdentity, ScanToolId } from '../../shared/types.ts';
 import { DashboardPreviewGraphic } from './DashboardPreviewGraphic.tsx';
 import { PUBLIC_TOOL_CATALOG, type PublicRoute } from './publicTypes.ts';
 
 interface HomePageProps {
-  user: User | null;
+  user: ActiveUserIdentity | null;
   onNavigate: (route: PublicRoute) => void;
 }
 

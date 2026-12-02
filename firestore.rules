@@ -94,7 +94,7 @@ service cloud.firestore {
         && data.displayName.size() >= 1
         && data.displayName.size() <= 128
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512))
-        && (!('status' in data) || (data.status is string && data.status in ['active', 'suspended']))
+        && (!('status' in data) || (data.status is string && data.status in ['active', 'suspended', 'disabled']))
         && (!('internalNotes' in data) || (data.internalNotes is string && data.internalNotes.size() <= 4000))
         && (!('assignedAdminId' in data) || (data.assignedAdminId is string && data.assignedAdminId.size() <= 128))
         && (!('emailVerified' in data) || data.emailVerified is bool)
@@ -125,7 +125,7 @@ service cloud.firestore {
         && data.role is string
         && isValidAdminRole(data.role)
         && data.status is string
-        && data.status in ['active', 'suspended']
+        && data.status in ['active', 'suspended', 'disabled']
         && data.assignedUserIds is list
         && data.assignedUserIds.size() <= 100
         && (data.assignedUserIds.size() == 0 || data.assignedUserIds[0] is string)

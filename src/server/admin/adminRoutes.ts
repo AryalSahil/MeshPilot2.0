@@ -21,10 +21,24 @@ import {
   removeAdminDirectoryEntry,
   resolveAdminRoleRecord,
   ROOT_SUPER_ADMIN_EMAIL,
+  setUserDisabledState,
   setUserSuspendedState,
   updateSystemSettingsRuntime,
   upsertAdminDirectoryEntry,
 } from './runtimeStore.ts';
+import {
+  ADMIN_SESSION_COOKIE,
+  appendLoginActivityLog,
+  createServerSession,
+  getAllAuthAccounts,
+  getClientIp,
+  getClientUserAgent,
+  getEffectiveAccountStatus,
+  revokeAllSessionsForUid,
+  setAuthCookies,
+  updateAccountStatus,
+  upsertGoogleAccount,
+} from '../auth/authService.ts';
 import {
   getActiveGeekflareApiKey,
   getGeekflareConfigStatus,
@@ -280,6 +294,9 @@ export function createAdminAndPlatformRouter(): Router {
     const setupPasscode =
       typeof req.body?.setupPasscode === 'string' ? req.body.setupPasscode : undefined;
     const totpCode = typeof req.body?.totpCode === 'string' ? req.body.totpCode : undefined;
+    const rememberMe = Boolean(req.body?.rememberMe);
+    const ip = getClientIp(req);
+    const ua = getClientUserAgent(req);
 
     // If user has a verified pending invite created by Super Admin, promote into server directory
     const invite = pendingServerInvites.get(email);
@@ -301,9 +318,21 @@ export function createAdminAndPlatformRouter(): Router {
       passcode,
       setupPasscode,
       totpCode,
+      rememberMe,
     });
 
     if (!result.ok) {
+      appendLoginActivityLog({
+        uid: user.uid,
+        email,
+        portal: 'admin',
+        role: 'unknown',
+        method: 'google',
+        outcome: 'failure',
+        reason: result.error,
+        ip,
+        userAgent: ua,
+      });
       res.status(result.statusCode).json({
         ok: false,
         error: result.error,
@@ -313,6 +342,42 @@ export function createAdminAndPlatformRouter(): Router {
       return;
     }
 
+    upsertGoogleAccount({
+      uid: user.uid,
+      email,
+      displayName: user.name || email.split('@')[0],
+      emailVerified: Boolean(user.email_verified),
+    });
+
+    const { cookieToken, csrfToken, maxAgeSeconds } = createServerSession({
+      uid: user.uid,
+      email,
+      displayName: user.name || email.split('@')[0],
+      portal: 'admin',
+      role: result.role,
+      provider: 'google',
+      rememberMe,
+      req,
+    });
+
+    setAuthCookies(req, res, {
+      cookieName: ADMIN_SESSION_COOKIE,
+      token: cookieToken,
+      csrfToken,
+      maxAgeSeconds,
+    });
+
+    appendLoginActivityLog({
+      uid: user.uid,
+      email,
+      portal: 'admin',
+      role: result.role,
+      method: 'google',
+      outcome: 'success',
+      ip,
+      userAgent: ua,
+    });
+
     res.json({
       ok: true,
       authenticated: true,
@@ -320,6 +385,7 @@ export function createAdminAndPlatformRouter(): Router {
       role: result.role,
       email,
       uid: user.uid,
+      displayName: user.name || email.split('@')[0],
       passcodeConfigured: true,
       twoFactorRequired: Boolean(getRuntimeState().settings.requireAdmin2FA),
       twoFactorEnabled: result.twoFactorEnabled,
@@ -554,20 +620,49 @@ export function createAdminAndPlatformRouter(): Router {
     }
   );
 
-  // --- User Suspension Sync & RBAC Scope Enforcement ---
+  // --- User Suspension/Status Sync & Server Account Directory ---
+  router.get(
+    '/admin/users/directory',
+    requireAuth,
+    requireAdminRole(['super_admin', 'admin', 'support_admin']),
+    (req: AdminAuthRequest, res: Response) => {
+      const role = req.adminSession!.role;
+      const callerRecord = resolveAdminRoleRecord(req.user!.uid, req.user!.email);
+      const all = getAllAuthAccounts().map((acc) => ({
+        uid: acc.uid,
+        email: acc.email,
+        displayName: acc.displayName,
+        status: getEffectiveAccountStatus(acc.uid, acc),
+        emailVerified: acc.emailVerified,
+        createdAt: acc.createdAt,
+        updatedAt: acc.updatedAt,
+      }));
+      if (role === 'admin') {
+        const allowed = new Set(callerRecord?.assignedUserIds ?? []);
+        res.json({ ok: true, users: all.filter((u) => allowed.has(u.uid)) });
+        return;
+      }
+      res.json({ ok: true, users: all });
+    }
+  );
+
   router.post(
     '/admin/users/:uid/suspension',
     requireAuth,
     requireAdminRole(['super_admin', 'admin']),
     (req: AdminAuthRequest, res: Response) => {
       const targetUid = String(req.params.uid || '').trim();
-      const suspended = Boolean(req.body?.suspended);
+      const explicitStatus = req.body?.status as 'active' | 'suspended' | 'disabled' | undefined;
+      const suspended =
+        explicitStatus !== undefined ? explicitStatus === 'suspended' : Boolean(req.body?.suspended);
+      const disabled = explicitStatus === 'disabled';
+
       if (!targetUid) {
         res.status(400).json({ ok: false, error: 'Target user UID is required.' });
         return;
       }
-      if (targetUid === req.user!.uid && suspended) {
-        res.status(400).json({ ok: false, error: 'Administrators cannot suspend themselves.' });
+      if (targetUid === req.user!.uid && (suspended || disabled)) {
+        res.status(400).json({ ok: false, error: 'Administrators cannot suspend or disable themselves.' });
         return;
       }
 
@@ -583,8 +678,14 @@ export function createAdminAndPlatformRouter(): Router {
         }
       }
 
+      const nextStatus = disabled ? 'disabled' : suspended ? 'suspended' : 'active';
       setUserSuspendedState(targetUid, suspended);
-      res.json({ ok: true, uid: targetUid, suspended });
+      setUserDisabledState(targetUid, disabled);
+      updateAccountStatus(targetUid, nextStatus);
+      if (nextStatus !== 'active') {
+        revokeAllSessionsForUid(targetUid);
+      }
+      res.json({ ok: true, uid: targetUid, suspended, status: nextStatus });
     }
   );
 

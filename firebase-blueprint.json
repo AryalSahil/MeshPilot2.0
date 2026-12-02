@@ -29,7 +29,7 @@
         },
         "status": {
           "type": "string",
-          "enum": ["active", "suspended"],
+          "enum": ["active", "suspended", "disabled"],
           "maxLength": 16,
           "description": "Account operational status managed by administrators"
         },
@@ -92,7 +92,7 @@
         },
         "status": {
           "type": "string",
-          "enum": ["active", "suspended"],
+          "enum": ["active", "suspended", "disabled"],
           "maxLength": 16
         },
         "assignedUserIds": {

@@ -8,6 +8,18 @@ import {
   resolveAdminRoleRecord,
   ROOT_SUPER_ADMIN_EMAIL,
 } from './runtimeStore.ts';
+import {
+  clearAuthFailures,
+  findAccountByEmail,
+  findAccountByUid,
+  getEffectiveAccountStatus,
+  hashPassword,
+  normalizeEmail,
+  recordAuthFailure,
+  resolveSessionFromCookie,
+  checkAuthLockout,
+  verifyPassword,
+} from '../auth/authService.ts';
 import { logger } from '../lib/logger.ts';
 
 const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
@@ -26,35 +38,6 @@ export interface AdminSessionPayload {
 
 export interface AdminAuthRequest extends AuthRequest {
   adminSession?: AdminSessionPayload;
-}
-
-const failedAttempts = new Map<string, { count: number; lockedUntil: number }>();
-
-function checkLockout(uid: string): string | null {
-  const rec = failedAttempts.get(uid);
-  if (!rec) return null;
-  if (rec.lockedUntil > Date.now()) {
-    const secs = Math.ceil((rec.lockedUntil - Date.now()) / 1000);
-    return `Too many failed administrator authentication attempts. Try again in ${secs}s.`;
-  }
-  if (rec.lockedUntil !== 0 && rec.lockedUntil <= Date.now()) {
-    failedAttempts.delete(uid);
-  }
-  return null;
-}
-
-function recordFailedAttempt(uid: string): void {
-  const maxAllowed = Math.max(3, getRuntimeState().settings.maxFailedLogins || 5);
-  const curr = failedAttempts.get(uid) ?? { count: 0, lockedUntil: 0 };
-  const nextCount = curr.count + 1;
-  failedAttempts.set(uid, {
-    count: nextCount,
-    lockedUntil: nextCount >= maxAllowed ? Date.now() + 10 * 60 * 1000 : 0,
-  });
-}
-
-function clearFailedAttempts(uid: string): void {
-  failedAttempts.delete(uid);
 }
 
 export function isPasscodeConfigured(): boolean {
@@ -96,7 +79,7 @@ export function setInitialAdminPasscode(passcode: string): void {
     throw new Error('Admin passcode has already been initialized.');
   }
   if (passcode.trim().length < 8) {
-    throw new Error('Initial admin passcode must be at least 8 characters long.');
+    throw new Error('Initial admin password must be at least 8 characters long.');
   }
   state.passcodeHash = hashPasscode(passcode.trim());
   persistRuntimeState();
@@ -221,14 +204,18 @@ export function isAdminTotpEnabled(uid: string): boolean {
 }
 
 // --- Session Signing & Verification ---
-export function issueAdminSessionToken(payload: {
-  uid: string;
-  email: string;
-  role: AdminRole;
-}): { token: string; expiresAt: string } {
+export function issueAdminSessionToken(
+  payload: {
+    uid: string;
+    email: string;
+    role: AdminRole;
+  },
+  rememberMe = false
+): { token: string; expiresAt: string } {
   const timeoutMins = Math.max(5, Math.min(1440, getRuntimeState().settings.sessionTimeoutMinutes || 120));
+  const durationSeconds = rememberMe ? 24 * 60 * 60 : timeoutMins * 60;
   const iat = Math.floor(Date.now() / 1000);
-  const exp = iat + timeoutMins * 60;
+  const exp = iat + durationSeconds;
   const fullPayload: AdminSessionPayload = {
     uid: payload.uid,
     email: payload.email.toLowerCase(),
@@ -276,54 +263,62 @@ export function authenticateAdminLogin(params: {
   passcode: string;
   setupPasscode?: string;
   totpCode?: string;
+  rememberMe?: boolean;
   claimedInviteRole?: AdminRole;
 }):
   | { ok: true; role: AdminRole; sessionToken: string; expiresAt: string; twoFactorEnabled: boolean }
   | { ok: false; statusCode: number; error: string; requiresTotp?: boolean; needsInitialSetup?: boolean } {
-  const { uid, email, passcode, setupPasscode, totpCode, claimedInviteRole } = params;
-  const normalizedEmail = email.trim().toLowerCase();
+  const { uid, email, passcode, setupPasscode, totpCode, rememberMe, claimedInviteRole } = params;
+  const normalizedEmail = normalizeEmail(email);
 
-  const lockoutMsg = checkLockout(uid);
+  const lockoutMsg = checkAuthLockout('admin', normalizedEmail);
   if (lockoutMsg) {
     return { ok: false, statusCode: 429, error: lockoutMsg };
   }
 
   // Resolve authorized admin identity
-  let directoryEntry = resolveAdminRoleRecord(uid, normalizedEmail);
+  const directoryEntry = resolveAdminRoleRecord(uid, normalizedEmail);
   if (!directoryEntry && claimedInviteRole && normalizedEmail !== ROOT_SUPER_ADMIN_EMAIL) {
-    // Allow backend session lookup only if already registered or root Super Admin;
-    // newly invited admins are synced by Super Admin or verified invite flow.
     return {
       ok: false,
       statusCode: 403,
-      error: 'Administrator privileges have not been provisioned for this account.',
+      error: 'Unauthorized administrator access.',
     };
   }
 
   if (!directoryEntry) {
-    recordFailedAttempt(uid);
+    recordAuthFailure('admin', normalizedEmail);
     return {
       ok: false,
       statusCode: 403,
-      error: 'Access denied. This account is not an authorized MeshPilot administrator.',
+      error: 'Unauthorized administrator access.',
     };
   }
 
-  if (directoryEntry.status !== 'active') {
-    return {
-      ok: false,
-      statusCode: 403,
-      error: 'Administrator account is currently suspended.',
-    };
+  const account = findAccountByUid(uid) || findAccountByEmail(normalizedEmail);
+  const effectiveStatus =
+    directoryEntry.status !== 'active'
+      ? directoryEntry.status
+      : getEffectiveAccountStatus(uid, account);
+
+  if (effectiveStatus === 'suspended') {
+    return { ok: false, statusCode: 403, error: 'Account suspended.' };
   }
+  if (effectiveStatus === 'disabled') {
+    return { ok: false, statusCode: 403, error: 'Account disabled.' };
+  }
+
+  const personalPasswordMatches = account?.passwordHash
+    ? verifyPassword(passcode, account.passwordHash)
+    : false;
 
   // First-run passcode initialization allowed strictly for verified Root Super Admin
-  if (!isPasscodeConfigured()) {
+  if (!isPasscodeConfigured() && !account?.passwordHash) {
     if (normalizedEmail !== ROOT_SUPER_ADMIN_EMAIL) {
       return {
         ok: false,
         statusCode: 403,
-        error: 'Admin portal passcode must be initialized first by the Root Super Admin.',
+        error: 'Verification required. Root Super Admin must initialize portal credentials first.',
       };
     }
     const candidate = (setupPasscode || passcode || '').trim();
@@ -332,42 +327,56 @@ export function authenticateAdminLogin(params: {
         ok: false,
         statusCode: 400,
         needsInitialSetup: true,
-        error: 'Set an initial Super Admin passcode (minimum 8 characters) to initialize the portal.',
+        error: 'Set an initial Super Admin password (minimum 8 characters) to initialize the portal.',
       };
     }
     setInitialAdminPasscode(candidate);
-  } else {
-    if (!verifyAdminPasscode(passcode)) {
-      recordFailedAttempt(uid);
-      logger.warn('Failed admin passcode verification', { uid, email: normalizedEmail });
-      return {
-        ok: false,
-        statusCode: 401,
-        error: 'Invalid administrator access passcode.',
-      };
+    if (account) {
+      account.passwordHash = hashPassword(candidate);
+      account.passwordUpdatedAt = new Date().toISOString();
     }
+  } else if (!personalPasswordMatches && !verifyAdminPasscode(passcode)) {
+    recordAuthFailure('admin', normalizedEmail);
+    logger.warn('Failed admin credential verification', { uid, email: normalizedEmail });
+    return {
+      ok: false,
+      statusCode: 401,
+      error: 'Invalid credentials.',
+    };
   }
 
-  // Enforce TOTP if enabled for this admin or globally required when enrolled
-  const totpState = getRuntimeState().totpSecrets[uid];
+  // Enforce TOTP if enabled for this admin
+  const totpState =
+    getRuntimeState().totpSecrets[uid] || getRuntimeState().totpSecrets[directoryEntry.uid];
   if (totpState?.enabled) {
-    if (!totpCode || !verifyTotpToken(totpState.secretBase32, totpCode)) {
-      recordFailedAttempt(uid);
+    if (!totpCode) {
       return {
         ok: false,
         statusCode: 401,
         requiresTotp: true,
-        error: 'Valid 6-digit 2FA authenticator code is required.',
+        error: 'Verification required. Enter your 6-digit 2FA authenticator code.',
+      };
+    }
+    if (!verifyTotpToken(totpState.secretBase32, totpCode)) {
+      recordAuthFailure('admin', normalizedEmail);
+      return {
+        ok: false,
+        statusCode: 401,
+        requiresTotp: true,
+        error: 'Invalid credentials. 2FA verification code did not match.',
       };
     }
   }
 
-  clearFailedAttempts(uid);
-  const { token, expiresAt } = issueAdminSessionToken({
-    uid,
-    email: normalizedEmail,
-    role: directoryEntry.role,
-  });
+  clearAuthFailures('admin', normalizedEmail);
+  const { token, expiresAt } = issueAdminSessionToken(
+    {
+      uid,
+      email: normalizedEmail,
+      role: directoryEntry.role,
+    },
+    Boolean(rememberMe)
+  );
 
   return {
     ok: true,
@@ -380,40 +389,79 @@ export function authenticateAdminLogin(params: {
 
 export function requireAdminRole(allowedRoles: AdminRole[]) {
   return (req: AdminAuthRequest, res: Response, next: NextFunction): void => {
-    const firebaseUser = req.user;
-    if (!firebaseUser || !firebaseUser.email_verified) {
-      res.status(401).json({ ok: false, error: 'Verified Firebase authentication required.' });
+    const callerUser = req.user;
+    if (!callerUser || !callerUser.email) {
+      res.status(401).json({ ok: false, error: 'Authentication required.' });
+      return;
+    }
+
+    if (!callerUser.email_verified && getRuntimeState().settings.enforceEmailVerification) {
+      res.status(403).json({ ok: false, error: 'Verification required.' });
+      return;
+    }
+
+    const activeRecord = resolveAdminRoleRecord(callerUser.uid, callerUser.email);
+    if (!activeRecord) {
+      res.status(403).json({
+        ok: false,
+        error: 'Unauthorized administrator access.',
+      });
       return;
     }
 
     const sessionHeader = req.headers['x-admin-session'];
-    const token = typeof sessionHeader === 'string' ? sessionHeader.trim() : '';
-    const session = verifyAdminSessionToken(token);
+    const headerToken = typeof sessionHeader === 'string' ? sessionHeader.trim() : '';
+
+    let session: AdminSessionPayload | null = headerToken
+      ? verifyAdminSessionToken(headerToken)
+      : null;
+
+    if (!session) {
+      const cookieResolved = resolveSessionFromCookie(req, 'admin');
+      if (cookieResolved?.expired) {
+        res.status(401).json({ ok: false, error: 'Session expired.' });
+        return;
+      }
+      if (
+        cookieResolved?.session &&
+        (cookieResolved.session.role === 'super_admin' ||
+          cookieResolved.session.role === 'admin' ||
+          cookieResolved.session.role === 'support_admin')
+      ) {
+        session = {
+          uid: cookieResolved.session.uid,
+          email: cookieResolved.session.email,
+          role: cookieResolved.session.role,
+          iat: Math.floor(Date.parse(cookieResolved.session.createdAt) / 1000),
+          exp: Math.floor(Date.parse(cookieResolved.session.expiresAt) / 1000),
+        };
+      }
+    }
+
     if (!session) {
       res.status(401).json({
         ok: false,
-        error: 'Valid Admin Portal session required. Please re-authenticate in /admin/login.',
+        error: 'Session expired.',
       });
       return;
     }
 
     if (
-      session.uid !== firebaseUser.uid ||
-      session.email.toLowerCase() !== (firebaseUser.email || '').toLowerCase()
+      session.uid !== callerUser.uid ||
+      session.email.toLowerCase() !== (callerUser.email || '').toLowerCase()
     ) {
       res.status(403).json({
         ok: false,
-        error: 'Admin session identity mismatch.',
+        error: 'Unauthorized administrator access.',
       });
       return;
     }
-
-    const activeRecord = resolveAdminRoleRecord(firebaseUser.uid, firebaseUser.email);
-    if (!activeRecord || activeRecord.status !== 'active') {
-      res.status(403).json({
-        ok: false,
-        error: 'Administrator privileges revoked or suspended.',
-      });
+    if (activeRecord.status === 'suspended') {
+      res.status(403).json({ ok: false, error: 'Account suspended.' });
+      return;
+    }
+    if (activeRecord.status === 'disabled') {
+      res.status(403).json({ ok: false, error: 'Account disabled.' });
       return;
     }
 

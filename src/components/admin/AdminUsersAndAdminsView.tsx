@@ -30,6 +30,7 @@ import {
 } from '../../lib/adminStore.ts';
 import { timestampToMillis } from '../../lib/firestoreStore.ts';
 import type {
+  AccountStatus,
   AdminInviteRecord,
   AdminRole,
   AdminSessionInfo,
@@ -68,7 +69,7 @@ export function AdminUsersView({
   onToast,
 }: AdminUsersViewProps) {
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'active' | 'suspended'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | AccountStatus>('all');
   const [planFilter, setPlanFilter] = useState('all');
 
   const [selectedUser, setSelectedUser] = useState<CustomerProfileRecord | null>(null);
@@ -76,7 +77,10 @@ export function AdminUsersView({
   const [assignedAdminDraft, setAssignedAdminDraft] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
 
-  const [confirmSuspendUser, setConfirmSuspendUser] = useState<CustomerProfileRecord | null>(null);
+  const [pendingStatusAction, setPendingStatusAction] = useState<{
+    user: CustomerProfileRecord;
+    targetStatus: AccountStatus;
+  } | null>(null);
   const [confirmDeleteUser, setConfirmDeleteUser] = useState<CustomerProfileRecord | null>(null);
   const [deleteTyped, setDeleteTyped] = useState('');
   const [actionBusy, setActionBusy] = useState(false);
@@ -167,29 +171,31 @@ export function AdminUsersView({
     }
   };
 
-  const handleConfirmSuspend = async () => {
-    if (!confirmSuspendUser) return;
-    const nextSuspended = (confirmSuspendUser.status || 'active') !== 'suspended';
+  const handleConfirmStatusUpdate = async () => {
+    if (!pendingStatusAction) return;
+    const { user: targetUser, targetStatus } = pendingStatusAction;
     setActionBusy(true);
     try {
-      await syncUserSuspensionOnServer(confirmSuspendUser.uid, nextSuspended);
-      await updateCustomerAdminFields(confirmSuspendUser.uid, {
-        status: nextSuspended ? 'suspended' : 'active',
-      });
+      await syncUserSuspensionOnServer(targetUser.uid, targetStatus);
+      await updateCustomerAdminFields(targetUser.uid, {
+        status: targetStatus,
+      }).catch(() => {});
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
         actorRole: session.role,
-        action: nextSuspended ? 'user.suspended' : 'user.reactivated',
+        action:
+          targetStatus === 'active'
+            ? 'user.reactivated'
+            : targetStatus === 'disabled'
+            ? 'user.disabled'
+            : 'user.suspended',
         targetType: 'user',
-        targetId: confirmSuspendUser.uid,
-        summary: `${nextSuspended ? 'Suspended' : 'Reactivated'} account ${confirmSuspendUser.email}`,
-      });
-      onToast(
-        'success',
-        `${confirmSuspendUser.email} has been ${nextSuspended ? 'suspended' : 'reactivated'}.`
-      );
-      setConfirmSuspendUser(null);
+        targetId: targetUser.uid,
+        summary: `Set account status of ${targetUser.email} to ${targetStatus}`,
+      }).catch(() => {});
+      onToast('success', `${targetUser.email} is now ${targetStatus}.`);
+      setPendingStatusAction(null);
       await onRefresh();
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to update account status.');
@@ -250,12 +256,13 @@ export function AdminUsersView({
         <div className="flex flex-wrap items-center gap-2">
           <select
             value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value as 'all' | 'active' | 'suspended')}
+            onChange={(e) => setStatusFilter(e.target.value as 'all' | AccountStatus)}
             className="px-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-200"
           >
             <option value="all">All Statuses</option>
             <option value="active">Active</option>
             <option value="suspended">Suspended</option>
+            <option value="disabled">Disabled</option>
           </select>
 
           <select
@@ -297,7 +304,7 @@ export function AdminUsersView({
                 {filteredUsers.map((u) => {
                   const sub = subByUid.get(u.uid);
                   const usage = usageByUid.get(u.uid);
-                  const isSuspended = u.status === 'suspended';
+                  const effStatus: AccountStatus = u.status || 'active';
                   const manageable = canManageSpecificUser(u.uid);
                   return (
                     <tr key={u.uid} className="hover:bg-slate-800/30 transition-colors">
@@ -309,8 +316,10 @@ export function AdminUsersView({
                         {sub?.planName || u.planId || 'Free'}
                       </td>
                       <td className="py-3 px-4">
-                        {isSuspended ? (
-                          <span className="text-red-400 font-medium">Suspended</span>
+                        {effStatus === 'suspended' ? (
+                          <span className="text-amber-400 font-medium">Suspended</span>
+                        ) : effStatus === 'disabled' ? (
+                          <span className="text-red-400 font-medium">Disabled</span>
                         ) : (
                           <span className="text-emerald-400 font-medium">Active</span>
                         )}
@@ -334,22 +343,40 @@ export function AdminUsersView({
                             <Eye className="w-3.5 h-3.5" />
                             <span>Inspect</span>
                           </button>
-                          {manageable && (
+                          {manageable && effStatus === 'active' && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPendingStatusAction({ user: u, targetStatus: 'suspended' })
+                                }
+                                className="px-2.5 py-1 rounded-md inline-flex items-center gap-1 bg-amber-600/20 text-amber-300 hover:bg-amber-600/30"
+                              >
+                                <Ban className="w-3.5 h-3.5" />
+                                <span>Suspend</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPendingStatusAction({ user: u, targetStatus: 'disabled' })
+                                }
+                                className="px-2.5 py-1 rounded-md inline-flex items-center gap-1 bg-red-600/20 text-red-300 hover:bg-red-600/30"
+                              >
+                                <Ban className="w-3.5 h-3.5" />
+                                <span>Disable</span>
+                              </button>
+                            </>
+                          )}
+                          {manageable && effStatus !== 'active' && (
                             <button
                               type="button"
-                              onClick={() => setConfirmSuspendUser(u)}
-                              className={`px-2.5 py-1 rounded-md inline-flex items-center gap-1 ${
-                                isSuspended
-                                  ? 'bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/30'
-                                  : 'bg-amber-600/20 text-amber-300 hover:bg-amber-600/30'
-                              }`}
+                              onClick={() =>
+                                setPendingStatusAction({ user: u, targetStatus: 'active' })
+                              }
+                              className="px-2.5 py-1 rounded-md inline-flex items-center gap-1 bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/30"
                             >
-                              {isSuspended ? (
-                                <UserCheck className="w-3.5 h-3.5" />
-                              ) : (
-                                <Ban className="w-3.5 h-3.5" />
-                              )}
-                              <span>{isSuspended ? 'Reactivate' : 'Suspend'}</span>
+                              <UserCheck className="w-3.5 h-3.5" />
+                              <span>Reactivate</span>
                             </button>
                           )}
                           {isSuper && u.uid !== session.uid && (
@@ -407,10 +434,18 @@ export function AdminUsersView({
                 <div className="text-slate-400">Account Status</div>
                 <div
                   className={`mt-1 font-semibold ${
-                    selectedUser.status === 'suspended' ? 'text-red-400' : 'text-emerald-400'
+                    selectedUser.status === 'disabled'
+                      ? 'text-red-400'
+                      : selectedUser.status === 'suspended'
+                      ? 'text-amber-400'
+                      : 'text-emerald-400'
                   }`}
                 >
-                  {selectedUser.status === 'suspended' ? 'Suspended' : 'Active'}
+                  {selectedUser.status === 'disabled'
+                    ? 'Disabled'
+                    : selectedUser.status === 'suspended'
+                    ? 'Suspended'
+                    : 'Active'}
                 </div>
               </div>
               <div className="p-3 rounded-lg bg-[#090E1A] border border-slate-800">
@@ -492,22 +527,36 @@ export function AdminUsersView({
       )}
 
       <ConfirmationModal
-        open={Boolean(confirmSuspendUser)}
+        open={Boolean(pendingStatusAction)}
         title={
-          confirmSuspendUser?.status === 'suspended'
+          pendingStatusAction?.targetStatus === 'active'
             ? 'Reactivate Customer Account'
+            : pendingStatusAction?.targetStatus === 'disabled'
+            ? 'Disable Customer Account'
             : 'Suspend Customer Account'
         }
         description={
-          confirmSuspendUser?.status === 'suspended'
-            ? `Restore diagnostic scanning and API access for ${confirmSuspendUser?.email}?`
-            : `Suspending ${confirmSuspendUser?.email} immediately blocks backend scan execution, report generation, and AI analysis for this account.`
+          pendingStatusAction?.targetStatus === 'active'
+            ? `Restore authentication, diagnostic scanning, and API access for ${pendingStatusAction?.user.email}?`
+            : `Setting ${pendingStatusAction?.user.email} to ${pendingStatusAction?.targetStatus} immediately revokes active sessions and blocks sign-in and scan execution.`
         }
-        confirmLabel={confirmSuspendUser?.status === 'suspended' ? 'Reactivate' : 'Suspend Account'}
-        tone={confirmSuspendUser?.status === 'suspended' ? 'primary' : 'warning'}
+        confirmLabel={
+          pendingStatusAction?.targetStatus === 'active'
+            ? 'Reactivate'
+            : pendingStatusAction?.targetStatus === 'disabled'
+            ? 'Disable Account'
+            : 'Suspend Account'
+        }
+        tone={
+          pendingStatusAction?.targetStatus === 'active'
+            ? 'primary'
+            : pendingStatusAction?.targetStatus === 'disabled'
+            ? 'danger'
+            : 'warning'
+        }
         busy={actionBusy}
-        onConfirm={() => void handleConfirmSuspend()}
-        onCancel={() => setConfirmSuspendUser(null)}
+        onConfirm={() => void handleConfirmStatusUpdate()}
+        onCancel={() => setPendingStatusAction(null)}
       />
 
       <ConfirmationModal

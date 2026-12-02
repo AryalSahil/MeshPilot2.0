@@ -1,11 +1,11 @@
 import React from 'react';
 import { ArrowRight, Lock, ShieldCheck, Target, Zap } from 'lucide-react';
-import type { User } from 'firebase/auth';
 import { usePageSeo } from '../../lib/usePageSeo.ts';
+import type { ActiveUserIdentity } from '../../shared/types.ts';
 import type { PublicRoute } from './publicTypes.ts';
 
 interface AboutPageProps {
-  user: User | null;
+  user: ActiveUserIdentity | null;
   onNavigate: (route: PublicRoute) => void;
 }
 

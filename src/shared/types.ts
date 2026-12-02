@@ -461,7 +461,8 @@ export interface ScanComparisonResult {
 // --- Super Admin & Admin Panel Types ---
 
 export type AdminRole = 'super_admin' | 'admin' | 'support_admin';
-export type AdminAccountStatus = 'active' | 'suspended';
+export type AccountStatus = 'active' | 'suspended' | 'disabled';
+export type AdminAccountStatus = AccountStatus;
 
 export interface AdminUserRecord {
   uid: string;
@@ -495,7 +496,7 @@ export interface CustomerProfileRecord {
   email: string;
   displayName: string;
   photoURL?: string;
-  status?: 'active' | 'suspended';
+  status?: AccountStatus;
   internalNotes?: string;
   assignedAdminId?: string;
   emailVerified?: boolean;
@@ -762,9 +763,46 @@ export interface AdminSessionInfo {
   role: AdminRole;
   email: string;
   uid: string;
+  displayName?: string;
   passcodeConfigured: boolean;
   twoFactorRequired: boolean;
   twoFactorEnabled: boolean;
   expiresAt: string;
 }
+
+export interface AuthSessionUser {
+  uid: string;
+  email: string;
+  displayName: string;
+  role: 'user' | AdminRole;
+  provider: 'password' | 'google';
+  emailVerified: boolean;
+  status: AccountStatus;
+  expiresAt: string;
+}
+
+export interface LoginActivityLogEntry {
+  id: string;
+  uid?: string;
+  email: string;
+  portal: 'user' | 'admin';
+  role: 'user' | AdminRole | 'unknown';
+  method: 'password' | 'google' | 'passcode' | 'logout' | 'password_reset' | 'email_verify';
+  outcome: 'success' | 'failure';
+  reason?: string;
+  ip: string;
+  userAgent: string;
+  createdAt: string;
+}
+
+export interface ActiveUserIdentity {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  photoURL?: string | null;
+  emailVerified?: boolean;
+  role?: 'user' | AdminRole;
+  provider?: 'password' | 'google';
+}
+
 

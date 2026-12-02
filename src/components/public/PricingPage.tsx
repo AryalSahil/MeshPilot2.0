@@ -1,13 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowRight, Check, Info, Minus } from 'lucide-react';
-import type { User } from 'firebase/auth';
 import { DEFAULT_PRICING_PLANS, fetchPricingPlans } from '../../lib/publicStore.ts';
 import { usePageSeo } from '../../lib/usePageSeo.ts';
-import type { PricingPlan } from '../../shared/types.ts';
+import type { ActiveUserIdentity, PricingPlan } from '../../shared/types.ts';
 import type { PublicRoute } from './publicTypes.ts';
 
 interface PricingPageProps {
-  user: User | null;
+  user: ActiveUserIdentity | null;
   onNavigate: (route: PublicRoute) => void;
 }
 

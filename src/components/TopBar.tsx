@@ -1,11 +1,11 @@
 import React from 'react';
 import { LogIn, LogOut, Menu } from 'lucide-react';
-import type { User } from 'firebase/auth';
+import type { ActiveUserIdentity } from '../shared/types.ts';
 import { SIDEBAR_NAV_ITEMS, type NavSectionId } from './navigationConfig.ts';
 
 interface TopBarProps {
   activeSection: NavSectionId;
-  user: User | null;
+  user: ActiveUserIdentity | null;
   authLoading: boolean;
   onSignIn: () => void;
   onSignOut: () => void;

@@ -11,6 +11,7 @@ export type PublicRoute =
   | '/contact'
   | '/login'
   | '/register'
+  | '/forgot-password'
   | '/dashboard'
   | '/privacy'
   | '/terms'
@@ -19,7 +20,9 @@ export type PublicRoute =
   | '/help'
   | '/faq'
   | '/admin'
-  | '/admin/login';
+  | '/admin/login'
+  | '/admin/forgot-password'
+  | '/admin/dashboard';
 
 export interface PublicToolCatalogItem {
   id: ScanToolId;

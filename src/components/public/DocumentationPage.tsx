@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { ArrowRight, BookOpen, CheckCircle2, HelpCircle, Terminal } from 'lucide-react';
-import type { User } from 'firebase/auth';
 import { usePageSeo } from '../../lib/usePageSeo.ts';
+import type { ActiveUserIdentity } from '../../shared/types.ts';
 import { PUBLIC_TOOL_CATALOG, type PublicRoute } from './publicTypes.ts';
 
 interface DocumentationPageProps {
-  user: User | null;
+  user: ActiveUserIdentity | null;
   onNavigate: (route: PublicRoute) => void;
 }
 

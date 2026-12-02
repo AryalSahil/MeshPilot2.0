@@ -1,11 +1,11 @@
 import React, { useState } from 'react';
 import { ArrowRight, LayoutDashboard, Menu, X } from 'lucide-react';
-import type { User } from 'firebase/auth';
+import type { ActiveUserIdentity } from '../../shared/types.ts';
 import type { PublicRoute } from './publicTypes.ts';
 
 interface PublicNavbarProps {
   currentRoute: PublicRoute;
-  user: User | null;
+  user: ActiveUserIdentity | null;
   onNavigate: (route: PublicRoute) => void;
 }
 

@@ -1,5 +1,7 @@
 import { auth } from './firebase.ts';
+import { getCsrfTokenFromCookie } from './authApiClient.ts';
 import type {
+  AccountStatus,
   AdminRole,
   AdminSessionInfo,
   ApiUsageLogEntry,
@@ -26,34 +28,37 @@ export function getAdminSessionToken(): string | null {
   return inMemoryAdminSessionToken;
 }
 
-async function getFirebaseToken(): Promise<string> {
+async function getOptionalFirebaseToken(): Promise<string | null> {
   const user = auth.currentUser;
-  if (!user) {
-    throw new Error('Authentication required. Please sign in first.');
+  if (!user) return null;
+  try {
+    return await user.getIdToken();
+  } catch {
+    return null;
   }
-  return user.getIdToken();
 }
 
 async function adminApiFetch<T>(
   url: string,
   init?: RequestInit & { skipAdminHeader?: boolean }
 ): Promise<T> {
-  const fbToken = await getFirebaseToken();
+  const fbToken = await getOptionalFirebaseToken();
+  const csrf = getCsrfTokenFromCookie();
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
-    Authorization: `Bearer ${fbToken}`,
+    'X-Requested-With': 'MeshPilot',
+    ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
+    ...(fbToken ? { Authorization: `Bearer ${fbToken}` } : {}),
     ...(init?.headers as Record<string, string> | undefined),
   };
 
-  if (!init?.skipAdminHeader) {
-    if (!inMemoryAdminSessionToken) {
-      throw new Error('Admin portal session is not active. Please authenticate in Admin Login.');
-    }
+  if (!init?.skipAdminHeader && inMemoryAdminSessionToken) {
     headers['X-Admin-Session'] = inMemoryAdminSessionToken;
   }
 
   const response = await fetch(url, {
     ...init,
+    credentials: 'include',
     headers,
   });
 
@@ -142,6 +147,7 @@ export async function createAdminSession(params: {
   passcode: string;
   setupPasscode?: string;
   totpCode?: string;
+  rememberMe?: boolean;
 }): Promise<AdminSessionInfo> {
   const res = await adminApiFetch<AdminSessionInfo>('/api/admin/auth/session', {
     method: 'POST',
@@ -185,7 +191,7 @@ export async function syncAdminDirectoryOnServer(payload: {
   email?: string;
   displayName?: string;
   role?: AdminRole;
-  status?: 'active' | 'suspended';
+  status?: AccountStatus;
   assignedUserIds?: string[];
 }): Promise<void> {
   await adminApiFetch('/api/admin/directory/sync', {
@@ -252,10 +258,19 @@ export async function testGeekflareLiveConnection(): Promise<{
   });
 }
 
-export async function syncUserSuspensionOnServer(uid: string, suspended: boolean): Promise<void> {
+export async function syncUserSuspensionOnServer(
+  uid: string,
+  statusOrSuspended: boolean | 'active' | 'suspended' | 'disabled'
+): Promise<void> {
+  const status =
+    typeof statusOrSuspended === 'string'
+      ? statusOrSuspended
+      : statusOrSuspended
+      ? 'suspended'
+      : 'active';
   await adminApiFetch(`/api/admin/users/${encodeURIComponent(uid)}/suspension`, {
     method: 'POST',
-    body: JSON.stringify({ suspended }),
+    body: JSON.stringify({ status, suspended: status !== 'active' }),
   });
 }
 
@@ -344,16 +359,17 @@ export async function downloadAdminReportFromServer(params: {
   format: ReportFormat;
   fileNameHint: string;
 }): Promise<void> {
-  const fbToken = await getFirebaseToken();
-  if (!inMemoryAdminSessionToken) {
-    throw new Error('Admin portal session is not active.');
-  }
+  const fbToken = await getOptionalFirebaseToken();
+  const csrf = getCsrfTokenFromCookie();
   const response = await fetch('/api/admin/reports/download', {
     method: 'POST',
+    credentials: 'include',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${fbToken}`,
-      'X-Admin-Session': inMemoryAdminSessionToken,
+      'X-Requested-With': 'MeshPilot',
+      ...(csrf ? { 'X-CSRF-Token': csrf } : {}),
+      ...(fbToken ? { Authorization: `Bearer ${fbToken}` } : {}),
+      ...(inMemoryAdminSessionToken ? { 'X-Admin-Session': inMemoryAdminSessionToken } : {}),
     },
     body: JSON.stringify(params),
   });

@@ -34,6 +34,10 @@ import {
   syncPlansOnServer,
 } from '../../lib/adminApiClient.ts';
 import {
+  fetchAdminLoginActivityLogs,
+  fetchAdminServerUserDirectory,
+} from '../../lib/authApiClient.ts';
+import {
   fetchAllAdminInvites,
   fetchAllAdminUsers,
   fetchAllAnnouncementsAdmin,
@@ -66,6 +70,7 @@ import type {
   CouponCodeRecord,
   CouponRedemptionRecord,
   CustomerProfileRecord,
+  LoginActivityLogEntry,
   MonitoredWebsiteRecord,
   NotificationLogRecord,
   PaymentTransactionRecord,
@@ -211,6 +216,7 @@ export function AdminShell({
   const [redemptions, setRedemptions] = useState<CouponRedemptionRecord[]>([]);
   const [announcements, setAnnouncements] = useState<AnnouncementRecord[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditLogRecord[]>([]);
+  const [loginLogs, setLoginLogs] = useState<LoginActivityLogEntry[]>([]);
   const [apiUsageSummaries, setApiUsageSummaries] = useState<ApiUsageSummary[]>([]);
   const [apiLogs, setApiLogs] = useState<ApiUsageLogEntry[]>([]);
   const [lastCreditsRemaining, setLastCreditsRemaining] = useState<number | null>(null);
@@ -266,6 +272,8 @@ export function AdminShell({
           apiStatusRes,
           serverSettingsRes,
           fsSettingsRes,
+          serverUsersRes,
+          loginLogsRes,
         ] = await Promise.all([
           fetchAllCustomerProfiles().catch(() => [] as CustomerProfileRecord[]),
           fetchAllSubscriptionsAdmin().catch(() => [] as UserSubscriptionRecord[]),
@@ -297,9 +305,23 @@ export function AdminShell({
           isSuper ? fetchAdminApiConfigStatus().catch(() => null) : Promise.resolve(null),
           isSuper ? fetchGlobalSettingsFromServer().catch(() => null) : Promise.resolve(null),
           isSuper ? fetchSystemSettingsFirestore().catch(() => null) : Promise.resolve(null),
+          fetchAdminServerUserDirectory(session.sessionToken).catch(() => [] as CustomerProfileRecord[]),
+          isAdminOrSuper
+            ? fetchAdminLoginActivityLogs(session.sessionToken).catch(
+                () => [] as LoginActivityLogEntry[]
+              )
+            : Promise.resolve([]),
         ]);
 
-        setUsers(usersRes);
+        const mergedUsersMap = new Map<string, CustomerProfileRecord>();
+        for (const su of serverUsersRes) {
+          mergedUsersMap.set(su.uid, su);
+        }
+        for (const fu of usersRes) {
+          const prev = mergedUsersMap.get(fu.uid);
+          mergedUsersMap.set(fu.uid, prev ? { ...prev, ...fu } : fu);
+        }
+        setUsers(Array.from(mergedUsersMap.values()));
         setSubscriptions(subsRes);
         const effectivePlans = plansRes.length > 0 ? plansRes : DEFAULT_PRICING_PLANS;
         setPlans(effectivePlans);
@@ -314,6 +336,7 @@ export function AdminShell({
           setWebsites(websitesRes);
           setNotificationLogs(notifRes);
           setApiUsageSummaries(apiUsageRes);
+          setLoginLogs(loginLogsRes);
         }
 
         if (isSuper) {
@@ -709,7 +732,7 @@ export function AdminShell({
               )}
 
               {activeSection === 'logs' && session.role === 'super_admin' && (
-                <AdminAuditLogsView logs={auditLogs} />
+                <AdminAuditLogsView logs={auditLogs} loginLogs={loginLogs} />
               )}
 
               {activeSection === 'health' && session.role !== 'support_admin' && (
