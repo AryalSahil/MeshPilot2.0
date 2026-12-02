@@ -72,17 +72,22 @@ async function authFetch<T>(urlPath: string, init?: RequestInit): Promise<T> {
         'Authentication API route not found (404). Verify backend deployment routing or VITE_API_BASE_URL configuration.';
     } else if (response.status === 502 || response.status === 503 || response.status === 504) {
       message = 'Unable to connect to the authentication server. Please try again.';
+    } else if (response.status >= 500) {
+      message =
+        'Authentication service encountered an unexpected server error (500). Please try again.';
     } else {
       message = `Authentication request failed (${response.status}).`;
     }
 
     const err = new Error(message) as Error & {
       statusCode?: number;
+      requestId?: string;
       requiresTotp?: boolean;
       needsInitialSetup?: boolean;
       requiresVerification?: boolean;
     };
     err.statusCode = response.status;
+    err.requestId = typeof parsed.requestId === 'string' ? parsed.requestId : undefined;
     err.requiresTotp = Boolean(parsed.requiresTotp);
     err.needsInitialSetup = Boolean(parsed.needsInitialSetup);
     err.requiresVerification = Boolean(parsed.requiresVerification);

@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { DecodedIdToken } from 'firebase-admin/auth';
-import { adminAuth } from '../lib/firebaseAdmin.ts';
+import { verifyFirebaseIdToken } from '../lib/firebaseAdmin.ts';
 import { logger } from '../lib/logger.ts';
 import {
   findAccountByUid,
@@ -30,7 +30,7 @@ export async function requireAuth(req: AuthRequest, res: Response, next: NextFun
     }
 
     try {
-      const decoded = await adminAuth.verifyIdToken(token);
+      const decoded = await verifyFirebaseIdToken(token);
       if (!decoded.email_verified && getRuntimeState().settings.enforceEmailVerification) {
         res.status(403).json({
           ok: false,
@@ -54,8 +54,11 @@ export async function requireAuth(req: AuthRequest, res: Response, next: NextFun
       next();
       return;
     } catch (error) {
+      const requestId = (req as Request & { requestId?: string }).requestId;
       logger.warn('Firebase token verification failed', {
+        requestId,
         path: req.path,
+        errorType: error instanceof Error ? error.name : typeof error,
         reason: error instanceof Error ? error.message : 'Unknown error',
       });
       res.status(401).json({

@@ -55,22 +55,29 @@ export function verifyAdminPasscode(inputPasscode: string): boolean {
   const trimmed = inputPasscode.trim();
   if (!trimmed) return false;
 
-  const envPasscode = process.env.ADMIN_ACCESS_PASSCODE?.trim();
-  if (envPasscode) {
-    const a = crypto.createHash('sha256').update(trimmed).digest();
-    const b = crypto.createHash('sha256').update(envPasscode).digest();
-    return crypto.timingSafeEqual(a, b);
+  try {
+    const envPasscode = process.env.ADMIN_ACCESS_PASSCODE?.trim();
+    if (envPasscode) {
+      const a = crypto.createHash('sha256').update(trimmed).digest();
+      const b = crypto.createHash('sha256').update(envPasscode).digest();
+      return crypto.timingSafeEqual(a, b);
+    }
+
+    const stored = getRuntimeState().passcodeHash;
+    if (!stored || !stored.includes(':')) return false;
+    const [salt, expectedHex] = stored.split(':');
+    if (!salt || !expectedHex) return false;
+
+    const actualBuf = crypto.scryptSync(trimmed, salt, 64);
+    const expectedBuf = Buffer.from(expectedHex, 'hex');
+    if (actualBuf.length !== expectedBuf.length) return false;
+    return crypto.timingSafeEqual(actualBuf, expectedBuf);
+  } catch (err) {
+    logger.warn('Admin passcode verification failed safely', {
+      errorType: err instanceof Error ? err.name : typeof err,
+    });
+    return false;
   }
-
-  const stored = getRuntimeState().passcodeHash;
-  if (!stored || !stored.includes(':')) return false;
-  const [salt, expectedHex] = stored.split(':');
-  if (!salt || !expectedHex) return false;
-
-  const actualBuf = crypto.scryptSync(trimmed, salt, 64);
-  const expectedBuf = Buffer.from(expectedHex, 'hex');
-  if (actualBuf.length !== expectedBuf.length) return false;
-  return crypto.timingSafeEqual(actualBuf, expectedBuf);
 }
 
 export function setInitialAdminPasscode(passcode: string): void {
@@ -153,16 +160,20 @@ function computeTotpAt(secretBase32: string, counter: number): string {
 }
 
 export function verifyTotpToken(secretBase32: string, token: string): boolean {
-  const clean = token.replace(/\s+/g, '');
-  if (!/^\d{6}$/.test(clean)) return false;
-  const nowStep = Math.floor(Date.now() / 1000 / 30);
-  for (let delta = -1; delta <= 1; delta += 1) {
-    const expected = computeTotpAt(secretBase32, nowStep + delta);
-    if (crypto.timingSafeEqual(Buffer.from(clean), Buffer.from(expected))) {
-      return true;
+  try {
+    const clean = token.replace(/\s+/g, '');
+    if (!/^\d{6}$/.test(clean)) return false;
+    const nowStep = Math.floor(Date.now() / 1000 / 30);
+    for (let delta = -1; delta <= 1; delta += 1) {
+      const expected = computeTotpAt(secretBase32, nowStep + delta);
+      if (crypto.timingSafeEqual(Buffer.from(clean), Buffer.from(expected))) {
+        return true;
+      }
     }
+    return false;
+  } catch {
+    return false;
   }
-  return false;
 }
 
 export function generateTotpEnrollment(uid: string, email: string): {
@@ -330,7 +341,21 @@ export function authenticateAdminLogin(params: {
         error: 'Set an initial Super Admin password (minimum 8 characters) to initialize the portal.',
       };
     }
-    setInitialAdminPasscode(candidate);
+    try {
+      setInitialAdminPasscode(candidate);
+    } catch (initErr) {
+      // Handle concurrent setup race cleanly by verifying against newly stored passcode
+      if (!verifyAdminPasscode(candidate)) {
+        return {
+          ok: false,
+          statusCode: 401,
+          error:
+            initErr instanceof Error && initErr.message.includes('at least 8')
+              ? initErr.message
+              : 'Invalid email or password.',
+        };
+      }
+    }
     if (account) {
       account.passwordHash = hashPassword(candidate);
       account.passwordUpdatedAt = new Date().toISOString();

@@ -263,149 +263,161 @@ export function createAdminAndPlatformRouter(): Router {
   });
 
   // --- Admin Auth & Session Routes ---
-  router.get('/admin/auth/status', requireAuth, (req: AuthRequest, res: Response) => {
-    const user = req.user!;
-    const email = (user.email || '').toLowerCase();
-    const record = resolveAdminRoleRecord(user.uid, email);
-    const pendingInvite = pendingServerInvites.get(email);
+  router.get('/admin/auth/status', requireAuth, (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+      const user = req.user!;
+      const email = (user.email || '').toLowerCase();
+      const record = resolveAdminRoleRecord(user.uid, email);
+      const pendingInvite = pendingServerInvites.get(email);
 
-    const authorized = Boolean((record && record.status === 'active') || pendingInvite);
-    const role = record?.role ?? pendingInvite?.role ?? null;
+      const authorized = Boolean((record && record.status === 'active') || pendingInvite);
+      const role = record?.role ?? pendingInvite?.role ?? null;
 
-    res.json({
-      ok: true,
-      authorized,
-      uid: user.uid,
-      email,
-      role,
-      accountStatus: record?.status ?? (pendingInvite ? 'active' : 'unauthorized'),
-      passcodeConfigured: isPasscodeConfigured(),
-      isRootSuperAdmin: email === ROOT_SUPER_ADMIN_EMAIL,
-      twoFactorEnabled: isAdminTotpEnabled(user.uid),
-      twoFactorRequired: Boolean(getRuntimeState().settings.requireAdmin2FA),
-      hasPendingInvite: Boolean(pendingInvite),
-    });
-  });
-
-  router.post('/admin/auth/session', requireAuth, (req: AuthRequest, res: Response) => {
-    const user = req.user!;
-    const email = (user.email || '').toLowerCase();
-    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
-    const setupPasscode =
-      typeof req.body?.setupPasscode === 'string' ? req.body.setupPasscode : undefined;
-    const totpCode = typeof req.body?.totpCode === 'string' ? req.body.totpCode : undefined;
-    const rememberMe = Boolean(req.body?.rememberMe);
-    const ip = getClientIp(req);
-    const ua = getClientUserAgent(req);
-
-    // If user has a verified pending invite created by Super Admin, promote into server directory
-    const invite = pendingServerInvites.get(email);
-    if (invite && !resolveAdminRoleRecord(user.uid, email)) {
-      upsertAdminDirectoryEntry({
+      res.json({
+        ok: true,
+        authorized,
         uid: user.uid,
         email,
-        displayName: invite.displayName || user.name || email.split('@')[0],
-        role: invite.role,
-        status: 'active',
-        assignedUserIds: invite.assignedUserIds,
+        role,
+        accountStatus: record?.status ?? (pendingInvite ? 'active' : 'unauthorized'),
+        passcodeConfigured: isPasscodeConfigured(),
+        isRootSuperAdmin: email === ROOT_SUPER_ADMIN_EMAIL,
+        twoFactorEnabled: isAdminTotpEnabled(user.uid),
+        twoFactorRequired: Boolean(getRuntimeState().settings.requireAdmin2FA),
+        hasPendingInvite: Boolean(pendingInvite),
       });
-      pendingServerInvites.delete(email);
+    } catch (err) {
+      next(err);
     }
+  });
 
-    const result = authenticateAdminLogin({
-      uid: user.uid,
-      email,
-      passcode,
-      setupPasscode,
-      totpCode,
-      rememberMe,
-    });
+  router.post('/admin/auth/session', requireAuth, (req: AuthRequest, res: Response, next: NextFunction) => {
+    try {
+      const user = req.user!;
+      const email = (user.email || '').toLowerCase();
+      const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode : '';
+      const setupPasscode =
+        typeof req.body?.setupPasscode === 'string' ? req.body.setupPasscode : undefined;
+      const totpCode = typeof req.body?.totpCode === 'string' ? req.body.totpCode : undefined;
+      const rememberMe = Boolean(req.body?.rememberMe);
+      const ip = getClientIp(req);
+      const ua = getClientUserAgent(req);
 
-    if (!result.ok) {
+      // If user has a verified pending invite created by Super Admin, promote into server directory
+      const invite = pendingServerInvites.get(email);
+      if (invite && !resolveAdminRoleRecord(user.uid, email)) {
+        upsertAdminDirectoryEntry({
+          uid: user.uid,
+          email,
+          displayName: invite.displayName || user.name || email.split('@')[0],
+          role: invite.role,
+          status: 'active',
+          assignedUserIds: invite.assignedUserIds,
+        });
+        pendingServerInvites.delete(email);
+      }
+
+      const result = authenticateAdminLogin({
+        uid: user.uid,
+        email,
+        passcode,
+        setupPasscode,
+        totpCode,
+        rememberMe,
+      });
+
+      if (!result.ok) {
+        appendLoginActivityLog({
+          uid: user.uid,
+          email,
+          portal: 'admin',
+          role: 'unknown',
+          method: 'google',
+          outcome: 'failure',
+          reason: result.error,
+          ip,
+          userAgent: ua,
+        });
+        res.status(result.statusCode).json({
+          ok: false,
+          error: result.error,
+          requiresTotp: result.requiresTotp ?? false,
+          needsInitialSetup: result.needsInitialSetup ?? false,
+        });
+        return;
+      }
+
+      upsertGoogleAccount({
+        uid: user.uid,
+        email,
+        displayName: user.name || email.split('@')[0],
+        emailVerified: Boolean(user.email_verified),
+      });
+
+      const { cookieToken, csrfToken, maxAgeSeconds } = createServerSession({
+        uid: user.uid,
+        email,
+        displayName: user.name || email.split('@')[0],
+        portal: 'admin',
+        role: result.role,
+        provider: 'google',
+        rememberMe,
+        req,
+      });
+
+      setAuthCookies(req, res, {
+        cookieName: ADMIN_SESSION_COOKIE,
+        token: cookieToken,
+        csrfToken,
+        maxAgeSeconds,
+      });
+
       appendLoginActivityLog({
         uid: user.uid,
         email,
         portal: 'admin',
-        role: 'unknown',
+        role: result.role,
         method: 'google',
-        outcome: 'failure',
-        reason: result.error,
+        outcome: 'success',
         ip,
         userAgent: ua,
       });
-      res.status(result.statusCode).json({
-        ok: false,
-        error: result.error,
-        requiresTotp: result.requiresTotp ?? false,
-        needsInitialSetup: result.needsInitialSetup ?? false,
+
+      res.json({
+        ok: true,
+        authenticated: true,
+        sessionToken: result.sessionToken,
+        role: result.role,
+        email,
+        uid: user.uid,
+        displayName: user.name || email.split('@')[0],
+        passcodeConfigured: true,
+        twoFactorRequired: Boolean(getRuntimeState().settings.requireAdmin2FA),
+        twoFactorEnabled: result.twoFactorEnabled,
+        expiresAt: result.expiresAt,
       });
-      return;
+    } catch (err) {
+      next(err);
     }
-
-    upsertGoogleAccount({
-      uid: user.uid,
-      email,
-      displayName: user.name || email.split('@')[0],
-      emailVerified: Boolean(user.email_verified),
-    });
-
-    const { cookieToken, csrfToken, maxAgeSeconds } = createServerSession({
-      uid: user.uid,
-      email,
-      displayName: user.name || email.split('@')[0],
-      portal: 'admin',
-      role: result.role,
-      provider: 'google',
-      rememberMe,
-      req,
-    });
-
-    setAuthCookies(req, res, {
-      cookieName: ADMIN_SESSION_COOKIE,
-      token: cookieToken,
-      csrfToken,
-      maxAgeSeconds,
-    });
-
-    appendLoginActivityLog({
-      uid: user.uid,
-      email,
-      portal: 'admin',
-      role: result.role,
-      method: 'google',
-      outcome: 'success',
-      ip,
-      userAgent: ua,
-    });
-
-    res.json({
-      ok: true,
-      authenticated: true,
-      sessionToken: result.sessionToken,
-      role: result.role,
-      email,
-      uid: user.uid,
-      displayName: user.name || email.split('@')[0],
-      passcodeConfigured: true,
-      twoFactorRequired: Boolean(getRuntimeState().settings.requireAdmin2FA),
-      twoFactorEnabled: result.twoFactorEnabled,
-      expiresAt: result.expiresAt,
-    });
   });
 
   router.post(
     '/admin/auth/2fa/enroll',
     requireAuth,
     requireAdminRole(['super_admin', 'admin', 'support_admin']),
-    (req: AdminAuthRequest, res: Response) => {
-      const uid = req.user!.uid;
-      const email = req.user!.email || 'admin@meshpilot.io';
-      const enrollment = generateTotpEnrollment(uid, email);
-      res.json({
-        ok: true,
-        secretBase32: enrollment.secretBase32,
-        otpAuthUri: enrollment.otpAuthUri,
-      });
+    (req: AdminAuthRequest, res: Response, next: NextFunction) => {
+      try {
+        const uid = req.user!.uid;
+        const email = req.user!.email || 'admin@meshpilot.io';
+        const enrollment = generateTotpEnrollment(uid, email);
+        res.json({
+          ok: true,
+          secretBase32: enrollment.secretBase32,
+          otpAuthUri: enrollment.otpAuthUri,
+        });
+      } catch (err) {
+        next(err);
+      }
     }
   );
 
@@ -413,14 +425,18 @@ export function createAdminAndPlatformRouter(): Router {
     '/admin/auth/2fa/verify',
     requireAuth,
     requireAdminRole(['super_admin', 'admin', 'support_admin']),
-    (req: AdminAuthRequest, res: Response) => {
-      const code = typeof req.body?.code === 'string' ? req.body.code : '';
-      const verified = confirmTotpEnrollment(req.user!.uid, code);
-      if (!verified) {
-        res.status(400).json({ ok: false, error: 'Invalid 6-digit authenticator code.' });
-        return;
+    (req: AdminAuthRequest, res: Response, next: NextFunction) => {
+      try {
+        const code = typeof req.body?.code === 'string' ? req.body.code : '';
+        const verified = confirmTotpEnrollment(req.user!.uid, code);
+        if (!verified) {
+          res.status(400).json({ ok: false, error: 'Invalid 6-digit authenticator code.' });
+          return;
+        }
+        res.json({ ok: true, twoFactorEnabled: true });
+      } catch (err) {
+        next(err);
       }
-      res.json({ ok: true, twoFactorEnabled: true });
     }
   );
 
@@ -428,14 +444,18 @@ export function createAdminAndPlatformRouter(): Router {
     '/admin/auth/2fa/reset',
     requireAuth,
     requireAdminRole(['super_admin']),
-    (req: AdminAuthRequest, res: Response) => {
-      const targetUid = typeof req.body?.targetUid === 'string' ? req.body.targetUid.trim() : '';
-      if (!targetUid) {
-        res.status(400).json({ ok: false, error: 'targetUid is required.' });
-        return;
+    (req: AdminAuthRequest, res: Response, next: NextFunction) => {
+      try {
+        const targetUid = typeof req.body?.targetUid === 'string' ? req.body.targetUid.trim() : '';
+        if (!targetUid) {
+          res.status(400).json({ ok: false, error: 'targetUid is required.' });
+          return;
+        }
+        resetAdminTotp(targetUid);
+        res.json({ ok: true });
+      } catch (err) {
+        next(err);
       }
-      resetAdminTotp(targetUid);
-      res.json({ ok: true });
     }
   );
 

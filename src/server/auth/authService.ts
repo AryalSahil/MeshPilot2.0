@@ -455,8 +455,11 @@ export function parseCookies(req: Request): Record<string, string> {
 }
 
 function isSecureRequest(req: Request): boolean {
-  const proto = req.headers['x-forwarded-proto'];
-  if (typeof proto === 'string' && proto.split(',')[0].trim() === 'https') return true;
+  const rawProto = req.headers['x-forwarded-proto'];
+  const protoStr = Array.isArray(rawProto) ? rawProto[0] : rawProto;
+  if (typeof protoStr === 'string' && protoStr.split(',')[0].trim().toLowerCase() === 'https') {
+    return true;
+  }
   return Boolean(req.secure);
 }
 
@@ -555,21 +558,21 @@ function verifySignedToken(
   expectedPortal: 'user' | 'admin'
 ): SignedSessionClaims | null {
   if (!token || !token.includes('.')) return null;
-  const [payload, sig] = token.split('.');
-  if (!payload || !sig) return null;
-
-  const expectedSig = crypto
-    .createHmac('sha256', getUserSigningSecret())
-    .update(payload)
-    .digest('base64url');
-
-  const sigBuf = Buffer.from(sig);
-  const expBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
-    return null;
-  }
-
   try {
+    const [payload, sig] = token.split('.');
+    if (!payload || !sig) return null;
+
+    const expectedSig = crypto
+      .createHmac('sha256', getUserSigningSecret())
+      .update(payload)
+      .digest('base64url');
+
+    const sigBuf = Buffer.from(sig);
+    const expBuf = Buffer.from(expectedSig);
+    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+      return null;
+    }
+
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as SignedSessionClaims;
     if (!parsed.sid || !parsed.uid || parsed.portal !== expectedPortal || !parsed.exp) {
       return null;
@@ -687,9 +690,14 @@ export function resolveSessionFromCookie(
     return { session: stored, expired: false };
   }
 
-  // On Vercel multi-instance serverless, an instance that didn't handle the initial login
-  // verifies the HMAC-signed token claims directly (stateless continuity).
-  if (process.env.VERCEL && parsed.email) {
+  // On Vercel multi-instance serverless or when persistent HMAC secrets are configured,
+  // verify the HMAC-signed token claims directly so cold starts / separate instances keep continuity.
+  const hasStatelessSecret = Boolean(
+    process.env.VERCEL ||
+      process.env.USER_SESSION_SECRET?.trim() ||
+      process.env.ADMIN_SESSION_SECRET?.trim()
+  );
+  if (hasStatelessSecret && parsed.email) {
     const reconstructed: ServerSessionRecord = {
       sid: parsed.sid,
       uid: parsed.uid,

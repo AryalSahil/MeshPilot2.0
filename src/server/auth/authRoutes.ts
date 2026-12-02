@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import express, { type NextFunction, type Request, type Response, type Router } from 'express';
-import { adminAuth } from '../lib/firebaseAdmin.ts';
+import { verifyFirebaseIdToken } from '../lib/firebaseAdmin.ts';
+import { logger } from '../lib/logger.ts';
 import { requireAuth, type AuthRequest } from '../middleware/auth.ts';
 import {
   authenticateAdminLogin,
@@ -79,14 +80,34 @@ function authRateLimit(maxRequests = 30, windowMs = 15 * 60 * 1000) {
   };
 }
 
+function firstHeader(val: string | string[] | undefined): string {
+  const raw = Array.isArray(val) ? val[0] : val;
+  return typeof raw === 'string' ? raw.split(',')[0].trim() : '';
+}
+
 function getAppOrigin(req: Request): string {
   const configured = process.env.APP_URL?.trim();
   if (configured && /^https?:\/\//i.test(configured)) {
     return configured.replace(/\/+$/, '');
   }
-  const proto = (req.headers['x-forwarded-proto'] as string | undefined)?.split(',')[0].trim() || req.protocol || 'http';
-  const host = (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0].trim() || req.headers.host || 'localhost:3000';
+  const proto = (firstHeader(req.headers['x-forwarded-proto']) || req.protocol || 'http').toLowerCase();
+  const host = firstHeader(req.headers['x-forwarded-host']) || firstHeader(req.headers.host) || 'localhost:3000';
   return `${proto}://${host}`;
+}
+
+function safeRoute<TReq extends Request = Request>(
+  handler: (req: TReq, res: Response, next: NextFunction) => unknown | Promise<unknown>
+) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    try {
+      const result = handler(req as TReq, res, next);
+      if (result && typeof (result as Promise<unknown>).catch === 'function') {
+        (result as Promise<unknown>).catch(next);
+      }
+    } catch (err) {
+      next(err);
+    }
+  };
 }
 
 export function createAuthRouter(): Router {
@@ -94,7 +115,7 @@ export function createAuthRouter(): Router {
   const strictLimiter = authRateLimit(30, 15 * 60 * 1000);
 
   // --- Current Session Inspection (User + Admin Cookies, Safe Public Check) ---
-  router.get('/auth/session', (req: Request, res: Response) => {
+  router.get('/auth/session', safeRoute((req: Request, res: Response) => {
     const userRes = resolveSessionFromCookie(req, 'user');
     const adminRes = resolveSessionFromCookie(req, 'admin');
     let sessionExpired = false;
@@ -151,10 +172,10 @@ export function createAuthRouter(): Router {
       sessionExpired,
       emailDeliveryConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
     });
-  });
+  }));
 
   // --- Customer Registration (Public customer role ONLY; admins cannot register publicly) ---
-  router.post('/auth/register', strictLimiter, async (req: Request, res: Response) => {
+  router.post('/auth/register', strictLimiter, safeRoute(async (req: Request, res: Response) => {
     const settings = getRuntimeState().settings;
     if (!settings.registrationEnabled) {
       res.status(403).json({
@@ -271,10 +292,10 @@ export function createAuthRouter(): Router {
       requiresVerification: false,
       user: toAuthSessionUser(session, account),
     });
-  });
+  }));
 
   // --- Customer Email + Password Login ---
-  router.post('/auth/login', strictLimiter, (req: Request, res: Response) => {
+  router.post('/auth/login', strictLimiter, safeRoute((req: Request, res: Response) => {
     const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     const rememberMe = Boolean(req.body?.rememberMe);
@@ -410,23 +431,46 @@ export function createAuthRouter(): Router {
       ok: true,
       user: toAuthSessionUser(session, account),
     });
-  });
+  }));
 
   // --- Customer Google Sign-In Session Bridge ---
-  router.post('/auth/session/google', strictLimiter, async (req: Request, res: Response) => {
+  router.post('/auth/session/google', strictLimiter, safeRoute(async (req: Request, res: Response, next: NextFunction) => {
     const authHeader = req.headers.authorization;
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice('Bearer '.length).trim() : '';
     const rememberMe = Boolean(req.body?.rememberMe);
     const ip = getClientIp(req);
     const ua = getClientUserAgent(req);
+    const requestId = (req as Request & { requestId?: string }).requestId;
 
     if (!token) {
-      res.status(401).json({ ok: false, error: 'Firebase ID token is required.' });
+      res.status(401).json({ ok: false, error: 'Firebase ID token is required.', requestId });
+      return;
+    }
+
+    let decoded;
+    try {
+      decoded = await verifyFirebaseIdToken(token);
+    } catch (err) {
+      const code = typeof (err as { code?: unknown })?.code === 'string' ? (err as { code: string }).code : '';
+      logger.warn('Google sign-in token verification rejected', {
+        requestId,
+        endpoint: req.originalUrl,
+        errorCode: code || 'unknown',
+        errorType: err instanceof Error ? err.name : typeof err,
+      });
+      if (code === 'auth/user-disabled') {
+        res.status(403).json({ ok: false, error: 'Account disabled.', requestId });
+        return;
+      }
+      if (code.startsWith('auth/')) {
+        res.status(401).json({ ok: false, error: 'Authentication failed. Please sign in again.', requestId });
+        return;
+      }
+      next(err);
       return;
     }
 
     try {
-      const decoded = await adminAuth.verifyIdToken(token);
       const email = normalizeEmail(decoded.email || '');
       if (!email) {
         res.status(400).json({ ok: false, error: 'Google account email is unavailable.' });
@@ -507,13 +551,19 @@ export function createAuthRouter(): Router {
       });
 
       res.json({ ok: true, user: toAuthSessionUser(session, account) });
-    } catch {
-      res.status(401).json({ ok: false, error: 'Authentication failed. Please sign in again.' });
+    } catch (err) {
+      logger.error('Google sign-in session provisioning failed', {
+        requestId,
+        endpoint: req.originalUrl,
+        errorType: err instanceof Error ? err.name : typeof err,
+        errorMessage: err instanceof Error ? err.message : String(err),
+      });
+      next(err);
     }
-  });
+  }));
 
   // --- Email Verification ---
-  router.post('/auth/verify-email', strictLimiter, (req: Request, res: Response) => {
+  router.post('/auth/verify-email', strictLimiter, safeRoute((req: Request, res: Response) => {
     const token = typeof req.body?.token === 'string' ? req.body.token : '';
     const result = verifyEmailByToken(token);
     if (!result.ok) {
@@ -530,9 +580,9 @@ export function createAuthRouter(): Router {
       userAgent: getClientUserAgent(req),
     });
     res.json({ ok: true, email: result.email, message: 'Email verified successfully. You may now sign in.' });
-  });
+  }));
 
-  router.post('/auth/resend-verification', strictLimiter, async (req: Request, res: Response) => {
+  router.post('/auth/resend-verification', strictLimiter, safeRoute(async (req: Request, res: Response) => {
     const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
     if (isValidEmailFormat(email)) {
       const issued = issueNewVerificationToken(email);
@@ -551,10 +601,10 @@ export function createAuthRouter(): Router {
       emailDeliveryConfigured: Boolean(process.env.RESEND_API_KEY?.trim()),
       message: 'If an unverified account matches that email, a fresh verification link has been sent.',
     });
-  });
+  }));
 
   // --- Customer Logout (Invalidates Server Session + Clears Cookies) ---
-  router.post('/auth/logout', (req: Request, res: Response) => {
+  router.post('/auth/logout', safeRoute((req: Request, res: Response) => {
     const resolved = resolveSessionFromCookie(req, 'user');
     if (resolved?.session) {
       revokeSessionById(resolved.session.sid);
@@ -571,10 +621,10 @@ export function createAuthRouter(): Router {
     }
     clearAuthCookies(req, res, [USER_SESSION_COOKIE]);
     res.json({ ok: true });
-  });
+  }));
 
   // --- Customer Password Recovery (/forgot-password) ---
-  router.post('/auth/forgot-password', strictLimiter, async (req: Request, res: Response) => {
+  router.post('/auth/forgot-password', strictLimiter, safeRoute(async (req: Request, res: Response) => {
     const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
     if (!isValidEmailFormat(email)) {
       res.status(400).json({ ok: false, error: 'Please enter a valid email address.' });
@@ -614,9 +664,9 @@ export function createAuthRouter(): Router {
       message:
         'If an account matches that email address, password recovery instructions have been issued.',
     });
-  });
+  }));
 
-  router.post('/auth/reset-password', strictLimiter, (req: Request, res: Response) => {
+  router.post('/auth/reset-password', strictLimiter, safeRoute((req: Request, res: Response) => {
     const token = typeof req.body?.token === 'string' ? req.body.token : '';
     const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
     const confirmPassword =
@@ -651,10 +701,10 @@ export function createAuthRouter(): Router {
       ok: true,
       message: 'Password updated and all active sessions invalidated. You may now sign in.',
     });
-  });
+  }));
 
   // --- Dedicated Admin Email + Password + 2FA Login (/admin/login) ---
-  router.post('/admin/auth/login', strictLimiter, (req: Request, res: Response) => {
+  router.post('/admin/auth/login', strictLimiter, safeRoute((req: Request, res: Response) => {
     const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
     const setupPasscode =
@@ -858,10 +908,10 @@ export function createAuthRouter(): Router {
       twoFactorEnabled: authResult.twoFactorEnabled,
       expiresAt: authResult.expiresAt,
     });
-  });
+  }));
 
   // --- Admin Logout (Invalidates Server Admin Session + Clears Admin Cookie) ---
-  router.post('/admin/auth/logout', (req: Request, res: Response) => {
+  router.post('/admin/auth/logout', safeRoute((req: Request, res: Response) => {
     const resolved = resolveSessionFromCookie(req, 'admin');
     if (resolved?.session) {
       revokeSessionById(resolved.session.sid);
@@ -878,10 +928,10 @@ export function createAuthRouter(): Router {
     }
     clearAuthCookies(req, res, [ADMIN_SESSION_COOKIE]);
     res.json({ ok: true });
-  });
+  }));
 
   // --- Admin Password Recovery (/admin/forgot-password) ---
-  router.post('/admin/auth/forgot-password', strictLimiter, async (req: Request, res: Response) => {
+  router.post('/admin/auth/forgot-password', strictLimiter, safeRoute(async (req: Request, res: Response) => {
     const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
     if (!isValidEmailFormat(email)) {
       res.status(400).json({ ok: false, error: 'Please enter a valid administrator email address.' });
@@ -919,9 +969,9 @@ export function createAuthRouter(): Router {
       message:
         'If an active administrator account matches that email, recovery instructions have been issued.',
     });
-  });
+  }));
 
-  router.post('/admin/auth/reset-password', strictLimiter, (req: Request, res: Response) => {
+  router.post('/admin/auth/reset-password', strictLimiter, safeRoute((req: Request, res: Response) => {
     const token = typeof req.body?.token === 'string' ? req.body.token : '';
     const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
     const confirmPassword =
@@ -956,18 +1006,18 @@ export function createAuthRouter(): Router {
       ok: true,
       message: 'Administrator password updated and active sessions invalidated.',
     });
-  });
+  }));
 
   // --- Login Activity Logs (User self + Admin RBAC) ---
-  router.get('/auth/login-logs', requireAuth, (req: AuthRequest, res: Response) => {
+  router.get('/auth/login-logs', requireAuth, safeRoute<AuthRequest>((req: AuthRequest, res: Response) => {
     res.json({ ok: true, logs: getLoginActivityLogs(50, req.user!.uid) });
-  });
+  }));
 
   router.get(
     '/admin/auth/login-logs',
     requireAuth,
     requireAdminRole(['super_admin', 'admin']),
-    (req: AdminAuthRequest, res: Response) => {
+    safeRoute<AdminAuthRequest>((req: AdminAuthRequest, res: Response) => {
       const logs = getLoginActivityLogs(250);
       if (req.adminSession!.role === 'admin') {
         const record = resolveAdminRoleRecord(req.user!.uid, req.user!.email);
@@ -979,16 +1029,16 @@ export function createAuthRouter(): Router {
         return;
       }
       res.json({ ok: true, logs });
-    }
+    })
   );
 
   // --- Cookie-User Workspace Persistence Endpoints (when Firebase client auth is not used) ---
-  router.get('/user/workspace', requireAuth, (req: AuthRequest, res: Response) => {
+  router.get('/user/workspace', requireAuth, safeRoute<AuthRequest>((req: AuthRequest, res: Response) => {
     const ws = getCookieUserWorkspace(req.user!.uid);
     res.json({ ok: true, scans: ws.scans, reports: ws.reports });
-  });
+  }));
 
-  router.post('/user/scans', requireAuth, (req: AuthRequest, res: Response) => {
+  router.post('/user/scans', requireAuth, safeRoute<AuthRequest>((req: AuthRequest, res: Response) => {
     const scan = req.body?.scan as ScanRecord | undefined;
     if (!scan || typeof scan.id !== 'string' || !scan.tool || !scan.target) {
       res.status(400).json({ ok: false, error: 'Valid scan payload is required.' });
@@ -1000,14 +1050,14 @@ export function createAuthRouter(): Router {
       createdAt: scan.createdAt || new Date().toISOString(),
     });
     res.json({ ok: true });
-  });
+  }));
 
-  router.delete('/user/scans/:scanId', requireAuth, (req: AuthRequest, res: Response) => {
+  router.delete('/user/scans/:scanId', requireAuth, safeRoute<AuthRequest>((req: AuthRequest, res: Response) => {
     deleteCookieUserScan(req.user!.uid, String(req.params.scanId || ''));
     res.json({ ok: true });
-  });
+  }));
 
-  router.post('/user/reports', requireAuth, (req: AuthRequest, res: Response) => {
+  router.post('/user/reports', requireAuth, safeRoute<AuthRequest>((req: AuthRequest, res: Response) => {
     const report = req.body?.report as ReportRecord | undefined;
     if (!report || typeof report.id !== 'string' || !report.tool || !report.target) {
       res.status(400).json({ ok: false, error: 'Valid report payload is required.' });
@@ -1019,12 +1069,12 @@ export function createAuthRouter(): Router {
       createdAt: report.createdAt || new Date().toISOString(),
     });
     res.json({ ok: true });
-  });
+  }));
 
-  router.delete('/user/reports/:reportId', requireAuth, (req: AuthRequest, res: Response) => {
+  router.delete('/user/reports/:reportId', requireAuth, safeRoute<AuthRequest>((req: AuthRequest, res: Response) => {
     deleteCookieUserReport(req.user!.uid, String(req.params.reportId || ''));
     res.json({ ok: true });
-  });
+  }));
 
   return router;
 }
