@@ -1,11 +1,11 @@
-import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import type { ScanToolId } from '../../shared/types.ts';
 
-function getGeminiClient(): GoogleGenAI {
+async function getGeminiClient() {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new Error('GEMINI_API_KEY is not configured in server secrets.');
   }
+  const { GoogleGenAI } = await import('@google/genai');
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
@@ -26,7 +26,10 @@ export async function analyzeScanWithGemini(params: {
   normalized: unknown;
   summary: string;
 }): Promise<string> {
-  const ai = getGeminiClient();
+  const [{ ThinkingLevel }, ai] = await Promise.all([
+    import('@google/genai'),
+    getGeminiClient(),
+  ]);
 
   const prompt = [
     `Analyze the following real MeshPilot diagnostic scan result:`,
@@ -61,7 +64,7 @@ export async function quickTriageWithGemini(params: {
   summary: string;
   findingsCount: number;
 }): Promise<string> {
-  const ai = getGeminiClient();
+  const ai = await getGeminiClient();
 
   const prompt = `In one concise sentence (max 28 words), summarize the operational priority for this ${params.tool} scan on "${params.target}": ${params.summary} (findingsCount=${params.findingsCount}).`;
 

@@ -1,13 +1,12 @@
-// src/server/app.ts
-import crypto7 from "node:crypto";
-import express3 from "express";
-
-// src/server/lib/firebaseAdmin.ts
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { getApp, getApps, initializeApp } from "firebase-admin/app";
-import { getAuth } from "firebase-admin/auth";
+var __defProp = Object.defineProperty;
+var __getOwnPropNames = Object.getOwnPropertyNames;
+var __esm = (fn, res) => function __init() {
+  return fn && (res = (0, fn[__getOwnPropNames(fn)[0]])(fn = 0)), res;
+};
+var __export = (target, all) => {
+  for (var name in all)
+    __defProp(target, name, { get: all[name], enumerable: true });
+};
 
 // src/server/lib/logger.ts
 function formatLog(level, message, meta) {
@@ -20,19 +19,27 @@ function formatLog(level, message, meta) {
   };
   return JSON.stringify(payload);
 }
-var logger = {
-  info(message, meta) {
-    console.log(formatLog("info", message, meta));
-  },
-  warn(message, meta) {
-    console.warn(formatLog("warn", message, meta));
-  },
-  error(message, meta) {
-    console.error(formatLog("error", message, meta));
+var logger;
+var init_logger = __esm({
+  "src/server/lib/logger.ts"() {
+    logger = {
+      info(message, meta) {
+        console.log(formatLog("info", message, meta));
+      },
+      warn(message, meta) {
+        console.warn(formatLog("warn", message, meta));
+      },
+      error(message, meta) {
+        console.error(formatLog("error", message, meta));
+      }
+    };
   }
-};
+});
 
 // src/server/lib/firebaseAdmin.ts
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 function resolveFirebaseProjectId() {
   const envProjectId = process.env.FIREBASE_PROJECT_ID?.trim() || process.env.GOOGLE_CLOUD_PROJECT?.trim() || process.env.GCLOUD_PROJECT?.trim();
   if (envProjectId) return envProjectId;
@@ -56,17 +63,21 @@ function resolveFirebaseProjectId() {
   }
   return void 0;
 }
-var cachedAuth = null;
-function getFirebaseAdminAuth() {
+async function getFirebaseAdminAuth() {
   if (cachedAuth) return cachedAuth;
+  const [{ getApp: getApp2, getApps, initializeApp }, { getAuth }] = await Promise.all([
+    import("firebase-admin/app"),
+    import("firebase-admin/auth")
+  ]);
   const projectId = resolveFirebaseProjectId();
-  const app2 = getApps().length ? getApp() : projectId ? initializeApp({ projectId }) : initializeApp();
-  cachedAuth = getAuth(app2);
+  const app = getApps().length ? getApp2() : projectId ? initializeApp({ projectId }) : initializeApp();
+  cachedAuth = getAuth(app);
   return cachedAuth;
 }
 async function verifyFirebaseIdToken(token) {
   try {
-    return await getFirebaseAdminAuth().verifyIdToken(token);
+    const auth = await getFirebaseAdminAuth();
+    return await auth.verifyIdToken(token);
   } catch (err) {
     const code = err?.code || "";
     logger.warn("Firebase ID token verification failed", {
@@ -77,42 +88,18 @@ async function verifyFirebaseIdToken(token) {
     throw err;
   }
 }
-
-// src/server/auth/authService.ts
-import crypto from "node:crypto";
-import fs3 from "node:fs";
-import os2 from "node:os";
-import path3 from "node:path";
+var cachedAuth;
+var init_firebaseAdmin = __esm({
+  "src/server/lib/firebaseAdmin.ts"() {
+    init_logger();
+    cachedAuth = null;
+  }
+});
 
 // src/server/admin/runtimeStore.ts
 import fs2 from "node:fs";
 import os from "node:os";
 import path2 from "node:path";
-var ROOT_SUPER_ADMIN_EMAIL = "sahil265064@gmail.com";
-var STATE_FILE_PATH = process.env.VERCEL ? path2.join(os.tmpdir(), ".meshpilot-admin-state.json") : path2.resolve(process.cwd(), ".meshpilot-admin-state.json");
-var DEFAULT_SYSTEM_SETTINGS = {
-  id: "global",
-  platformName: "MeshPilot",
-  supportEmail: "support@meshpilot.io",
-  brandTagline: "Monitor. Secure. Optimize.",
-  registrationEnabled: true,
-  maintenanceMode: false,
-  maintenanceMessage: "MeshPilot is currently undergoing scheduled platform maintenance. Operational diagnostics will resume shortly.",
-  enforceEmailVerification: true,
-  requireAdmin2FA: false,
-  sessionTimeoutMinutes: 120,
-  maxFailedLogins: 5,
-  defaultApiTimeoutMs: 3e4,
-  reportRetentionDays: 90,
-  defaultReportFormats: ["pdf", "csv", "json"],
-  emailAlertsEnabled: true,
-  downtimeAlertsEnabled: true,
-  tlsExpiryWarningDays: 14,
-  dnsChangeAlertsEnabled: true,
-  brokenLinkAlertsEnabled: true,
-  scanFailureAlertsEnabled: true,
-  scheduledScanAlertsEnabled: true
-};
 function createInitialState() {
   return {
     settings: { ...DEFAULT_SYSTEM_SETTINGS },
@@ -154,7 +141,6 @@ function loadStateFromDisk() {
     return fallback;
   }
 }
-var runtimeState = loadStateFromDisk();
 function persistRuntimeState() {
   const tmpPath = `${STATE_FILE_PATH}.tmp`;
   try {
@@ -278,13 +264,43 @@ function recordProcessedWebhookEvent(eventId) {
   persistRuntimeState();
   return true;
 }
+var ROOT_SUPER_ADMIN_EMAIL, STATE_FILE_PATH, DEFAULT_SYSTEM_SETTINGS, runtimeState;
+var init_runtimeStore = __esm({
+  "src/server/admin/runtimeStore.ts"() {
+    ROOT_SUPER_ADMIN_EMAIL = "sahil265064@gmail.com";
+    STATE_FILE_PATH = process.env.VERCEL ? path2.join(os.tmpdir(), ".meshpilot-admin-state.json") : path2.resolve(process.cwd(), ".meshpilot-admin-state.json");
+    DEFAULT_SYSTEM_SETTINGS = {
+      id: "global",
+      platformName: "MeshPilot",
+      supportEmail: "support@meshpilot.io",
+      brandTagline: "Monitor. Secure. Optimize.",
+      registrationEnabled: true,
+      maintenanceMode: false,
+      maintenanceMessage: "MeshPilot is currently undergoing scheduled platform maintenance. Operational diagnostics will resume shortly.",
+      enforceEmailVerification: true,
+      requireAdmin2FA: false,
+      sessionTimeoutMinutes: 120,
+      maxFailedLogins: 5,
+      defaultApiTimeoutMs: 3e4,
+      reportRetentionDays: 90,
+      defaultReportFormats: ["pdf", "csv", "json"],
+      emailAlertsEnabled: true,
+      downtimeAlertsEnabled: true,
+      tlsExpiryWarningDays: 14,
+      dnsChangeAlertsEnabled: true,
+      brokenLinkAlertsEnabled: true,
+      scanFailureAlertsEnabled: true,
+      scheduledScanAlertsEnabled: true
+    };
+    runtimeState = loadStateFromDisk();
+  }
+});
 
 // src/server/auth/authService.ts
-var AUTH_STATE_PATH = process.env.VERCEL ? path3.join(os2.tmpdir(), ".meshpilot-auth-state.json") : path3.resolve(process.cwd(), ".meshpilot-auth-state.json");
-var EPHEMERAL_USER_SECRET = crypto.randomBytes(32).toString("hex");
-var USER_SESSION_COOKIE = "meshpilot_session";
-var ADMIN_SESSION_COOKIE = "meshpilot_admin_session";
-var CSRF_COOKIE = "meshpilot_csrf";
+import crypto from "node:crypto";
+import fs3 from "node:fs";
+import os2 from "node:os";
+import path3 from "node:path";
 function getConfiguredAllowedOrigins() {
   const allowed = /* @__PURE__ */ new Set();
   const rawList = [process.env.CORS_ALLOWED_ORIGINS, process.env.APP_URL].filter((v) => typeof v === "string" && v.trim().length > 0).join(",");
@@ -332,7 +348,6 @@ function loadAuthState() {
     return fallback;
   }
 }
-var authState = loadAuthState();
 function persistAuthState() {
   const tmpPath = `${AUTH_STATE_PATH}.tmp`;
   try {
@@ -419,7 +434,6 @@ function getLoginActivityLogs(limit = 250, filterUid) {
   const list = filterUid ? authState.loginActivityLogs.filter((l) => l.uid === filterUid) : authState.loginActivityLogs;
   return list.slice(0, clamped);
 }
-var authFailedAttempts = /* @__PURE__ */ new Map();
 function checkAuthLockout(portal, email) {
   const key = `${portal}:${normalizeEmail(email)}`;
   const rec = authFailedAttempts.get(key);
@@ -1002,10 +1016,23 @@ function deleteCookieUserReport(uid, reportId) {
   authState.cookieReports[uid] = existing.filter((r) => r.id !== reportId);
   persistAuthState();
 }
+var AUTH_STATE_PATH, EPHEMERAL_USER_SECRET, USER_SESSION_COOKIE, ADMIN_SESSION_COOKIE, CSRF_COOKIE, authState, authFailedAttempts;
+var init_authService = __esm({
+  "src/server/auth/authService.ts"() {
+    init_runtimeStore();
+    init_logger();
+    AUTH_STATE_PATH = process.env.VERCEL ? path3.join(os2.tmpdir(), ".meshpilot-auth-state.json") : path3.resolve(process.cwd(), ".meshpilot-auth-state.json");
+    EPHEMERAL_USER_SECRET = crypto.randomBytes(32).toString("hex");
+    USER_SESSION_COOKIE = "meshpilot_session";
+    ADMIN_SESSION_COOKIE = "meshpilot_admin_session";
+    CSRF_COOKIE = "meshpilot_csrf";
+    authState = loadAuthState();
+    authFailedAttempts = /* @__PURE__ */ new Map();
+  }
+});
 
 // src/server/admin/adminAuth.ts
 import crypto2 from "node:crypto";
-var EPHEMERAL_SESSION_SECRET = crypto2.randomBytes(32).toString("hex");
 function getSessionSecret() {
   return process.env.ADMIN_SESSION_SECRET?.trim() || EPHEMERAL_SESSION_SECRET;
 }
@@ -1067,7 +1094,6 @@ function rotateAdminPasscode(newPasscode) {
   state.passcodeHash = hashPasscode(newPasscode.trim());
   persistRuntimeState();
 }
-var BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 function base32Encode(buf) {
   let bits = 0;
   let value = 0;
@@ -1380,6 +1406,16 @@ function requireAdminRole(allowedRoles) {
     next();
   };
 }
+var EPHEMERAL_SESSION_SECRET, BASE32_ALPHABET;
+var init_adminAuth = __esm({
+  "src/server/admin/adminAuth.ts"() {
+    init_runtimeStore();
+    init_authService();
+    init_logger();
+    EPHEMERAL_SESSION_SECRET = crypto2.randomBytes(32).toString("hex");
+    BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  }
+});
 
 // src/server/middleware/auth.ts
 async function requireAuth(req, res, next) {
@@ -1503,14 +1539,17 @@ async function requireAuth(req, res, next) {
   };
   next();
 }
+var init_auth = __esm({
+  "src/server/middleware/auth.ts"() {
+    init_firebaseAdmin();
+    init_logger();
+    init_authService();
+    init_adminAuth();
+    init_runtimeStore();
+  }
+});
 
 // src/server/middleware/rateLimit.ts
-var RATE_LIMIT_CONFIG = {
-  standardPerMinute: 20,
-  portScanPerMinute: 5,
-  windowMs: 6e4
-};
-var buckets = /* @__PURE__ */ new Map();
 function pruneAndCheck(key, limit, windowMs) {
   const now = Date.now();
   const cutoff = now - windowMs;
@@ -1543,46 +1582,24 @@ function createRateLimiter(kind) {
     next();
   };
 }
+var RATE_LIMIT_CONFIG, buckets;
+var init_rateLimit = __esm({
+  "src/server/middleware/rateLimit.ts"() {
+    RATE_LIMIT_CONFIG = {
+      standardPerMinute: 20,
+      portScanPerMinute: 5,
+      windowMs: 6e4
+    };
+    buckets = /* @__PURE__ */ new Map();
+  }
+});
 
 // src/server/lib/geekflareClient.ts
 import { AsyncLocalStorage } from "node:async_hooks";
 import crypto3 from "node:crypto";
-var GEEKFLARE_BASE_URL = "https://api.geekflare.com";
-var DEFAULT_TIMEOUT_MS = 3e4;
-var runtimeGeekflareKeyOverride = null;
-var scanTelemetryAls = new AsyncLocalStorage();
 function runWithScanTelemetryContext(ctx, fn) {
   return scanTelemetryAls.run(ctx, fn);
 }
-var ENDPOINT_TO_TOOL = {
-  "/dnsrecord": "dns",
-  "/up": "status",
-  "/redirectcheck": "redirect",
-  "/brokenlink": "brokenlink",
-  "/openport": "openport",
-  "/tlsscan": "tls",
-  "/ping": "ping",
-  "/loadtime": "loadtime"
-};
-var GeekflareApiError = class extends Error {
-  constructor(message, statusCode = 502, upstreamStatus, details) {
-    super(message);
-    this.name = "GeekflareApiError";
-    this.statusCode = statusCode;
-    this.upstreamStatus = upstreamStatus;
-    this.details = details;
-  }
-};
-var DEFAULT_CREDIT_COST = {
-  "/dnsrecord": 1,
-  "/up": 1,
-  "/redirectcheck": 1,
-  "/brokenlink": 2,
-  "/openport": 2,
-  "/tlsscan": 1,
-  "/ping": 2,
-  "/loadtime": 4
-};
 function parseOptionalNumber(value) {
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value === "string" && value.trim() !== "") {
@@ -1817,36 +1834,50 @@ async function callGeekflareEndpoint(endpoint, payload, options) {
     clearTimeout(timer);
   }
 }
+var GEEKFLARE_BASE_URL, DEFAULT_TIMEOUT_MS, runtimeGeekflareKeyOverride, scanTelemetryAls, ENDPOINT_TO_TOOL, GeekflareApiError, DEFAULT_CREDIT_COST;
+var init_geekflareClient = __esm({
+  "src/server/lib/geekflareClient.ts"() {
+    init_runtimeStore();
+    init_logger();
+    GEEKFLARE_BASE_URL = "https://api.geekflare.com";
+    DEFAULT_TIMEOUT_MS = 3e4;
+    runtimeGeekflareKeyOverride = null;
+    scanTelemetryAls = new AsyncLocalStorage();
+    ENDPOINT_TO_TOOL = {
+      "/dnsrecord": "dns",
+      "/up": "status",
+      "/redirectcheck": "redirect",
+      "/brokenlink": "brokenlink",
+      "/openport": "openport",
+      "/tlsscan": "tls",
+      "/ping": "ping",
+      "/loadtime": "loadtime"
+    };
+    GeekflareApiError = class extends Error {
+      constructor(message, statusCode = 502, upstreamStatus, details) {
+        super(message);
+        this.name = "GeekflareApiError";
+        this.statusCode = statusCode;
+        this.upstreamStatus = upstreamStatus;
+        this.details = details;
+      }
+    };
+    DEFAULT_CREDIT_COST = {
+      "/dnsrecord": 1,
+      "/up": 1,
+      "/redirectcheck": 1,
+      "/brokenlink": 2,
+      "/openport": 2,
+      "/tlsscan": 1,
+      "/ping": 2,
+      "/loadtime": 4
+    };
+  }
+});
 
 // src/server/security/ssrfGuard.ts
 import dns from "node:dns/promises";
 import net from "node:net";
-var TargetValidationError = class extends Error {
-  constructor(message, statusCode = 400) {
-    super(message);
-    this.name = "TargetValidationError";
-    this.statusCode = statusCode;
-  }
-};
-var BLOCKED_HOSTNAMES = /* @__PURE__ */ new Set([
-  "localhost",
-  "localhost.localdomain",
-  "ip6-localhost",
-  "ip6-loopback",
-  "metadata.google.internal",
-  "metadata",
-  "instance-data"
-]);
-var BLOCKED_SUFFIXES = [
-  ".local",
-  ".internal",
-  ".localhost",
-  ".lan",
-  ".home",
-  ".corp",
-  ".arpa",
-  ".localdomain"
-];
 function ipv4ToInt(ip) {
   const parts = ip.split(".").map((p) => Number(p));
   return (parts[0] << 24 >>> 0) + (parts[1] << 16) + (parts[2] << 8) + parts[3] >>> 0;
@@ -1894,7 +1925,6 @@ function isPrivateOrReservedIp(rawIp) {
   }
   return true;
 }
-var DOMAIN_REGEX = /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/;
 function assertPublicHostname(hostname, allowIpLiteral) {
   const normalized = hostname.trim().toLowerCase().replace(/\.$/, "");
   if (!normalized || normalized.length > 253) {
@@ -2036,6 +2066,38 @@ async function validateHostOrDomainTarget(input, options) {
     url: `https://${normalizedHost}`
   };
 }
+var TargetValidationError, BLOCKED_HOSTNAMES, BLOCKED_SUFFIXES, DOMAIN_REGEX;
+var init_ssrfGuard = __esm({
+  "src/server/security/ssrfGuard.ts"() {
+    TargetValidationError = class extends Error {
+      constructor(message, statusCode = 400) {
+        super(message);
+        this.name = "TargetValidationError";
+        this.statusCode = statusCode;
+      }
+    };
+    BLOCKED_HOSTNAMES = /* @__PURE__ */ new Set([
+      "localhost",
+      "localhost.localdomain",
+      "ip6-localhost",
+      "ip6-loopback",
+      "metadata.google.internal",
+      "metadata",
+      "instance-data"
+    ]);
+    BLOCKED_SUFFIXES = [
+      ".local",
+      ".internal",
+      ".localhost",
+      ".lan",
+      ".home",
+      ".corp",
+      ".arpa",
+      ".localdomain"
+    ];
+    DOMAIN_REGEX = /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/;
+  }
+});
 
 // src/server/services/dnsService.ts
 import dns2 from "node:dns/promises";
@@ -2278,6 +2340,12 @@ async function runDnsScan(targetInput, options) {
     raw: gfResult.rawBody
   };
 }
+var init_dnsService = __esm({
+  "src/server/services/dnsService.ts"() {
+    init_geekflareClient();
+    init_ssrfGuard();
+  }
+});
 
 // src/server/services/siteStatusService.ts
 import tls from "node:tls";
@@ -2434,6 +2502,12 @@ async function runSiteStatusScan(targetInput, options) {
     raw: gfResult.rawBody
   };
 }
+var init_siteStatusService = __esm({
+  "src/server/services/siteStatusService.ts"() {
+    init_geekflareClient();
+    init_ssrfGuard();
+  }
+});
 
 // src/server/services/redirectService.ts
 function asNumber3(val) {
@@ -2582,6 +2656,12 @@ async function runRedirectScan(targetInput, options) {
     raw: gfResult.rawBody
   };
 }
+var init_redirectService = __esm({
+  "src/server/services/redirectService.ts"() {
+    init_geekflareClient();
+    init_ssrfGuard();
+  }
+});
 
 // src/server/services/brokenLinkService.ts
 function asNumber4(val) {
@@ -2691,38 +2771,15 @@ async function runBrokenLinkScan(targetInput, options) {
     raw: gfResult.rawBody
   };
 }
+var init_brokenLinkService = __esm({
+  "src/server/services/brokenLinkService.ts"() {
+    init_geekflareClient();
+    init_ssrfGuard();
+  }
+});
 
 // src/server/services/portScannerService.ts
 import net3 from "node:net";
-var WELL_KNOWN_PORTS = {
-  21: "FTP",
-  22: "SSH",
-  23: "Telnet",
-  25: "SMTP",
-  53: "DNS",
-  80: "HTTP",
-  110: "POP3",
-  143: "IMAP",
-  443: "HTTPS",
-  465: "SMTPS",
-  587: "SMTP Submission",
-  993: "IMAPS",
-  995: "POP3S",
-  1433: "MSSQL",
-  3306: "MySQL",
-  3389: "RDP",
-  5432: "PostgreSQL",
-  5900: "VNC",
-  6379: "Redis",
-  8080: "HTTP Alt",
-  8443: "HTTPS Alt",
-  27017: "MongoDB"
-};
-var WEB_PORTS = /* @__PURE__ */ new Set([80, 443, 8e3, 8080, 8443]);
-var ADMIN_PORTS = /* @__PURE__ */ new Set([21, 22, 23, 3389, 5900]);
-var DB_PORTS = /* @__PURE__ */ new Set([1433, 3306, 5432, 6379, 27017]);
-var MAIL_PORTS = /* @__PURE__ */ new Set([25, 110, 143, 465, 587, 993, 995]);
-var ELEVATED_CAUTION_PORTS = /* @__PURE__ */ new Set([21, 23, 25, 110, 143, 8080]);
 function classifyPort(port) {
   if (WEB_PORTS.has(port)) {
     return {
@@ -2900,6 +2957,42 @@ async function runPortScan(targetInput, authorizationConfirmed, options) {
     raw: gfResult.rawBody
   };
 }
+var WELL_KNOWN_PORTS, WEB_PORTS, ADMIN_PORTS, DB_PORTS, MAIL_PORTS, ELEVATED_CAUTION_PORTS;
+var init_portScannerService = __esm({
+  "src/server/services/portScannerService.ts"() {
+    init_geekflareClient();
+    init_ssrfGuard();
+    WELL_KNOWN_PORTS = {
+      21: "FTP",
+      22: "SSH",
+      23: "Telnet",
+      25: "SMTP",
+      53: "DNS",
+      80: "HTTP",
+      110: "POP3",
+      143: "IMAP",
+      443: "HTTPS",
+      465: "SMTPS",
+      587: "SMTP Submission",
+      993: "IMAPS",
+      995: "POP3S",
+      1433: "MSSQL",
+      3306: "MySQL",
+      3389: "RDP",
+      5432: "PostgreSQL",
+      5900: "VNC",
+      6379: "Redis",
+      8080: "HTTP Alt",
+      8443: "HTTPS Alt",
+      27017: "MongoDB"
+    };
+    WEB_PORTS = /* @__PURE__ */ new Set([80, 443, 8e3, 8080, 8443]);
+    ADMIN_PORTS = /* @__PURE__ */ new Set([21, 22, 23, 3389, 5900]);
+    DB_PORTS = /* @__PURE__ */ new Set([1433, 3306, 5432, 6379, 27017]);
+    MAIL_PORTS = /* @__PURE__ */ new Set([25, 110, 143, 465, 587, 993, 995]);
+    ELEVATED_CAUTION_PORTS = /* @__PURE__ */ new Set([21, 23, 25, 110, 143, 8080]);
+  }
+});
 
 // src/server/services/tlsService.ts
 import tls2 from "node:tls";
@@ -3169,6 +3262,12 @@ async function runTlsScan(targetInput, options) {
     raw: gfResult.rawBody
   };
 }
+var init_tlsService = __esm({
+  "src/server/services/tlsService.ts"() {
+    init_geekflareClient();
+    init_ssrfGuard();
+  }
+});
 
 // src/server/services/pingService.ts
 function parseMs(val) {
@@ -3256,6 +3355,12 @@ async function runPingScan(targetInput, options) {
     raw: gfResult.rawBody
   };
 }
+var init_pingService = __esm({
+  "src/server/services/pingService.ts"() {
+    init_geekflareClient();
+    init_ssrfGuard();
+  }
+});
 
 // src/server/services/loadTimeService.ts
 function asNumber5(val) {
@@ -3356,14 +3461,20 @@ async function runLoadTimeScan(targetInput, _options) {
     raw: gfResult.rawBody
   };
 }
+var init_loadTimeService = __esm({
+  "src/server/services/loadTimeService.ts"() {
+    init_geekflareClient();
+    init_ssrfGuard();
+  }
+});
 
 // src/server/services/geminiService.ts
-import { GoogleGenAI, ThinkingLevel } from "@google/genai";
-function getGeminiClient() {
+async function getGeminiClient() {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     throw new Error("GEMINI_API_KEY is not configured in server secrets.");
   }
+  const { GoogleGenAI } = await import("@google/genai");
   return new GoogleGenAI({
     apiKey,
     httpOptions: {
@@ -3377,7 +3488,10 @@ function isGeminiConfigured() {
   return Boolean(process.env.GEMINI_API_KEY?.trim());
 }
 async function analyzeScanWithGemini(params) {
-  const ai = getGeminiClient();
+  const [{ ThinkingLevel }, ai] = await Promise.all([
+    import("@google/genai"),
+    getGeminiClient()
+  ]);
   const prompt = [
     `Analyze the following real MeshPilot diagnostic scan result:`,
     `Tool: ${params.tool}`,
@@ -3402,7 +3516,7 @@ async function analyzeScanWithGemini(params) {
   return (response.text ?? "").trim() || "No analysis generated.";
 }
 async function quickTriageWithGemini(params) {
-  const ai = getGeminiClient();
+  const ai = await getGeminiClient();
   const prompt = `In one concise sentence (max 28 words), summarize the operational priority for this ${params.tool} scan on "${params.target}": ${params.summary} (findingsCount=${params.findingsCount}).`;
   const response = await ai.models.generateContent({
     model: "gemini-3.1-flash-lite",
@@ -3410,14 +3524,10 @@ async function quickTriageWithGemini(params) {
   });
   return (response.text ?? "").trim() || params.summary;
 }
-
-// src/server/reports/reportJobManager.ts
-import crypto4 from "node:crypto";
-
-// src/server/reports/reportGenerator.ts
-import fs4 from "node:fs";
-import path4 from "node:path";
-import PDFDocument from "pdfkit";
+var init_geminiService = __esm({
+  "src/server/services/geminiService.ts"() {
+  }
+});
 
 // src/shared/analysisEngine.ts
 function computeAssessment(findings) {
@@ -3924,8 +4034,6 @@ function analyzeBrokenLinks(data) {
     ]
   };
 }
-var SENSITIVE_ADMIN_OR_DB_PORTS = /* @__PURE__ */ new Set([21, 22, 23, 3306, 3389, 5432, 6379, 27017, 1433, 5900]);
-var LEGACY_PLAINTEXT_PORTS = /* @__PURE__ */ new Set([21, 23, 25, 110, 143]);
 function analyzeOpenPorts(data) {
   const findings = [];
   const openPorts = Array.isArray(data.openPorts) ? data.openPorts : [];
@@ -4309,18 +4417,17 @@ function analyzeScanResult(tool, normalized) {
       };
   }
 }
+var SENSITIVE_ADMIN_OR_DB_PORTS, LEGACY_PLAINTEXT_PORTS;
+var init_analysisEngine = __esm({
+  "src/shared/analysisEngine.ts"() {
+    SENSITIVE_ADMIN_OR_DB_PORTS = /* @__PURE__ */ new Set([21, 22, 23, 3306, 3389, 5432, 6379, 27017, 1433, 5900]);
+    LEGACY_PLAINTEXT_PORTS = /* @__PURE__ */ new Set([21, 23, 25, 110, 143]);
+  }
+});
 
 // src/server/reports/reportGenerator.ts
-var TOOL_TITLES = {
-  dns: "DNS Records",
-  status: "Site Status",
-  redirect: "Redirect Check",
-  brokenlink: "Broken Link Check",
-  openport: "Open Port Scanner",
-  tls: "TLS Scan",
-  ping: "Ping",
-  loadtime: "Load Time"
-};
+import fs4 from "node:fs";
+import path4 from "node:path";
 function sanitizeFileSlug(input) {
   return input.toLowerCase().replace(/^https?:\/\//, "").replace(/[^a-z0-9.-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "target";
 }
@@ -4533,6 +4640,7 @@ function assessmentColor(assessment) {
   }
 }
 async function buildPdfReport(input, analysis) {
+  const { default: PDFDocument } = await import("pdfkit");
   const doc = new PDFDocument({
     size: "A4",
     margin: 44,
@@ -4947,11 +5055,25 @@ async function generateReportArtifact(input, format) {
   }
   return buildPdfReport(input, analysis);
 }
+var TOOL_TITLES;
+var init_reportGenerator = __esm({
+  "src/server/reports/reportGenerator.ts"() {
+    init_analysisEngine();
+    TOOL_TITLES = {
+      dns: "DNS Records",
+      status: "Site Status",
+      redirect: "Redirect Check",
+      brokenlink: "Broken Link Check",
+      openport: "Open Port Scanner",
+      tls: "TLS Scan",
+      ping: "Ping",
+      loadtime: "Load Time"
+    };
+  }
+});
 
 // src/server/reports/reportJobManager.ts
-var JOB_TTL_MS = 30 * 60 * 1e3;
-var MAX_STORED_JOBS = 200;
-var jobs = /* @__PURE__ */ new Map();
+import crypto4 from "node:crypto";
 function pruneExpiredJobs() {
   const now = Date.now();
   for (const [id, job] of jobs.entries()) {
@@ -5050,21 +5172,19 @@ function getReportEngineMetrics() {
   }
   return { activeJobs, completedJobsInMemory };
 }
+var JOB_TTL_MS, MAX_STORED_JOBS, jobs;
+var init_reportJobManager = __esm({
+  "src/server/reports/reportJobManager.ts"() {
+    init_reportGenerator();
+    JOB_TTL_MS = 30 * 60 * 1e3;
+    MAX_STORED_JOBS = 200;
+    jobs = /* @__PURE__ */ new Map();
+  }
+});
 
 // src/server/admin/adminRoutes.ts
 import crypto5 from "node:crypto";
 import express from "express";
-var pendingServerInvites = /* @__PURE__ */ new Map();
-var VALID_TOOLS = /* @__PURE__ */ new Set([
-  "dns",
-  "status",
-  "redirect",
-  "brokenlink",
-  "openport",
-  "tls",
-  "ping",
-  "loadtime"
-]);
 async function probeGeekflareLive() {
   const key = getActiveGeekflareApiKey();
   if (!key) {
@@ -5866,11 +5986,43 @@ function createAdminAndPlatformRouter() {
   );
   return router;
 }
+var pendingServerInvites, VALID_TOOLS;
+var init_adminRoutes = __esm({
+  "src/server/admin/adminRoutes.ts"() {
+    init_auth();
+    init_adminAuth();
+    init_runtimeStore();
+    init_authService();
+    init_geekflareClient();
+    init_geminiService();
+    init_reportJobManager();
+    init_reportGenerator();
+    init_dnsService();
+    init_siteStatusService();
+    init_redirectService();
+    init_brokenLinkService();
+    init_portScannerService();
+    init_tlsService();
+    init_pingService();
+    init_loadTimeService();
+    init_logger();
+    pendingServerInvites = /* @__PURE__ */ new Map();
+    VALID_TOOLS = /* @__PURE__ */ new Set([
+      "dns",
+      "status",
+      "redirect",
+      "brokenlink",
+      "openport",
+      "tls",
+      "ping",
+      "loadtime"
+    ]);
+  }
+});
 
 // src/server/auth/authRoutes.ts
 import crypto6 from "node:crypto";
 import express2 from "express";
-var authIpHits = /* @__PURE__ */ new Map();
 function authRateLimit(maxRequests = 30, windowMs = 15 * 60 * 1e3) {
   return (req, res, next) => {
     const ip = getClientIp(req);
@@ -5904,10 +6056,40 @@ function getAppOrigin(req) {
   const host = firstHeader(req.headers["x-forwarded-host"]) || firstHeader(req.headers.host) || "localhost:3000";
   return `${proto}://${host}`;
 }
-function safeRoute(handler) {
+function createAuthStageTracer(req, portal, method) {
+  const requestId = req.requestId || "unknown";
+  let currentStage = "AUTH_REQUEST_RECEIVED";
+  const logStage = (stage, extra) => {
+    currentStage = stage;
+    logger.info(stage, {
+      requestId,
+      portal,
+      method,
+      endpoint: req.originalUrl || req.path,
+      stage,
+      stageTimestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      ...extra ?? {}
+    });
+  };
+  const logFailure = (err) => {
+    logger.error("Auth route failed at stage", {
+      requestId,
+      portal,
+      method,
+      endpoint: req.originalUrl || req.path,
+      failedStage: currentStage,
+      errorName: err instanceof Error ? err.name : typeof err,
+      errorMessage: err instanceof Error ? err.message : String(err),
+      stack: err instanceof Error ? err.stack : void 0,
+      failureTimestamp: (/* @__PURE__ */ new Date()).toISOString()
+    });
+  };
+  return { requestId, logStage, logFailure };
+}
+function safeRoute(handler2) {
   return (req, res, next) => {
     try {
-      const result = handler(req, res, next);
+      const result = handler2(req, res, next);
       if (result && typeof result.catch === "function") {
         result.catch(next);
       }
@@ -5973,255 +6155,292 @@ function createAuthRouter() {
       emailDeliveryConfigured: Boolean(process.env.RESEND_API_KEY?.trim())
     });
   }));
-  router.post("/auth/register", strictLimiter, safeRoute(async (req, res) => {
-    const settings = getRuntimeState().settings;
-    if (!settings.registrationEnabled) {
-      res.status(403).json({
-        ok: false,
-        error: "New workspace registrations are currently paused by the administrator."
+  router.post("/auth/register", strictLimiter, safeRoute(async (req, res, next) => {
+    const trace = createAuthStageTracer(req, "user", "register");
+    try {
+      trace.logStage("AUTH_REQUEST_RECEIVED");
+      const settings = getRuntimeState().settings;
+      if (!settings.registrationEnabled) {
+        res.status(403).json({
+          ok: false,
+          error: "New workspace registrations are currently paused by the administrator.",
+          requestId: trace.requestId
+        });
+        return;
+      }
+      const displayName = typeof req.body?.displayName === "string" ? req.body.displayName.trim() : "";
+      const email = typeof req.body?.email === "string" ? normalizeEmail(req.body.email) : "";
+      const password = typeof req.body?.password === "string" ? req.body.password : "";
+      const confirmPassword = typeof req.body?.confirmPassword === "string" ? req.body.confirmPassword : "";
+      const rememberMe = Boolean(req.body?.rememberMe);
+      if (!displayName || displayName.length < 2 || displayName.length > 128) {
+        res.status(400).json({ ok: false, error: "Please provide your name (2-128 characters).", requestId: trace.requestId });
+        return;
+      }
+      if (!isValidEmailFormat(email)) {
+        res.status(400).json({ ok: false, error: "Please enter a valid email address.", requestId: trace.requestId });
+        return;
+      }
+      if (password !== confirmPassword) {
+        res.status(400).json({ ok: false, error: "Password confirmation does not match.", requestId: trace.requestId });
+        return;
+      }
+      const strengthErr = validatePasswordStrength(password);
+      if (strengthErr) {
+        res.status(400).json({ ok: false, error: strengthErr, requestId: trace.requestId });
+        return;
+      }
+      trace.logStage("AUTH_INPUT_VALIDATED");
+      trace.logStage("AUTH_DATABASE_CONNECTED", { store: "authState+runtimeStore" });
+      const existing = findAccountByEmail(email);
+      trace.logStage("AUTH_ACCOUNT_LOOKUP_COMPLETED", { found: Boolean(existing) });
+      if (existing) {
+        res.status(409).json({
+          ok: false,
+          error: "An account with this email already exists. Please sign in instead.",
+          requestId: trace.requestId
+        });
+        return;
+      }
+      const emailProviderConfigured = Boolean(process.env.RESEND_API_KEY?.trim());
+      const requireVerification = Boolean(settings.enforceEmailVerification && emailProviderConfigured);
+      const { account, rawVerificationToken } = createPasswordAccount({
+        email,
+        displayName,
+        password,
+        requireEmailVerification: requireVerification
       });
-      return;
-    }
-    const displayName = typeof req.body?.displayName === "string" ? req.body.displayName.trim() : "";
-    const email = typeof req.body?.email === "string" ? normalizeEmail(req.body.email) : "";
-    const password = typeof req.body?.password === "string" ? req.body.password : "";
-    const confirmPassword = typeof req.body?.confirmPassword === "string" ? req.body.confirmPassword : "";
-    const rememberMe = Boolean(req.body?.rememberMe);
-    if (!displayName || displayName.length < 2 || displayName.length > 128) {
-      res.status(400).json({ ok: false, error: "Please provide your name (2-128 characters)." });
-      return;
-    }
-    if (!isValidEmailFormat(email)) {
-      res.status(400).json({ ok: false, error: "Please enter a valid email address." });
-      return;
-    }
-    if (password !== confirmPassword) {
-      res.status(400).json({ ok: false, error: "Password confirmation does not match." });
-      return;
-    }
-    const strengthErr = validatePasswordStrength(password);
-    if (strengthErr) {
-      res.status(400).json({ ok: false, error: strengthErr });
-      return;
-    }
-    const existing = findAccountByEmail(email);
-    if (existing) {
-      res.status(409).json({
-        ok: false,
-        error: "An account with this email already exists. Please sign in instead."
-      });
-      return;
-    }
-    const emailProviderConfigured = Boolean(process.env.RESEND_API_KEY?.trim());
-    const requireVerification = Boolean(settings.enforceEmailVerification && emailProviderConfigured);
-    const { account, rawVerificationToken } = createPasswordAccount({
-      email,
-      displayName,
-      password,
-      requireEmailVerification: requireVerification
-    });
-    if (requireVerification && rawVerificationToken) {
-      const verifyUrl = `${getAppOrigin(req)}/login?verifyToken=${encodeURIComponent(rawVerificationToken)}`;
-      await sendTransactionalAuthEmail({
-        to: email,
-        subject: "Verify your MeshPilot account",
-        text: `Welcome to MeshPilot.
+      trace.logStage("AUTH_PASSWORD_VERIFICATION_COMPLETED", { mode: "password_hash_created" });
+      if (requireVerification && rawVerificationToken) {
+        const verifyUrl = `${getAppOrigin(req)}/login?verifyToken=${encodeURIComponent(rawVerificationToken)}`;
+        await sendTransactionalAuthEmail({
+          to: email,
+          subject: "Verify your MeshPilot account",
+          text: `Welcome to MeshPilot.
 
 Verify your email address by opening:
 ${verifyUrl}
 
 This link expires in 24 hours.`,
-        html: `<p>Welcome to <strong>MeshPilot</strong>.</p><p>Verify your email address to activate your workspace:</p><p><a href="${verifyUrl}">Verify MeshPilot Email</a></p><p>This link expires in 24 hours.</p>`
+          html: `<p>Welcome to <strong>MeshPilot</strong>.</p><p>Verify your email address to activate your workspace:</p><p><a href="${verifyUrl}">Verify MeshPilot Email</a></p><p>This link expires in 24 hours.</p>`
+        });
+        appendLoginActivityLog({
+          uid: account.uid,
+          email,
+          portal: "user",
+          role: "user",
+          method: "email_verify",
+          outcome: "success",
+          reason: "Account created; verification email dispatched.",
+          ip: getClientIp(req),
+          userAgent: getClientUserAgent(req)
+        });
+        trace.logStage("AUTH_RESPONSE_SENT", { outcome: "verification_required" });
+        res.status(201).json({
+          ok: true,
+          requiresVerification: true,
+          message: "Verification required. Please check your email inbox to verify your account before signing in."
+        });
+        return;
+      }
+      const { session, cookieToken, csrfToken, maxAgeSeconds } = createServerSession({
+        uid: account.uid,
+        email: account.email,
+        displayName: account.displayName,
+        portal: "user",
+        role: "user",
+        provider: "password",
+        rememberMe,
+        req
+      });
+      trace.logStage("AUTH_SESSION_CREATED", { uid: account.uid });
+      setAuthCookies(req, res, {
+        cookieName: USER_SESSION_COOKIE,
+        token: cookieToken,
+        csrfToken,
+        maxAgeSeconds
       });
       appendLoginActivityLog({
         uid: account.uid,
         email,
         portal: "user",
         role: "user",
-        method: "email_verify",
+        method: "password",
         outcome: "success",
-        reason: "Account created; verification email dispatched.",
+        reason: "Customer registered and signed in.",
         ip: getClientIp(req),
         userAgent: getClientUserAgent(req)
       });
+      trace.logStage("AUTH_RESPONSE_SENT", { outcome: "authenticated" });
       res.status(201).json({
         ok: true,
-        requiresVerification: true,
-        message: "Verification required. Please check your email inbox to verify your account before signing in."
+        requiresVerification: false,
+        user: toAuthSessionUser(session, account)
       });
-      return;
+    } catch (err) {
+      trace.logFailure(err);
+      next(err);
     }
-    const { session, cookieToken, csrfToken, maxAgeSeconds } = createServerSession({
-      uid: account.uid,
-      email: account.email,
-      displayName: account.displayName,
-      portal: "user",
-      role: "user",
-      provider: "password",
-      rememberMe,
-      req
-    });
-    setAuthCookies(req, res, {
-      cookieName: USER_SESSION_COOKIE,
-      token: cookieToken,
-      csrfToken,
-      maxAgeSeconds
-    });
-    appendLoginActivityLog({
-      uid: account.uid,
-      email,
-      portal: "user",
-      role: "user",
-      method: "password",
-      outcome: "success",
-      reason: "Customer registered and signed in.",
-      ip: getClientIp(req),
-      userAgent: getClientUserAgent(req)
-    });
-    res.status(201).json({
-      ok: true,
-      requiresVerification: false,
-      user: toAuthSessionUser(session, account)
-    });
   }));
-  router.post("/auth/login", strictLimiter, safeRoute((req, res) => {
-    const email = typeof req.body?.email === "string" ? normalizeEmail(req.body.email) : "";
-    const password = typeof req.body?.password === "string" ? req.body.password : "";
-    const rememberMe = Boolean(req.body?.rememberMe);
-    const ip = getClientIp(req);
-    const ua = getClientUserAgent(req);
-    if (!isValidEmailFormat(email) || !password) {
-      res.status(400).json({ ok: false, error: "Email address and password are required." });
-      return;
-    }
-    const lockout = checkAuthLockout("user", email);
-    if (lockout) {
-      appendLoginActivityLog({
-        email,
+  router.post("/auth/login", strictLimiter, safeRoute((req, res, next) => {
+    const trace = createAuthStageTracer(req, "user", "password_login");
+    try {
+      trace.logStage("AUTH_REQUEST_RECEIVED");
+      const email = typeof req.body?.email === "string" ? normalizeEmail(req.body.email) : "";
+      const password = typeof req.body?.password === "string" ? req.body.password : "";
+      const rememberMe = Boolean(req.body?.rememberMe);
+      const ip = getClientIp(req);
+      const ua = getClientUserAgent(req);
+      if (!isValidEmailFormat(email) || !password) {
+        res.status(400).json({ ok: false, error: "Email address and password are required.", requestId: trace.requestId });
+        return;
+      }
+      trace.logStage("AUTH_INPUT_VALIDATED");
+      const lockout = checkAuthLockout("user", email);
+      if (lockout) {
+        appendLoginActivityLog({
+          email,
+          portal: "user",
+          role: "user",
+          method: "password",
+          outcome: "failure",
+          reason: "Brute-force lockout triggered.",
+          ip,
+          userAgent: ua
+        });
+        res.status(429).json({ ok: false, error: lockout, requestId: trace.requestId });
+        return;
+      }
+      const runtimeState2 = getRuntimeState();
+      trace.logStage("AUTH_DATABASE_CONNECTED", { store: "authState+runtimeStore" });
+      const account = findAccountByEmail(email);
+      trace.logStage("AUTH_ACCOUNT_LOOKUP_COMPLETED", { found: Boolean(account) });
+      const passwordMatches = Boolean(
+        account && account.passwordHash && verifyPassword(password, account.passwordHash)
+      );
+      trace.logStage("AUTH_PASSWORD_VERIFICATION_COMPLETED", { verified: passwordMatches });
+      if (!account || !passwordMatches) {
+        recordAuthFailure("user", email);
+        appendLoginActivityLog({
+          uid: account?.uid,
+          email,
+          portal: "user",
+          role: "user",
+          method: "password",
+          outcome: "failure",
+          reason: "Invalid email or password.",
+          ip,
+          userAgent: ua
+        });
+        res.status(401).json({ ok: false, error: "Invalid email or password.", requestId: trace.requestId });
+        return;
+      }
+      const status = getEffectiveAccountStatus(account.uid, account);
+      if (status === "suspended") {
+        appendLoginActivityLog({
+          uid: account.uid,
+          email,
+          portal: "user",
+          role: "user",
+          method: "password",
+          outcome: "failure",
+          reason: "Account suspended.",
+          ip,
+          userAgent: ua
+        });
+        res.status(403).json({ ok: false, error: "Account suspended.", requestId: trace.requestId });
+        return;
+      }
+      if (status === "disabled") {
+        appendLoginActivityLog({
+          uid: account.uid,
+          email,
+          portal: "user",
+          role: "user",
+          method: "password",
+          outcome: "failure",
+          reason: "Account disabled.",
+          ip,
+          userAgent: ua
+        });
+        res.status(403).json({ ok: false, error: "Account disabled.", requestId: trace.requestId });
+        return;
+      }
+      if (!account.emailVerified && runtimeState2.settings.enforceEmailVerification) {
+        appendLoginActivityLog({
+          uid: account.uid,
+          email,
+          portal: "user",
+          role: "user",
+          method: "password",
+          outcome: "failure",
+          reason: "Verification required.",
+          ip,
+          userAgent: ua
+        });
+        res.status(403).json({
+          ok: false,
+          requiresVerification: true,
+          error: "Verification required. Please verify your email address before signing in.",
+          requestId: trace.requestId
+        });
+        return;
+      }
+      clearAuthFailures("user", email);
+      account.lastLoginAt = (/* @__PURE__ */ new Date()).toISOString();
+      account.updatedAt = account.lastLoginAt;
+      persistAuthState();
+      const { session, cookieToken, csrfToken, maxAgeSeconds } = createServerSession({
+        uid: account.uid,
+        email: account.email,
+        displayName: account.displayName,
         portal: "user",
         role: "user",
-        method: "password",
-        outcome: "failure",
-        reason: "Brute-force lockout triggered.",
-        ip,
-        userAgent: ua
+        provider: "password",
+        rememberMe,
+        req
       });
-      res.status(429).json({ ok: false, error: lockout });
-      return;
-    }
-    const account = findAccountByEmail(email);
-    if (!account || !account.passwordHash || !verifyPassword(password, account.passwordHash)) {
-      recordAuthFailure("user", email);
-      appendLoginActivityLog({
-        uid: account?.uid,
-        email,
-        portal: "user",
-        role: "user",
-        method: "password",
-        outcome: "failure",
-        reason: "Invalid email or password.",
-        ip,
-        userAgent: ua
+      trace.logStage("AUTH_SESSION_CREATED", { uid: account.uid });
+      setAuthCookies(req, res, {
+        cookieName: USER_SESSION_COOKIE,
+        token: cookieToken,
+        csrfToken,
+        maxAgeSeconds
       });
-      res.status(401).json({ ok: false, error: "Invalid email or password." });
-      return;
-    }
-    const status = getEffectiveAccountStatus(account.uid, account);
-    if (status === "suspended") {
       appendLoginActivityLog({
         uid: account.uid,
-        email,
+        email: account.email,
         portal: "user",
         role: "user",
         method: "password",
-        outcome: "failure",
-        reason: "Account suspended.",
+        outcome: "success",
         ip,
         userAgent: ua
       });
-      res.status(403).json({ ok: false, error: "Account suspended." });
-      return;
-    }
-    if (status === "disabled") {
-      appendLoginActivityLog({
-        uid: account.uid,
-        email,
-        portal: "user",
-        role: "user",
-        method: "password",
-        outcome: "failure",
-        reason: "Account disabled.",
-        ip,
-        userAgent: ua
+      trace.logStage("AUTH_RESPONSE_SENT", { outcome: "authenticated" });
+      res.json({
+        ok: true,
+        user: toAuthSessionUser(session, account)
       });
-      res.status(403).json({ ok: false, error: "Account disabled." });
-      return;
+    } catch (err) {
+      trace.logFailure(err);
+      next(err);
     }
-    if (!account.emailVerified && getRuntimeState().settings.enforceEmailVerification) {
-      appendLoginActivityLog({
-        uid: account.uid,
-        email,
-        portal: "user",
-        role: "user",
-        method: "password",
-        outcome: "failure",
-        reason: "Verification required.",
-        ip,
-        userAgent: ua
-      });
-      res.status(403).json({
-        ok: false,
-        requiresVerification: true,
-        error: "Verification required. Please verify your email address before signing in."
-      });
-      return;
-    }
-    clearAuthFailures("user", email);
-    account.lastLoginAt = (/* @__PURE__ */ new Date()).toISOString();
-    account.updatedAt = account.lastLoginAt;
-    persistAuthState();
-    const { session, cookieToken, csrfToken, maxAgeSeconds } = createServerSession({
-      uid: account.uid,
-      email: account.email,
-      displayName: account.displayName,
-      portal: "user",
-      role: "user",
-      provider: "password",
-      rememberMe,
-      req
-    });
-    setAuthCookies(req, res, {
-      cookieName: USER_SESSION_COOKIE,
-      token: cookieToken,
-      csrfToken,
-      maxAgeSeconds
-    });
-    appendLoginActivityLog({
-      uid: account.uid,
-      email: account.email,
-      portal: "user",
-      role: "user",
-      method: "password",
-      outcome: "success",
-      ip,
-      userAgent: ua
-    });
-    res.json({
-      ok: true,
-      user: toAuthSessionUser(session, account)
-    });
   }));
   router.post("/auth/session/google", strictLimiter, safeRoute(async (req, res, next) => {
+    const trace = createAuthStageTracer(req, "user", "google_session");
     const authHeader = req.headers.authorization;
     const token = authHeader?.startsWith("Bearer ") ? authHeader.slice("Bearer ".length).trim() : "";
     const rememberMe = Boolean(req.body?.rememberMe);
     const ip = getClientIp(req);
     const ua = getClientUserAgent(req);
-    const requestId = req.requestId;
+    const requestId = trace.requestId;
+    trace.logStage("AUTH_REQUEST_RECEIVED");
     if (!token) {
       res.status(401).json({ ok: false, error: "Firebase ID token is required.", requestId });
       return;
     }
+    trace.logStage("AUTH_INPUT_VALIDATED");
     let decoded;
     try {
       decoded = await verifyFirebaseIdToken(token);
@@ -6241,20 +6460,24 @@ This link expires in 24 hours.`,
         res.status(401).json({ ok: false, error: "Authentication failed. Please sign in again.", requestId });
         return;
       }
+      trace.logFailure(err);
       next(err);
       return;
     }
+    trace.logStage("AUTH_PASSWORD_VERIFICATION_COMPLETED", { mode: "firebase_id_token" });
     try {
       const email = normalizeEmail(decoded.email || "");
       if (!email) {
-        res.status(400).json({ ok: false, error: "Google account email is unavailable." });
+        res.status(400).json({ ok: false, error: "Google account email is unavailable.", requestId });
         return;
       }
       if (!decoded.email_verified && getRuntimeState().settings.enforceEmailVerification) {
-        res.status(403).json({ ok: false, error: "Verification required." });
+        res.status(403).json({ ok: false, error: "Verification required.", requestId });
         return;
       }
+      trace.logStage("AUTH_DATABASE_CONNECTED", { store: "authState+runtimeStore" });
       const existing = findAccountByUid(decoded.uid) || findAccountByEmail(email);
+      trace.logStage("AUTH_ACCOUNT_LOOKUP_COMPLETED", { found: Boolean(existing) });
       const status = getEffectiveAccountStatus(decoded.uid, existing);
       if (status === "suspended") {
         appendLoginActivityLog({
@@ -6268,7 +6491,7 @@ This link expires in 24 hours.`,
           ip,
           userAgent: ua
         });
-        res.status(403).json({ ok: false, error: "Account suspended." });
+        res.status(403).json({ ok: false, error: "Account suspended.", requestId });
         return;
       }
       if (status === "disabled") {
@@ -6283,7 +6506,7 @@ This link expires in 24 hours.`,
           ip,
           userAgent: ua
         });
-        res.status(403).json({ ok: false, error: "Account disabled." });
+        res.status(403).json({ ok: false, error: "Account disabled.", requestId });
         return;
       }
       const account = upsertGoogleAccount({
@@ -6302,6 +6525,7 @@ This link expires in 24 hours.`,
         rememberMe,
         req
       });
+      trace.logStage("AUTH_SESSION_CREATED", { uid: account.uid });
       setAuthCookies(req, res, {
         cookieName: USER_SESSION_COOKIE,
         token: cookieToken,
@@ -6318,14 +6542,10 @@ This link expires in 24 hours.`,
         ip,
         userAgent: ua
       });
+      trace.logStage("AUTH_RESPONSE_SENT", { outcome: "authenticated" });
       res.json({ ok: true, user: toAuthSessionUser(session, account) });
     } catch (err) {
-      logger.error("Google sign-in session provisioning failed", {
-        requestId,
-        endpoint: req.originalUrl,
-        errorType: err instanceof Error ? err.name : typeof err,
-        errorMessage: err instanceof Error ? err.message : String(err)
-      });
+      trace.logFailure(err);
       next(err);
     }
   }));
@@ -6453,186 +6673,205 @@ ${resetUrl}`,
       message: "Password updated and all active sessions invalidated. You may now sign in."
     });
   }));
-  router.post("/admin/auth/login", strictLimiter, safeRoute((req, res) => {
-    const email = typeof req.body?.email === "string" ? normalizeEmail(req.body.email) : "";
-    const password = typeof req.body?.password === "string" ? req.body.password : "";
-    const setupPasscode = typeof req.body?.setupPasscode === "string" ? req.body.setupPasscode : void 0;
-    const totpCode = typeof req.body?.totpCode === "string" ? req.body.totpCode : void 0;
-    const rememberMe = Boolean(req.body?.rememberMe);
-    const ip = getClientIp(req);
-    const ua = getClientUserAgent(req);
-    if (!isValidEmailFormat(email) || !password && !setupPasscode) {
-      res.status(400).json({ ok: false, error: "Administrator email and password are required." });
-      return;
-    }
-    const lockout = checkAuthLockout("admin", email);
-    if (lockout) {
-      appendLoginActivityLog({
-        email,
-        portal: "admin",
-        role: "unknown",
-        method: "password",
-        outcome: "failure",
-        reason: "Brute-force lockout triggered.",
-        ip,
-        userAgent: ua
-      });
-      res.status(429).json({ ok: false, error: lockout });
-      return;
-    }
-    const existingAccount = findAccountByEmail(email);
-    const lookupUid = existingAccount?.uid || `adm_${crypto6.createHash("sha256").update(email).digest("hex").slice(0, 16)}`;
-    const adminRecord = resolveAdminRoleRecord(lookupUid, email);
-    if (!adminRecord) {
-      recordAuthFailure("admin", email);
-      appendLoginActivityLog({
-        uid: existingAccount?.uid,
-        email,
-        portal: "admin",
-        role: existingAccount ? "user" : "unknown",
-        method: "password",
-        outcome: "failure",
-        reason: "Unauthorized administrator access.",
-        ip,
-        userAgent: ua
-      });
-      res.status(403).json({
-        ok: false,
-        error: "You do not have permission to access the admin panel."
-      });
-      return;
-    }
-    const resolvedUid = adminRecord.uid || lookupUid;
-    const status = adminRecord.status !== "active" ? adminRecord.status : getEffectiveAccountStatus(resolvedUid, existingAccount);
-    if (status === "suspended") {
-      appendLoginActivityLog({
-        uid: resolvedUid,
-        email,
-        portal: "admin",
-        role: adminRecord.role,
-        method: "password",
-        outcome: "failure",
-        reason: "Account suspended.",
-        ip,
-        userAgent: ua
-      });
-      res.status(403).json({ ok: false, error: "Account suspended." });
-      return;
-    }
-    if (status === "disabled") {
-      appendLoginActivityLog({
-        uid: resolvedUid,
-        email,
-        portal: "admin",
-        role: adminRecord.role,
-        method: "password",
-        outcome: "failure",
-        reason: "Account disabled.",
-        ip,
-        userAgent: ua
-      });
-      res.status(403).json({ ok: false, error: "Account disabled." });
-      return;
-    }
-    if (existingAccount && !existingAccount.emailVerified && getRuntimeState().settings.enforceEmailVerification) {
-      appendLoginActivityLog({
-        uid: resolvedUid,
-        email,
-        portal: "admin",
-        role: adminRecord.role,
-        method: "password",
-        outcome: "failure",
-        reason: "Verification required.",
-        ip,
-        userAgent: ua
-      });
-      res.status(403).json({ ok: false, error: "Verification required." });
-      return;
-    }
-    const authResult = authenticateAdminLogin({
-      uid: resolvedUid,
-      email,
-      passcode: password,
-      setupPasscode,
-      totpCode,
-      rememberMe
-    });
-    if (!authResult.ok) {
-      appendLoginActivityLog({
-        uid: resolvedUid,
-        email,
-        portal: "admin",
-        role: adminRecord.role,
-        method: "password",
-        outcome: "failure",
-        reason: authResult.error,
-        ip,
-        userAgent: ua
-      });
-      res.status(authResult.statusCode).json({
-        ok: false,
-        error: authResult.error,
-        requiresTotp: authResult.requiresTotp ?? false,
-        needsInitialSetup: authResult.needsInitialSetup ?? false
-      });
-      return;
-    }
-    if (!existingAccount && (setupPasscode || password)) {
-      const now = (/* @__PURE__ */ new Date()).toISOString();
-      const targetPassword = (setupPasscode || password).trim();
-      upsertGoogleAccount({
-        uid: resolvedUid,
-        email,
-        displayName: adminRecord.displayName || (email === ROOT_SUPER_ADMIN_EMAIL ? "Root Super Admin" : "Administrator"),
-        emailVerified: true
-      });
-      const created = findAccountByUid(resolvedUid);
-      if (created && !created.passwordHash && setupPasscode) {
-        created.passwordHash = hashPassword(targetPassword);
-        created.provider = "password";
-        created.passwordUpdatedAt = now;
-        persistAuthState();
+  router.post("/admin/auth/login", strictLimiter, safeRoute((req, res, next) => {
+    const trace = createAuthStageTracer(req, "admin", "admin_login");
+    try {
+      trace.logStage("AUTH_REQUEST_RECEIVED");
+      const email = typeof req.body?.email === "string" ? normalizeEmail(req.body.email) : "";
+      const password = typeof req.body?.password === "string" ? req.body.password : "";
+      const setupPasscode = typeof req.body?.setupPasscode === "string" ? req.body.setupPasscode : void 0;
+      const totpCode = typeof req.body?.totpCode === "string" ? req.body.totpCode : void 0;
+      const rememberMe = Boolean(req.body?.rememberMe);
+      const ip = getClientIp(req);
+      const ua = getClientUserAgent(req);
+      if (!isValidEmailFormat(email) || !password && !setupPasscode) {
+        res.status(400).json({ ok: false, error: "Administrator email and password are required.", requestId: trace.requestId });
+        return;
       }
+      trace.logStage("AUTH_INPUT_VALIDATED");
+      const lockout = checkAuthLockout("admin", email);
+      if (lockout) {
+        appendLoginActivityLog({
+          email,
+          portal: "admin",
+          role: "unknown",
+          method: "password",
+          outcome: "failure",
+          reason: "Brute-force lockout triggered.",
+          ip,
+          userAgent: ua
+        });
+        res.status(429).json({ ok: false, error: lockout, requestId: trace.requestId });
+        return;
+      }
+      const runtimeState2 = getRuntimeState();
+      trace.logStage("AUTH_DATABASE_CONNECTED", { store: "authState+runtimeStore" });
+      const existingAccount = findAccountByEmail(email);
+      const lookupUid = existingAccount?.uid || `adm_${crypto6.createHash("sha256").update(email).digest("hex").slice(0, 16)}`;
+      const adminRecord = resolveAdminRoleRecord(lookupUid, email);
+      trace.logStage("AUTH_ACCOUNT_LOOKUP_COMPLETED", {
+        accountFound: Boolean(existingAccount),
+        adminRoleResolved: Boolean(adminRecord)
+      });
+      if (!adminRecord) {
+        recordAuthFailure("admin", email);
+        appendLoginActivityLog({
+          uid: existingAccount?.uid,
+          email,
+          portal: "admin",
+          role: existingAccount ? "user" : "unknown",
+          method: "password",
+          outcome: "failure",
+          reason: "Unauthorized administrator access.",
+          ip,
+          userAgent: ua
+        });
+        res.status(403).json({
+          ok: false,
+          error: "You do not have permission to access the admin panel.",
+          requestId: trace.requestId
+        });
+        return;
+      }
+      const resolvedUid = adminRecord.uid || lookupUid;
+      const status = adminRecord.status !== "active" ? adminRecord.status : getEffectiveAccountStatus(resolvedUid, existingAccount);
+      if (status === "suspended") {
+        appendLoginActivityLog({
+          uid: resolvedUid,
+          email,
+          portal: "admin",
+          role: adminRecord.role,
+          method: "password",
+          outcome: "failure",
+          reason: "Account suspended.",
+          ip,
+          userAgent: ua
+        });
+        res.status(403).json({ ok: false, error: "Account suspended.", requestId: trace.requestId });
+        return;
+      }
+      if (status === "disabled") {
+        appendLoginActivityLog({
+          uid: resolvedUid,
+          email,
+          portal: "admin",
+          role: adminRecord.role,
+          method: "password",
+          outcome: "failure",
+          reason: "Account disabled.",
+          ip,
+          userAgent: ua
+        });
+        res.status(403).json({ ok: false, error: "Account disabled.", requestId: trace.requestId });
+        return;
+      }
+      if (existingAccount && !existingAccount.emailVerified && runtimeState2.settings.enforceEmailVerification) {
+        appendLoginActivityLog({
+          uid: resolvedUid,
+          email,
+          portal: "admin",
+          role: adminRecord.role,
+          method: "password",
+          outcome: "failure",
+          reason: "Verification required.",
+          ip,
+          userAgent: ua
+        });
+        res.status(403).json({ ok: false, error: "Verification required.", requestId: trace.requestId });
+        return;
+      }
+      const authResult = authenticateAdminLogin({
+        uid: resolvedUid,
+        email,
+        passcode: password,
+        setupPasscode,
+        totpCode,
+        rememberMe
+      });
+      trace.logStage("AUTH_PASSWORD_VERIFICATION_COMPLETED", { verified: authResult.ok });
+      if (!authResult.ok) {
+        appendLoginActivityLog({
+          uid: resolvedUid,
+          email,
+          portal: "admin",
+          role: adminRecord.role,
+          method: "password",
+          outcome: "failure",
+          reason: authResult.error,
+          ip,
+          userAgent: ua
+        });
+        res.status(authResult.statusCode).json({
+          ok: false,
+          error: authResult.error,
+          requiresTotp: authResult.requiresTotp ?? false,
+          needsInitialSetup: authResult.needsInitialSetup ?? false,
+          requestId: trace.requestId
+        });
+        return;
+      }
+      if (!existingAccount && (setupPasscode || password)) {
+        const now = (/* @__PURE__ */ new Date()).toISOString();
+        const targetPassword = (setupPasscode || password).trim();
+        upsertGoogleAccount({
+          uid: resolvedUid,
+          email,
+          displayName: adminRecord.displayName || (email === ROOT_SUPER_ADMIN_EMAIL ? "Root Super Admin" : "Administrator"),
+          emailVerified: true
+        });
+        const created = findAccountByUid(resolvedUid);
+        if (created && !created.passwordHash && setupPasscode) {
+          created.passwordHash = hashPassword(targetPassword);
+          created.provider = "password";
+          created.passwordUpdatedAt = now;
+          persistAuthState();
+        }
+      }
+      const { cookieToken, csrfToken, maxAgeSeconds } = createServerSession({
+        uid: resolvedUid,
+        email,
+        displayName: adminRecord.displayName || existingAccount?.displayName || "Administrator",
+        portal: "admin",
+        role: authResult.role,
+        provider: "password",
+        rememberMe,
+        req
+      });
+      trace.logStage("AUTH_SESSION_CREATED", { uid: resolvedUid, role: authResult.role });
+      setAuthCookies(req, res, {
+        cookieName: ADMIN_SESSION_COOKIE,
+        token: cookieToken,
+        csrfToken,
+        maxAgeSeconds
+      });
+      appendLoginActivityLog({
+        uid: resolvedUid,
+        email,
+        portal: "admin",
+        role: authResult.role,
+        method: "password",
+        outcome: "success",
+        ip,
+        userAgent: ua
+      });
+      trace.logStage("AUTH_RESPONSE_SENT", { outcome: "authenticated", role: authResult.role });
+      res.json({
+        ok: true,
+        authenticated: true,
+        sessionToken: authResult.sessionToken,
+        role: authResult.role,
+        email,
+        uid: resolvedUid,
+        displayName: adminRecord.displayName,
+        passcodeConfigured: true,
+        twoFactorRequired: Boolean(runtimeState2.settings.requireAdmin2FA),
+        twoFactorEnabled: authResult.twoFactorEnabled,
+        expiresAt: authResult.expiresAt
+      });
+    } catch (err) {
+      trace.logFailure(err);
+      next(err);
     }
-    const { cookieToken, csrfToken, maxAgeSeconds } = createServerSession({
-      uid: resolvedUid,
-      email,
-      displayName: adminRecord.displayName || existingAccount?.displayName || "Administrator",
-      portal: "admin",
-      role: authResult.role,
-      provider: "password",
-      rememberMe,
-      req
-    });
-    setAuthCookies(req, res, {
-      cookieName: ADMIN_SESSION_COOKIE,
-      token: cookieToken,
-      csrfToken,
-      maxAgeSeconds
-    });
-    appendLoginActivityLog({
-      uid: resolvedUid,
-      email,
-      portal: "admin",
-      role: authResult.role,
-      method: "password",
-      outcome: "success",
-      ip,
-      userAgent: ua
-    });
-    res.json({
-      ok: true,
-      authenticated: true,
-      sessionToken: authResult.sessionToken,
-      role: authResult.role,
-      email,
-      uid: resolvedUid,
-      displayName: adminRecord.displayName,
-      passcodeConfigured: true,
-      twoFactorRequired: Boolean(getRuntimeState().settings.requireAdmin2FA),
-      twoFactorEnabled: authResult.twoFactorEnabled,
-      expiresAt: authResult.expiresAt
-    });
   }));
   router.post("/admin/auth/logout", safeRoute((req, res) => {
     const resolved = resolveSessionFromCookie(req, "admin");
@@ -6779,29 +7018,26 @@ ${resetUrl}`,
   }));
   return router;
 }
+var authIpHits;
+var init_authRoutes = __esm({
+  "src/server/auth/authRoutes.ts"() {
+    init_firebaseAdmin();
+    init_logger();
+    init_auth();
+    init_adminAuth();
+    init_runtimeStore();
+    init_authService();
+    authIpHits = /* @__PURE__ */ new Map();
+  }
+});
 
 // src/server/app.ts
-var VALID_TOOLS2 = /* @__PURE__ */ new Set([
-  "dns",
-  "status",
-  "redirect",
-  "brokenlink",
-  "openport",
-  "tls",
-  "ping",
-  "loadtime"
-]);
-var VALID_REPORT_FORMATS = /* @__PURE__ */ new Set(["pdf", "csv", "json"]);
-var TOOL_TITLES2 = {
-  dns: "DNS Records",
-  status: "Site Status",
-  redirect: "Redirect Check",
-  brokenlink: "Broken Link Check",
-  openport: "Open Port Scanner",
-  tls: "TLS Scan",
-  ping: "Ping",
-  loadtime: "Load Time"
-};
+var app_exports = {};
+__export(app_exports, {
+  createApiApp: () => createApiApp
+});
+import crypto7 from "node:crypto";
+import express3 from "express";
 function firstHeaderValue(val) {
   const raw = Array.isArray(val) ? val[0] : val;
   return typeof raw === "string" ? raw.split(",")[0].trim() : "";
@@ -6872,22 +7108,22 @@ function resolveRequestHostOrigin(req) {
   return `${proto}://${host}`;
 }
 function createApiApp() {
-  const app2 = express3();
-  app2.set("trust proxy", 1);
-  app2.use((req, res, next) => {
+  const app = express3();
+  app.set("trust proxy", 1);
+  app.use((req, res, next) => {
     const incomingId = firstHeaderValue(req.headers["x-request-id"]);
     const requestId = incomingId && /^[a-zA-Z0-9_-]{8,64}$/.test(incomingId) ? incomingId : crypto7.randomUUID();
     req.requestId = requestId;
     res.setHeader("X-Request-Id", requestId);
     next();
   });
-  app2.use((_req, res, next) => {
+  app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
     res.setHeader("X-DNS-Prefetch-Control", "off");
     next();
   });
-  app2.use("/api", (req, res, next) => {
+  app.use("/api", (req, res, next) => {
     const originHeader = typeof req.headers.origin === "string" ? req.headers.origin.trim() : "";
     if (originHeader) {
       const sameOrigin = resolveRequestHostOrigin(req);
@@ -6923,7 +7159,7 @@ function createApiApp() {
     }
     next();
   });
-  app2.use((req, res, next) => {
+  app.use((req, res, next) => {
     const ctxReq = req;
     if (req.readableEnded && req.body !== void 0) {
       if (Buffer.isBuffer(req.body) || typeof req.body === "string") {
@@ -6950,7 +7186,7 @@ function createApiApp() {
     }
     next();
   });
-  app2.use(
+  app.use(
     express3.json({
       limit: "2mb",
       verify: (req, _res, buf) => {
@@ -6958,17 +7194,17 @@ function createApiApp() {
       }
     })
   );
-  app2.get("/api/health", (_req, res) => {
+  app.get("/api/health", (_req, res) => {
     res.json({
       ok: true,
       service: "MeshPilot Core",
       timestamp: (/* @__PURE__ */ new Date()).toISOString()
     });
   });
-  app2.use("/api", verifyCsrfMiddleware);
-  app2.use("/api", createAuthRouter());
-  app2.use("/api", createAdminAndPlatformRouter());
-  app2.get("/api/settings/status", requireAuth, async (req, res) => {
+  app.use("/api", verifyCsrfMiddleware);
+  app.use("/api", createAuthRouter());
+  app.use("/api", createAdminAndPlatformRouter());
+  app.get("/api/settings/status", requireAuth, async (req, res) => {
     const gf = getGeekflareConfigStatus();
     let geekflareEndpointReachable = null;
     let geekflareReachabilityMessage = null;
@@ -7024,7 +7260,7 @@ function createApiApp() {
   const standardLimiter = createRateLimiter("standard");
   const openportLimiter = createRateLimiter("openport");
   const aiLimiter = createRateLimiter("ai");
-  app2.post(
+  app.post(
     "/api/scan/dns",
     requireAuth,
     enforcePlatformPolicy("dns"),
@@ -7046,7 +7282,7 @@ function createApiApp() {
       }
     }
   );
-  app2.post(
+  app.post(
     "/api/scan/status",
     requireAuth,
     enforcePlatformPolicy("status"),
@@ -7068,7 +7304,7 @@ function createApiApp() {
       }
     }
   );
-  app2.post(
+  app.post(
     "/api/scan/redirect",
     requireAuth,
     enforcePlatformPolicy("redirect"),
@@ -7090,7 +7326,7 @@ function createApiApp() {
       }
     }
   );
-  app2.post(
+  app.post(
     "/api/scan/brokenlink",
     requireAuth,
     enforcePlatformPolicy("brokenlink"),
@@ -7112,7 +7348,7 @@ function createApiApp() {
       }
     }
   );
-  app2.post(
+  app.post(
     "/api/scan/openport",
     requireAuth,
     enforcePlatformPolicy("openport"),
@@ -7134,7 +7370,7 @@ function createApiApp() {
       }
     }
   );
-  app2.post(
+  app.post(
     "/api/scan/tls",
     requireAuth,
     enforcePlatformPolicy("tls"),
@@ -7156,7 +7392,7 @@ function createApiApp() {
       }
     }
   );
-  app2.post(
+  app.post(
     "/api/scan/ping",
     requireAuth,
     enforcePlatformPolicy("ping"),
@@ -7178,7 +7414,7 @@ function createApiApp() {
       }
     }
   );
-  app2.post(
+  app.post(
     "/api/scan/loadtime",
     requireAuth,
     enforcePlatformPolicy("loadtime"),
@@ -7200,7 +7436,7 @@ function createApiApp() {
       }
     }
   );
-  app2.post(
+  app.post(
     "/api/reports/jobs",
     requireAuth,
     enforcePlatformPolicy(),
@@ -7246,7 +7482,7 @@ function createApiApp() {
       res.status(202).json({ ok: true, job: jobStatus });
     }
   );
-  app2.get("/api/reports/jobs/:jobId", requireAuth, (req, res) => {
+  app.get("/api/reports/jobs/:jobId", requireAuth, (req, res) => {
     const uid = req.user?.uid;
     const jobId = String(req.params.jobId || "");
     if (!uid) {
@@ -7260,7 +7496,7 @@ function createApiApp() {
     }
     res.json({ ok: true, job: status });
   });
-  app2.get("/api/reports/jobs/:jobId/download", requireAuth, (req, res) => {
+  app.get("/api/reports/jobs/:jobId/download", requireAuth, (req, res) => {
     const uid = req.user?.uid;
     const jobId = String(req.params.jobId || "");
     if (!uid) {
@@ -7277,7 +7513,7 @@ function createApiApp() {
     res.setHeader("Content-Length", String(file.buffer.byteLength));
     res.send(file.buffer);
   });
-  app2.delete("/api/reports/jobs/:jobId", requireAuth, (req, res) => {
+  app.delete("/api/reports/jobs/:jobId", requireAuth, (req, res) => {
     const uid = req.user?.uid;
     const jobId = String(req.params.jobId || "");
     if (!uid) {
@@ -7291,7 +7527,7 @@ function createApiApp() {
     }
     res.json({ ok: true });
   });
-  app2.post(
+  app.post(
     "/api/ai/analyze",
     requireAuth,
     enforcePlatformPolicy(),
@@ -7310,7 +7546,7 @@ function createApiApp() {
       }
     }
   );
-  app2.post(
+  app.post(
     "/api/ai/triage",
     requireAuth,
     enforcePlatformPolicy(),
@@ -7334,11 +7570,11 @@ function createApiApp() {
       }
     }
   );
-  app2.all("/api/*", (req, res) => {
+  app.all("/api/*", (req, res) => {
     const requestId = req.requestId;
     res.status(404).json({ ok: false, error: "API endpoint not found.", requestId });
   });
-  app2.use((err, req, res, _next) => {
+  app.use((err, req, res, _next) => {
     const requestId = req.requestId || "unknown";
     const endpoint = req.originalUrl || req.path;
     if (err instanceof TargetValidationError) {
@@ -7388,20 +7624,150 @@ function createApiApp() {
       method: req.method,
       endpoint,
       errorType: err instanceof Error ? err.name : typeof err,
-      errorMessage: err instanceof Error ? err.message : String(err)
+      errorMessage: err instanceof Error ? err.message : String(err),
+      stack: err instanceof Error ? err.stack : void 0
     });
+    if (res.headersSent) {
+      return;
+    }
     res.status(500).json({
       ok: false,
       error: "An unexpected server error occurred. Please try again.",
       requestId
     });
   });
-  return app2;
+  return app;
 }
+var VALID_TOOLS2, VALID_REPORT_FORMATS, TOOL_TITLES2;
+var init_app = __esm({
+  "src/server/app.ts"() {
+    init_auth();
+    init_rateLimit();
+    init_geekflareClient();
+    init_logger();
+    init_ssrfGuard();
+    init_dnsService();
+    init_siteStatusService();
+    init_redirectService();
+    init_brokenLinkService();
+    init_portScannerService();
+    init_tlsService();
+    init_pingService();
+    init_loadTimeService();
+    init_geminiService();
+    init_reportJobManager();
+    init_adminRoutes();
+    init_authRoutes();
+    init_authService();
+    init_runtimeStore();
+    VALID_TOOLS2 = /* @__PURE__ */ new Set([
+      "dns",
+      "status",
+      "redirect",
+      "brokenlink",
+      "openport",
+      "tls",
+      "ping",
+      "loadtime"
+    ]);
+    VALID_REPORT_FORMATS = /* @__PURE__ */ new Set(["pdf", "csv", "json"]);
+    TOOL_TITLES2 = {
+      dns: "DNS Records",
+      status: "Site Status",
+      redirect: "Redirect Check",
+      brokenlink: "Broken Link Check",
+      openport: "Open Port Scanner",
+      tls: "TLS Scan",
+      ping: "Ping",
+      loadtime: "Load Time"
+    };
+  }
+});
 
 // src/server/vercelHandler.ts
-var app = createApiApp();
-var vercelHandler_default = app;
+import crypto8 from "node:crypto";
+var cachedApp = null;
+async function getApp() {
+  if (cachedApp) return cachedApp;
+  const { createApiApp: createApiApp2 } = await Promise.resolve().then(() => (init_app(), app_exports));
+  cachedApp = createApiApp2();
+  return cachedApp;
+}
+async function handler(req, res) {
+  const rawHeaderId = req.headers["x-request-id"];
+  const headerId = Array.isArray(rawHeaderId) ? rawHeaderId[0] : rawHeaderId;
+  const requestId = typeof headerId === "string" && /^[a-zA-Z0-9_-]{8,64}$/.test(headerId.trim()) ? headerId.trim() : crypto8.randomUUID();
+  if (!req.headers["x-request-id"]) {
+    req.headers["x-request-id"] = requestId;
+  }
+  try {
+    const app = await getApp();
+    await new Promise((resolve, reject) => {
+      let settled = false;
+      const finish = () => {
+        if (!settled) {
+          settled = true;
+          resolve();
+        }
+      };
+      res.once("finish", finish);
+      res.once("close", finish);
+      res.once("error", (err) => {
+        if (!settled) {
+          settled = true;
+          reject(err);
+        }
+      });
+      app(req, res, (err) => {
+        if (err && !res.headersSent) {
+          if (!settled) {
+            settled = true;
+            reject(err);
+          }
+        } else if (!res.headersSent) {
+          res.statusCode = 404;
+          res.setHeader("Content-Type", "application/json; charset=utf-8");
+          res.setHeader("X-Request-Id", requestId);
+          res.end(JSON.stringify({ ok: false, error: "API endpoint not found.", requestId }));
+          finish();
+        } else {
+          finish();
+        }
+      });
+    });
+  } catch (err) {
+    const errorObj = err instanceof Error ? err : new Error(String(err));
+    console.error(
+      JSON.stringify({
+        timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+        level: "error",
+        service: "mesh-pilot",
+        message: "Serverless request dispatch failed",
+        meta: {
+          requestId,
+          failedStage: cachedApp ? "SERVERLESS_DISPATCH" : "SERVERLESS_APP_INIT",
+          method: req.method,
+          endpoint: req.url?.split("?")[0],
+          errorName: errorObj.name,
+          errorMessage: errorObj.message,
+          stack: errorObj.stack
+        }
+      })
+    );
+    if (!res.headersSent) {
+      res.statusCode = 500;
+      res.setHeader("Content-Type", "application/json; charset=utf-8");
+      res.setHeader("X-Request-Id", requestId);
+      res.end(
+        JSON.stringify({
+          ok: false,
+          error: "An unexpected server error occurred. Please try again.",
+          requestId
+        })
+      );
+    }
+  }
+}
 export {
-  vercelHandler_default as default
+  handler as default
 };

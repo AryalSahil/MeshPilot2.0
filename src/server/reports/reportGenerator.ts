@@ -1,6 +1,5 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import PDFDocument from 'pdfkit';
 import { analyzeScanResult } from '../../shared/analysisEngine.ts';
 import type {
   AnalysisFinding,
@@ -290,6 +289,7 @@ export async function buildPdfReport(
   input: ReportBuildInput,
   analysis: ScanAnalysisSummary
 ): Promise<GeneratedReportArtifact> {
+  const { default: PDFDocument } = await import('pdfkit');
   const doc = new PDFDocument({
     size: 'A4',
     margin: 44,

@@ -95,6 +95,49 @@ function getAppOrigin(req: Request): string {
   return `${proto}://${host}`;
 }
 
+type AuthTraceStage =
+  | 'AUTH_REQUEST_RECEIVED'
+  | 'AUTH_INPUT_VALIDATED'
+  | 'AUTH_DATABASE_CONNECTED'
+  | 'AUTH_ACCOUNT_LOOKUP_COMPLETED'
+  | 'AUTH_PASSWORD_VERIFICATION_COMPLETED'
+  | 'AUTH_SESSION_CREATED'
+  | 'AUTH_RESPONSE_SENT';
+
+function createAuthStageTracer(req: Request, portal: 'user' | 'admin', method: string) {
+  const requestId = (req as Request & { requestId?: string }).requestId || 'unknown';
+  let currentStage: AuthTraceStage = 'AUTH_REQUEST_RECEIVED';
+
+  const logStage = (stage: AuthTraceStage, extra?: Record<string, unknown>) => {
+    currentStage = stage;
+    logger.info(stage, {
+      requestId,
+      portal,
+      method,
+      endpoint: req.originalUrl || req.path,
+      stage,
+      stageTimestamp: new Date().toISOString(),
+      ...(extra ?? {}),
+    });
+  };
+
+  const logFailure = (err: unknown) => {
+    logger.error('Auth route failed at stage', {
+      requestId,
+      portal,
+      method,
+      endpoint: req.originalUrl || req.path,
+      failedStage: currentStage,
+      errorName: err instanceof Error ? err.name : typeof err,
+      errorMessage: err instanceof Error ? err.message : String(err),
+      stack: err instanceof Error ? err.stack : undefined,
+      failureTimestamp: new Date().toISOString(),
+    });
+  };
+
+  return { requestId, logStage, logFailure };
+}
+
 function safeRoute<TReq extends Request = Request>(
   handler: (req: TReq, res: Response, next: NextFunction) => unknown | Promise<unknown>
 ) {
@@ -175,66 +218,116 @@ export function createAuthRouter(): Router {
   }));
 
   // --- Customer Registration (Public customer role ONLY; admins cannot register publicly) ---
-  router.post('/auth/register', strictLimiter, safeRoute(async (req: Request, res: Response) => {
-    const settings = getRuntimeState().settings;
-    if (!settings.registrationEnabled) {
-      res.status(403).json({
-        ok: false,
-        error: 'New workspace registrations are currently paused by the administrator.',
+  router.post('/auth/register', strictLimiter, safeRoute(async (req: Request, res: Response, next: NextFunction) => {
+    const trace = createAuthStageTracer(req, 'user', 'register');
+    try {
+      trace.logStage('AUTH_REQUEST_RECEIVED');
+
+      const settings = getRuntimeState().settings;
+      if (!settings.registrationEnabled) {
+        res.status(403).json({
+          ok: false,
+          error: 'New workspace registrations are currently paused by the administrator.',
+          requestId: trace.requestId,
+        });
+        return;
+      }
+
+      const displayName = typeof req.body?.displayName === 'string' ? req.body.displayName.trim() : '';
+      const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      const confirmPassword = typeof req.body?.confirmPassword === 'string' ? req.body.confirmPassword : '';
+      const rememberMe = Boolean(req.body?.rememberMe);
+
+      if (!displayName || displayName.length < 2 || displayName.length > 128) {
+        res.status(400).json({ ok: false, error: 'Please provide your name (2-128 characters).', requestId: trace.requestId });
+        return;
+      }
+      if (!isValidEmailFormat(email)) {
+        res.status(400).json({ ok: false, error: 'Please enter a valid email address.', requestId: trace.requestId });
+        return;
+      }
+      if (password !== confirmPassword) {
+        res.status(400).json({ ok: false, error: 'Password confirmation does not match.', requestId: trace.requestId });
+        return;
+      }
+      const strengthErr = validatePasswordStrength(password);
+      if (strengthErr) {
+        res.status(400).json({ ok: false, error: strengthErr, requestId: trace.requestId });
+        return;
+      }
+      trace.logStage('AUTH_INPUT_VALIDATED');
+
+      trace.logStage('AUTH_DATABASE_CONNECTED', { store: 'authState+runtimeStore' });
+      const existing = findAccountByEmail(email);
+      trace.logStage('AUTH_ACCOUNT_LOOKUP_COMPLETED', { found: Boolean(existing) });
+      if (existing) {
+        res.status(409).json({
+          ok: false,
+          error: 'An account with this email already exists. Please sign in instead.',
+          requestId: trace.requestId,
+        });
+        return;
+      }
+
+      const emailProviderConfigured = Boolean(process.env.RESEND_API_KEY?.trim());
+      const requireVerification = Boolean(settings.enforceEmailVerification && emailProviderConfigured);
+
+      const { account, rawVerificationToken } = createPasswordAccount({
+        email,
+        displayName,
+        password,
+        requireEmailVerification: requireVerification,
       });
-      return;
-    }
+      trace.logStage('AUTH_PASSWORD_VERIFICATION_COMPLETED', { mode: 'password_hash_created' });
 
-    const displayName = typeof req.body?.displayName === 'string' ? req.body.displayName.trim() : '';
-    const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    const confirmPassword = typeof req.body?.confirmPassword === 'string' ? req.body.confirmPassword : '';
-    const rememberMe = Boolean(req.body?.rememberMe);
+      if (requireVerification && rawVerificationToken) {
+        const verifyUrl = `${getAppOrigin(req)}/login?verifyToken=${encodeURIComponent(rawVerificationToken)}`;
+        await sendTransactionalAuthEmail({
+          to: email,
+          subject: 'Verify your MeshPilot account',
+          text: `Welcome to MeshPilot.\n\nVerify your email address by opening:\n${verifyUrl}\n\nThis link expires in 24 hours.`,
+          html: `<p>Welcome to <strong>MeshPilot</strong>.</p><p>Verify your email address to activate your workspace:</p><p><a href="${verifyUrl}">Verify MeshPilot Email</a></p><p>This link expires in 24 hours.</p>`,
+        });
 
-    if (!displayName || displayName.length < 2 || displayName.length > 128) {
-      res.status(400).json({ ok: false, error: 'Please provide your name (2-128 characters).' });
-      return;
-    }
-    if (!isValidEmailFormat(email)) {
-      res.status(400).json({ ok: false, error: 'Please enter a valid email address.' });
-      return;
-    }
-    if (password !== confirmPassword) {
-      res.status(400).json({ ok: false, error: 'Password confirmation does not match.' });
-      return;
-    }
-    const strengthErr = validatePasswordStrength(password);
-    if (strengthErr) {
-      res.status(400).json({ ok: false, error: strengthErr });
-      return;
-    }
+        appendLoginActivityLog({
+          uid: account.uid,
+          email,
+          portal: 'user',
+          role: 'user',
+          method: 'email_verify',
+          outcome: 'success',
+          reason: 'Account created; verification email dispatched.',
+          ip: getClientIp(req),
+          userAgent: getClientUserAgent(req),
+        });
 
-    const existing = findAccountByEmail(email);
-    if (existing) {
-      res.status(409).json({
-        ok: false,
-        error: 'An account with this email already exists. Please sign in instead.',
+        trace.logStage('AUTH_RESPONSE_SENT', { outcome: 'verification_required' });
+        res.status(201).json({
+          ok: true,
+          requiresVerification: true,
+          message: 'Verification required. Please check your email inbox to verify your account before signing in.',
+        });
+        return;
+      }
+
+      const { session, cookieToken, csrfToken, maxAgeSeconds } = createServerSession({
+        uid: account.uid,
+        email: account.email,
+        displayName: account.displayName,
+        portal: 'user',
+        role: 'user',
+        provider: 'password',
+        rememberMe,
+        req,
       });
-      return;
-    }
+      trace.logStage('AUTH_SESSION_CREATED', { uid: account.uid });
 
-    const emailProviderConfigured = Boolean(process.env.RESEND_API_KEY?.trim());
-    const requireVerification = Boolean(settings.enforceEmailVerification && emailProviderConfigured);
-
-    const { account, rawVerificationToken } = createPasswordAccount({
-      email,
-      displayName,
-      password,
-      requireEmailVerification: requireVerification,
-    });
-
-    if (requireVerification && rawVerificationToken) {
-      const verifyUrl = `${getAppOrigin(req)}/login?verifyToken=${encodeURIComponent(rawVerificationToken)}`;
-      await sendTransactionalAuthEmail({
-        to: email,
-        subject: 'Verify your MeshPilot account',
-        text: `Welcome to MeshPilot.\n\nVerify your email address by opening:\n${verifyUrl}\n\nThis link expires in 24 hours.`,
-        html: `<p>Welcome to <strong>MeshPilot</strong>.</p><p>Verify your email address to activate your workspace:</p><p><a href="${verifyUrl}">Verify MeshPilot Email</a></p><p>This link expires in 24 hours.</p>`,
+      setAuthCookies(req, res, {
+        cookieName: USER_SESSION_COOKIE,
+        token: cookieToken,
+        csrfToken,
+        maxAgeSeconds,
       });
 
       appendLoginActivityLog({
@@ -242,210 +335,203 @@ export function createAuthRouter(): Router {
         email,
         portal: 'user',
         role: 'user',
-        method: 'email_verify',
+        method: 'password',
         outcome: 'success',
-        reason: 'Account created; verification email dispatched.',
+        reason: 'Customer registered and signed in.',
         ip: getClientIp(req),
         userAgent: getClientUserAgent(req),
       });
 
+      trace.logStage('AUTH_RESPONSE_SENT', { outcome: 'authenticated' });
       res.status(201).json({
         ok: true,
-        requiresVerification: true,
-        message: 'Verification required. Please check your email inbox to verify your account before signing in.',
+        requiresVerification: false,
+        user: toAuthSessionUser(session, account),
       });
-      return;
+    } catch (err) {
+      trace.logFailure(err);
+      next(err);
     }
-
-    const { session, cookieToken, csrfToken, maxAgeSeconds } = createServerSession({
-      uid: account.uid,
-      email: account.email,
-      displayName: account.displayName,
-      portal: 'user',
-      role: 'user',
-      provider: 'password',
-      rememberMe,
-      req,
-    });
-
-    setAuthCookies(req, res, {
-      cookieName: USER_SESSION_COOKIE,
-      token: cookieToken,
-      csrfToken,
-      maxAgeSeconds,
-    });
-
-    appendLoginActivityLog({
-      uid: account.uid,
-      email,
-      portal: 'user',
-      role: 'user',
-      method: 'password',
-      outcome: 'success',
-      reason: 'Customer registered and signed in.',
-      ip: getClientIp(req),
-      userAgent: getClientUserAgent(req),
-    });
-
-    res.status(201).json({
-      ok: true,
-      requiresVerification: false,
-      user: toAuthSessionUser(session, account),
-    });
   }));
 
   // --- Customer Email + Password Login ---
-  router.post('/auth/login', strictLimiter, safeRoute((req: Request, res: Response) => {
-    const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    const rememberMe = Boolean(req.body?.rememberMe);
-    const ip = getClientIp(req);
-    const ua = getClientUserAgent(req);
+  router.post('/auth/login', strictLimiter, safeRoute((req: Request, res: Response, next: NextFunction) => {
+    const trace = createAuthStageTracer(req, 'user', 'password_login');
+    try {
+      trace.logStage('AUTH_REQUEST_RECEIVED');
 
-    if (!isValidEmailFormat(email) || !password) {
-      res.status(400).json({ ok: false, error: 'Email address and password are required.' });
-      return;
-    }
+      const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      const rememberMe = Boolean(req.body?.rememberMe);
+      const ip = getClientIp(req);
+      const ua = getClientUserAgent(req);
 
-    const lockout = checkAuthLockout('user', email);
-    if (lockout) {
-      appendLoginActivityLog({
-        email,
+      if (!isValidEmailFormat(email) || !password) {
+        res.status(400).json({ ok: false, error: 'Email address and password are required.', requestId: trace.requestId });
+        return;
+      }
+      trace.logStage('AUTH_INPUT_VALIDATED');
+
+      const lockout = checkAuthLockout('user', email);
+      if (lockout) {
+        appendLoginActivityLog({
+          email,
+          portal: 'user',
+          role: 'user',
+          method: 'password',
+          outcome: 'failure',
+          reason: 'Brute-force lockout triggered.',
+          ip,
+          userAgent: ua,
+        });
+        res.status(429).json({ ok: false, error: lockout, requestId: trace.requestId });
+        return;
+      }
+
+      const runtimeState = getRuntimeState();
+      trace.logStage('AUTH_DATABASE_CONNECTED', { store: 'authState+runtimeStore' });
+
+      const account = findAccountByEmail(email);
+      trace.logStage('AUTH_ACCOUNT_LOOKUP_COMPLETED', { found: Boolean(account) });
+
+      const passwordMatches = Boolean(
+        account && account.passwordHash && verifyPassword(password, account.passwordHash)
+      );
+      trace.logStage('AUTH_PASSWORD_VERIFICATION_COMPLETED', { verified: passwordMatches });
+
+      if (!account || !passwordMatches) {
+        recordAuthFailure('user', email);
+        appendLoginActivityLog({
+          uid: account?.uid,
+          email,
+          portal: 'user',
+          role: 'user',
+          method: 'password',
+          outcome: 'failure',
+          reason: 'Invalid email or password.',
+          ip,
+          userAgent: ua,
+        });
+        res.status(401).json({ ok: false, error: 'Invalid email or password.', requestId: trace.requestId });
+        return;
+      }
+
+      const status = getEffectiveAccountStatus(account.uid, account);
+      if (status === 'suspended') {
+        appendLoginActivityLog({
+          uid: account.uid,
+          email,
+          portal: 'user',
+          role: 'user',
+          method: 'password',
+          outcome: 'failure',
+          reason: 'Account suspended.',
+          ip,
+          userAgent: ua,
+        });
+        res.status(403).json({ ok: false, error: 'Account suspended.', requestId: trace.requestId });
+        return;
+      }
+      if (status === 'disabled') {
+        appendLoginActivityLog({
+          uid: account.uid,
+          email,
+          portal: 'user',
+          role: 'user',
+          method: 'password',
+          outcome: 'failure',
+          reason: 'Account disabled.',
+          ip,
+          userAgent: ua,
+        });
+        res.status(403).json({ ok: false, error: 'Account disabled.', requestId: trace.requestId });
+        return;
+      }
+
+      if (!account.emailVerified && runtimeState.settings.enforceEmailVerification) {
+        appendLoginActivityLog({
+          uid: account.uid,
+          email,
+          portal: 'user',
+          role: 'user',
+          method: 'password',
+          outcome: 'failure',
+          reason: 'Verification required.',
+          ip,
+          userAgent: ua,
+        });
+        res.status(403).json({
+          ok: false,
+          requiresVerification: true,
+          error: 'Verification required. Please verify your email address before signing in.',
+          requestId: trace.requestId,
+        });
+        return;
+      }
+
+      clearAuthFailures('user', email);
+      account.lastLoginAt = new Date().toISOString();
+      account.updatedAt = account.lastLoginAt;
+      persistAuthState();
+
+      const { session, cookieToken, csrfToken, maxAgeSeconds } = createServerSession({
+        uid: account.uid,
+        email: account.email,
+        displayName: account.displayName,
         portal: 'user',
         role: 'user',
-        method: 'password',
-        outcome: 'failure',
-        reason: 'Brute-force lockout triggered.',
-        ip,
-        userAgent: ua,
+        provider: 'password',
+        rememberMe,
+        req,
       });
-      res.status(429).json({ ok: false, error: lockout });
-      return;
-    }
+      trace.logStage('AUTH_SESSION_CREATED', { uid: account.uid });
 
-    const account = findAccountByEmail(email);
-    if (!account || !account.passwordHash || !verifyPassword(password, account.passwordHash)) {
-      recordAuthFailure('user', email);
-      appendLoginActivityLog({
-        uid: account?.uid,
-        email,
-        portal: 'user',
-        role: 'user',
-        method: 'password',
-        outcome: 'failure',
-        reason: 'Invalid email or password.',
-        ip,
-        userAgent: ua,
+      setAuthCookies(req, res, {
+        cookieName: USER_SESSION_COOKIE,
+        token: cookieToken,
+        csrfToken,
+        maxAgeSeconds,
       });
-      res.status(401).json({ ok: false, error: 'Invalid email or password.' });
-      return;
-    }
 
-    const status = getEffectiveAccountStatus(account.uid, account);
-    if (status === 'suspended') {
       appendLoginActivityLog({
         uid: account.uid,
-        email,
+        email: account.email,
         portal: 'user',
         role: 'user',
         method: 'password',
-        outcome: 'failure',
-        reason: 'Account suspended.',
+        outcome: 'success',
         ip,
         userAgent: ua,
       });
-      res.status(403).json({ ok: false, error: 'Account suspended.' });
-      return;
-    }
-    if (status === 'disabled') {
-      appendLoginActivityLog({
-        uid: account.uid,
-        email,
-        portal: 'user',
-        role: 'user',
-        method: 'password',
-        outcome: 'failure',
-        reason: 'Account disabled.',
-        ip,
-        userAgent: ua,
+
+      trace.logStage('AUTH_RESPONSE_SENT', { outcome: 'authenticated' });
+      res.json({
+        ok: true,
+        user: toAuthSessionUser(session, account),
       });
-      res.status(403).json({ ok: false, error: 'Account disabled.' });
-      return;
+    } catch (err) {
+      trace.logFailure(err);
+      next(err);
     }
-
-    if (!account.emailVerified && getRuntimeState().settings.enforceEmailVerification) {
-      appendLoginActivityLog({
-        uid: account.uid,
-        email,
-        portal: 'user',
-        role: 'user',
-        method: 'password',
-        outcome: 'failure',
-        reason: 'Verification required.',
-        ip,
-        userAgent: ua,
-      });
-      res.status(403).json({
-        ok: false,
-        requiresVerification: true,
-        error: 'Verification required. Please verify your email address before signing in.',
-      });
-      return;
-    }
-
-    clearAuthFailures('user', email);
-    account.lastLoginAt = new Date().toISOString();
-    account.updatedAt = account.lastLoginAt;
-    persistAuthState();
-
-    const { session, cookieToken, csrfToken, maxAgeSeconds } = createServerSession({
-      uid: account.uid,
-      email: account.email,
-      displayName: account.displayName,
-      portal: 'user',
-      role: 'user',
-      provider: 'password',
-      rememberMe,
-      req,
-    });
-
-    setAuthCookies(req, res, {
-      cookieName: USER_SESSION_COOKIE,
-      token: cookieToken,
-      csrfToken,
-      maxAgeSeconds,
-    });
-
-    appendLoginActivityLog({
-      uid: account.uid,
-      email: account.email,
-      portal: 'user',
-      role: 'user',
-      method: 'password',
-      outcome: 'success',
-      ip,
-      userAgent: ua,
-    });
-
-    res.json({
-      ok: true,
-      user: toAuthSessionUser(session, account),
-    });
   }));
 
   // --- Customer Google Sign-In Session Bridge ---
   router.post('/auth/session/google', strictLimiter, safeRoute(async (req: Request, res: Response, next: NextFunction) => {
+    const trace = createAuthStageTracer(req, 'user', 'google_session');
     const authHeader = req.headers.authorization;
     const token = authHeader?.startsWith('Bearer ') ? authHeader.slice('Bearer '.length).trim() : '';
     const rememberMe = Boolean(req.body?.rememberMe);
     const ip = getClientIp(req);
     const ua = getClientUserAgent(req);
-    const requestId = (req as Request & { requestId?: string }).requestId;
+    const requestId = trace.requestId;
+
+    trace.logStage('AUTH_REQUEST_RECEIVED');
 
     if (!token) {
       res.status(401).json({ ok: false, error: 'Firebase ID token is required.', requestId });
       return;
     }
+    trace.logStage('AUTH_INPUT_VALIDATED');
 
     let decoded;
     try {
@@ -466,22 +552,26 @@ export function createAuthRouter(): Router {
         res.status(401).json({ ok: false, error: 'Authentication failed. Please sign in again.', requestId });
         return;
       }
+      trace.logFailure(err);
       next(err);
       return;
     }
+    trace.logStage('AUTH_PASSWORD_VERIFICATION_COMPLETED', { mode: 'firebase_id_token' });
 
     try {
       const email = normalizeEmail(decoded.email || '');
       if (!email) {
-        res.status(400).json({ ok: false, error: 'Google account email is unavailable.' });
+        res.status(400).json({ ok: false, error: 'Google account email is unavailable.', requestId });
         return;
       }
       if (!decoded.email_verified && getRuntimeState().settings.enforceEmailVerification) {
-        res.status(403).json({ ok: false, error: 'Verification required.' });
+        res.status(403).json({ ok: false, error: 'Verification required.', requestId });
         return;
       }
 
+      trace.logStage('AUTH_DATABASE_CONNECTED', { store: 'authState+runtimeStore' });
       const existing = findAccountByUid(decoded.uid) || findAccountByEmail(email);
+      trace.logStage('AUTH_ACCOUNT_LOOKUP_COMPLETED', { found: Boolean(existing) });
       const status = getEffectiveAccountStatus(decoded.uid, existing);
       if (status === 'suspended') {
         appendLoginActivityLog({
@@ -495,7 +585,7 @@ export function createAuthRouter(): Router {
           ip,
           userAgent: ua,
         });
-        res.status(403).json({ ok: false, error: 'Account suspended.' });
+        res.status(403).json({ ok: false, error: 'Account suspended.', requestId });
         return;
       }
       if (status === 'disabled') {
@@ -510,7 +600,7 @@ export function createAuthRouter(): Router {
           ip,
           userAgent: ua,
         });
-        res.status(403).json({ ok: false, error: 'Account disabled.' });
+        res.status(403).json({ ok: false, error: 'Account disabled.', requestId });
         return;
       }
 
@@ -531,6 +621,7 @@ export function createAuthRouter(): Router {
         rememberMe,
         req,
       });
+      trace.logStage('AUTH_SESSION_CREATED', { uid: account.uid });
 
       setAuthCookies(req, res, {
         cookieName: USER_SESSION_COOKIE,
@@ -550,14 +641,10 @@ export function createAuthRouter(): Router {
         userAgent: ua,
       });
 
+      trace.logStage('AUTH_RESPONSE_SENT', { outcome: 'authenticated' });
       res.json({ ok: true, user: toAuthSessionUser(session, account) });
     } catch (err) {
-      logger.error('Google sign-in session provisioning failed', {
-        requestId,
-        endpoint: req.originalUrl,
-        errorType: err instanceof Error ? err.name : typeof err,
-        errorMessage: err instanceof Error ? err.message : String(err),
-      });
+      trace.logFailure(err);
       next(err);
     }
   }));
@@ -704,210 +791,231 @@ export function createAuthRouter(): Router {
   }));
 
   // --- Dedicated Admin Email + Password + 2FA Login (/admin/login) ---
-  router.post('/admin/auth/login', strictLimiter, safeRoute((req: Request, res: Response) => {
-    const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
-    const password = typeof req.body?.password === 'string' ? req.body.password : '';
-    const setupPasscode =
-      typeof req.body?.setupPasscode === 'string' ? req.body.setupPasscode : undefined;
-    const totpCode = typeof req.body?.totpCode === 'string' ? req.body.totpCode : undefined;
-    const rememberMe = Boolean(req.body?.rememberMe);
-    const ip = getClientIp(req);
-    const ua = getClientUserAgent(req);
+  router.post('/admin/auth/login', strictLimiter, safeRoute((req: Request, res: Response, next: NextFunction) => {
+    const trace = createAuthStageTracer(req, 'admin', 'admin_login');
+    try {
+      trace.logStage('AUTH_REQUEST_RECEIVED');
 
-    if (!isValidEmailFormat(email) || (!password && !setupPasscode)) {
-      res.status(400).json({ ok: false, error: 'Administrator email and password are required.' });
-      return;
-    }
+      const email = typeof req.body?.email === 'string' ? normalizeEmail(req.body.email) : '';
+      const password = typeof req.body?.password === 'string' ? req.body.password : '';
+      const setupPasscode =
+        typeof req.body?.setupPasscode === 'string' ? req.body.setupPasscode : undefined;
+      const totpCode = typeof req.body?.totpCode === 'string' ? req.body.totpCode : undefined;
+      const rememberMe = Boolean(req.body?.rememberMe);
+      const ip = getClientIp(req);
+      const ua = getClientUserAgent(req);
 
-    const lockout = checkAuthLockout('admin', email);
-    if (lockout) {
-      appendLoginActivityLog({
-        email,
-        portal: 'admin',
-        role: 'unknown',
-        method: 'password',
-        outcome: 'failure',
-        reason: 'Brute-force lockout triggered.',
-        ip,
-        userAgent: ua,
-      });
-      res.status(429).json({ ok: false, error: lockout });
-      return;
-    }
-
-    const existingAccount = findAccountByEmail(email);
-    const lookupUid = existingAccount?.uid || `adm_${crypto.createHash('sha256').update(email).digest('hex').slice(0, 16)}`;
-    const adminRecord = resolveAdminRoleRecord(lookupUid, email);
-
-    if (!adminRecord) {
-      recordAuthFailure('admin', email);
-      appendLoginActivityLog({
-        uid: existingAccount?.uid,
-        email,
-        portal: 'admin',
-        role: existingAccount ? 'user' : 'unknown',
-        method: 'password',
-        outcome: 'failure',
-        reason: 'Unauthorized administrator access.',
-        ip,
-        userAgent: ua,
-      });
-      res.status(403).json({
-        ok: false,
-        error: 'You do not have permission to access the admin panel.',
-      });
-      return;
-    }
-
-    const resolvedUid = adminRecord.uid || lookupUid;
-    const status =
-      adminRecord.status !== 'active'
-        ? adminRecord.status
-        : getEffectiveAccountStatus(resolvedUid, existingAccount);
-
-    if (status === 'suspended') {
-      appendLoginActivityLog({
-        uid: resolvedUid,
-        email,
-        portal: 'admin',
-        role: adminRecord.role,
-        method: 'password',
-        outcome: 'failure',
-        reason: 'Account suspended.',
-        ip,
-        userAgent: ua,
-      });
-      res.status(403).json({ ok: false, error: 'Account suspended.' });
-      return;
-    }
-    if (status === 'disabled') {
-      appendLoginActivityLog({
-        uid: resolvedUid,
-        email,
-        portal: 'admin',
-        role: adminRecord.role,
-        method: 'password',
-        outcome: 'failure',
-        reason: 'Account disabled.',
-        ip,
-        userAgent: ua,
-      });
-      res.status(403).json({ ok: false, error: 'Account disabled.' });
-      return;
-    }
-
-    if (
-      existingAccount &&
-      !existingAccount.emailVerified &&
-      getRuntimeState().settings.enforceEmailVerification
-    ) {
-      appendLoginActivityLog({
-        uid: resolvedUid,
-        email,
-        portal: 'admin',
-        role: adminRecord.role,
-        method: 'password',
-        outcome: 'failure',
-        reason: 'Verification required.',
-        ip,
-        userAgent: ua,
-      });
-      res.status(403).json({ ok: false, error: 'Verification required.' });
-      return;
-    }
-
-    const authResult = authenticateAdminLogin({
-      uid: resolvedUid,
-      email,
-      passcode: password,
-      setupPasscode,
-      totpCode,
-      rememberMe,
-    });
-
-    if (!authResult.ok) {
-      appendLoginActivityLog({
-        uid: resolvedUid,
-        email,
-        portal: 'admin',
-        role: adminRecord.role,
-        method: 'password',
-        outcome: 'failure',
-        reason: authResult.error,
-        ip,
-        userAgent: ua,
-      });
-      res.status(authResult.statusCode).json({
-        ok: false,
-        error: authResult.error,
-        requiresTotp: authResult.requiresTotp ?? false,
-        needsInitialSetup: authResult.needsInitialSetup ?? false,
-      });
-      return;
-    }
-
-    // Ensure non-duplicate admin credential record exists if first-run password setup succeeded
-    if (!existingAccount && (setupPasscode || password)) {
-      const now = new Date().toISOString();
-      const targetPassword = (setupPasscode || password).trim();
-      // Only create credential entry for verified root setup or after valid credential check
-      upsertGoogleAccount({
-        uid: resolvedUid,
-        email,
-        displayName: adminRecord.displayName || (email === ROOT_SUPER_ADMIN_EMAIL ? 'Root Super Admin' : 'Administrator'),
-        emailVerified: true,
-      });
-      const created = findAccountByUid(resolvedUid);
-      if (created && !created.passwordHash && setupPasscode) {
-        created.passwordHash = hashPassword(targetPassword);
-        created.provider = 'password';
-        created.passwordUpdatedAt = now;
-        persistAuthState();
+      if (!isValidEmailFormat(email) || (!password && !setupPasscode)) {
+        res.status(400).json({ ok: false, error: 'Administrator email and password are required.', requestId: trace.requestId });
+        return;
       }
+      trace.logStage('AUTH_INPUT_VALIDATED');
+
+      const lockout = checkAuthLockout('admin', email);
+      if (lockout) {
+        appendLoginActivityLog({
+          email,
+          portal: 'admin',
+          role: 'unknown',
+          method: 'password',
+          outcome: 'failure',
+          reason: 'Brute-force lockout triggered.',
+          ip,
+          userAgent: ua,
+        });
+        res.status(429).json({ ok: false, error: lockout, requestId: trace.requestId });
+        return;
+      }
+
+      const runtimeState = getRuntimeState();
+      trace.logStage('AUTH_DATABASE_CONNECTED', { store: 'authState+runtimeStore' });
+
+      const existingAccount = findAccountByEmail(email);
+      const lookupUid = existingAccount?.uid || `adm_${crypto.createHash('sha256').update(email).digest('hex').slice(0, 16)}`;
+      const adminRecord = resolveAdminRoleRecord(lookupUid, email);
+      trace.logStage('AUTH_ACCOUNT_LOOKUP_COMPLETED', {
+        accountFound: Boolean(existingAccount),
+        adminRoleResolved: Boolean(adminRecord),
+      });
+
+      if (!adminRecord) {
+        recordAuthFailure('admin', email);
+        appendLoginActivityLog({
+          uid: existingAccount?.uid,
+          email,
+          portal: 'admin',
+          role: existingAccount ? 'user' : 'unknown',
+          method: 'password',
+          outcome: 'failure',
+          reason: 'Unauthorized administrator access.',
+          ip,
+          userAgent: ua,
+        });
+        res.status(403).json({
+          ok: false,
+          error: 'You do not have permission to access the admin panel.',
+          requestId: trace.requestId,
+        });
+        return;
+      }
+
+      const resolvedUid = adminRecord.uid || lookupUid;
+      const status =
+        adminRecord.status !== 'active'
+          ? adminRecord.status
+          : getEffectiveAccountStatus(resolvedUid, existingAccount);
+
+      if (status === 'suspended') {
+        appendLoginActivityLog({
+          uid: resolvedUid,
+          email,
+          portal: 'admin',
+          role: adminRecord.role,
+          method: 'password',
+          outcome: 'failure',
+          reason: 'Account suspended.',
+          ip,
+          userAgent: ua,
+        });
+        res.status(403).json({ ok: false, error: 'Account suspended.', requestId: trace.requestId });
+        return;
+      }
+      if (status === 'disabled') {
+        appendLoginActivityLog({
+          uid: resolvedUid,
+          email,
+          portal: 'admin',
+          role: adminRecord.role,
+          method: 'password',
+          outcome: 'failure',
+          reason: 'Account disabled.',
+          ip,
+          userAgent: ua,
+        });
+        res.status(403).json({ ok: false, error: 'Account disabled.', requestId: trace.requestId });
+        return;
+      }
+
+      if (
+        existingAccount &&
+        !existingAccount.emailVerified &&
+        runtimeState.settings.enforceEmailVerification
+      ) {
+        appendLoginActivityLog({
+          uid: resolvedUid,
+          email,
+          portal: 'admin',
+          role: adminRecord.role,
+          method: 'password',
+          outcome: 'failure',
+          reason: 'Verification required.',
+          ip,
+          userAgent: ua,
+        });
+        res.status(403).json({ ok: false, error: 'Verification required.', requestId: trace.requestId });
+        return;
+      }
+
+      const authResult = authenticateAdminLogin({
+        uid: resolvedUid,
+        email,
+        passcode: password,
+        setupPasscode,
+        totpCode,
+        rememberMe,
+      });
+      trace.logStage('AUTH_PASSWORD_VERIFICATION_COMPLETED', { verified: authResult.ok });
+
+      if (!authResult.ok) {
+        appendLoginActivityLog({
+          uid: resolvedUid,
+          email,
+          portal: 'admin',
+          role: adminRecord.role,
+          method: 'password',
+          outcome: 'failure',
+          reason: authResult.error,
+          ip,
+          userAgent: ua,
+        });
+        res.status(authResult.statusCode).json({
+          ok: false,
+          error: authResult.error,
+          requiresTotp: authResult.requiresTotp ?? false,
+          needsInitialSetup: authResult.needsInitialSetup ?? false,
+          requestId: trace.requestId,
+        });
+        return;
+      }
+
+      // Ensure non-duplicate admin credential record exists if first-run password setup succeeded
+      if (!existingAccount && (setupPasscode || password)) {
+        const now = new Date().toISOString();
+        const targetPassword = (setupPasscode || password).trim();
+        // Only create credential entry for verified root setup or after valid credential check
+        upsertGoogleAccount({
+          uid: resolvedUid,
+          email,
+          displayName: adminRecord.displayName || (email === ROOT_SUPER_ADMIN_EMAIL ? 'Root Super Admin' : 'Administrator'),
+          emailVerified: true,
+        });
+        const created = findAccountByUid(resolvedUid);
+        if (created && !created.passwordHash && setupPasscode) {
+          created.passwordHash = hashPassword(targetPassword);
+          created.provider = 'password';
+          created.passwordUpdatedAt = now;
+          persistAuthState();
+        }
+      }
+
+      const { cookieToken, csrfToken, maxAgeSeconds } = createServerSession({
+        uid: resolvedUid,
+        email,
+        displayName: adminRecord.displayName || existingAccount?.displayName || 'Administrator',
+        portal: 'admin',
+        role: authResult.role,
+        provider: 'password',
+        rememberMe,
+        req,
+      });
+      trace.logStage('AUTH_SESSION_CREATED', { uid: resolvedUid, role: authResult.role });
+
+      setAuthCookies(req, res, {
+        cookieName: ADMIN_SESSION_COOKIE,
+        token: cookieToken,
+        csrfToken,
+        maxAgeSeconds,
+      });
+
+      appendLoginActivityLog({
+        uid: resolvedUid,
+        email,
+        portal: 'admin',
+        role: authResult.role,
+        method: 'password',
+        outcome: 'success',
+        ip,
+        userAgent: ua,
+      });
+
+      trace.logStage('AUTH_RESPONSE_SENT', { outcome: 'authenticated', role: authResult.role });
+      res.json({
+        ok: true,
+        authenticated: true,
+        sessionToken: authResult.sessionToken,
+        role: authResult.role,
+        email,
+        uid: resolvedUid,
+        displayName: adminRecord.displayName,
+        passcodeConfigured: true,
+        twoFactorRequired: Boolean(runtimeState.settings.requireAdmin2FA),
+        twoFactorEnabled: authResult.twoFactorEnabled,
+        expiresAt: authResult.expiresAt,
+      });
+    } catch (err) {
+      trace.logFailure(err);
+      next(err);
     }
-
-    const { cookieToken, csrfToken, maxAgeSeconds } = createServerSession({
-      uid: resolvedUid,
-      email,
-      displayName: adminRecord.displayName || existingAccount?.displayName || 'Administrator',
-      portal: 'admin',
-      role: authResult.role,
-      provider: 'password',
-      rememberMe,
-      req,
-    });
-
-    setAuthCookies(req, res, {
-      cookieName: ADMIN_SESSION_COOKIE,
-      token: cookieToken,
-      csrfToken,
-      maxAgeSeconds,
-    });
-
-    appendLoginActivityLog({
-      uid: resolvedUid,
-      email,
-      portal: 'admin',
-      role: authResult.role,
-      method: 'password',
-      outcome: 'success',
-      ip,
-      userAgent: ua,
-    });
-
-    res.json({
-      ok: true,
-      authenticated: true,
-      sessionToken: authResult.sessionToken,
-      role: authResult.role,
-      email,
-      uid: resolvedUid,
-      displayName: adminRecord.displayName,
-      passcodeConfigured: true,
-      twoFactorRequired: Boolean(getRuntimeState().settings.requireAdmin2FA),
-      twoFactorEnabled: authResult.twoFactorEnabled,
-      expiresAt: authResult.expiresAt,
-    });
   }));
 
   // --- Admin Logout (Invalidates Server Admin Session + Clears Admin Cookie) ---

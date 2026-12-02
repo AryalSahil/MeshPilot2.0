@@ -752,7 +752,12 @@ export function createApiApp(): express.Express {
       endpoint,
       errorType: err instanceof Error ? err.name : typeof err,
       errorMessage: err instanceof Error ? err.message : String(err),
+      stack: err instanceof Error ? err.stack : undefined,
     });
+
+    if (res.headersSent) {
+      return;
+    }
 
     res.status(500).json({
       ok: false,

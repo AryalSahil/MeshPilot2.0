@@ -1,8 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { getApp, getApps, initializeApp } from 'firebase-admin/app';
-import { getAuth, type Auth, type DecodedIdToken } from 'firebase-admin/auth';
+import type { Auth, DecodedIdToken } from 'firebase-admin/auth';
 import { logger } from './logger.ts';
 
 function resolveFirebaseProjectId(): string | undefined {
@@ -38,8 +37,12 @@ function resolveFirebaseProjectId(): string | undefined {
 
 let cachedAuth: Auth | null = null;
 
-export function getFirebaseAdminAuth(): Auth {
+export async function getFirebaseAdminAuth(): Promise<Auth> {
   if (cachedAuth) return cachedAuth;
+  const [{ getApp, getApps, initializeApp }, { getAuth }] = await Promise.all([
+    import('firebase-admin/app'),
+    import('firebase-admin/auth'),
+  ]);
   const projectId = resolveFirebaseProjectId();
   const app = getApps().length
     ? getApp()
@@ -52,7 +55,8 @@ export function getFirebaseAdminAuth(): Auth {
 
 export async function verifyFirebaseIdToken(token: string): Promise<DecodedIdToken> {
   try {
-    return await getFirebaseAdminAuth().verifyIdToken(token);
+    const auth = await getFirebaseAdminAuth();
+    return await auth.verifyIdToken(token);
   } catch (err) {
     const code = (err as { code?: string })?.code || '';
     logger.warn('Firebase ID token verification failed', {
