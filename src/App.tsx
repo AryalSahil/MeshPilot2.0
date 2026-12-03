@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { Analytics } from '@vercel/analytics/react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   Bot,
@@ -914,6 +915,7 @@ export default function App() {
   return (
     <ErrorBoundary>
       <MeshPilotApp />
+      <Analytics />
     </ErrorBoundary>
   );
 }
