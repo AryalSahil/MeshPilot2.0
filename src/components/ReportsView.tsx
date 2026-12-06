@@ -7,6 +7,7 @@ import {
   FileText,
   GitCompare,
   Loader2,
+  Lock,
   Search,
   Trash2,
   X,
@@ -19,6 +20,7 @@ import {
 } from '../lib/firestoreStore.ts';
 import { compareScanRecords } from '../shared/comparisonEngine.ts';
 import type {
+  EntitlementSnapshot,
   ReportFormat,
   ReportRecord,
   ScanRecord,
@@ -26,13 +28,31 @@ import type {
 } from '../shared/types.ts';
 import { TOOL_SPECS } from './navigationConfig.ts';
 import { ScanResultRenderer } from './results/ScanResultRenderer.tsx';
+import {
+  MP_INPUT_CLASS,
+  MP_SELECT_CLASS,
+  MpBadge,
+  MpButton,
+  MpCard,
+  MpModal,
+  MpSkeleton,
+} from './ui/MonochromePrimitives.tsx';
 
 interface ReportsViewProps {
   reports: ReportRecord[];
   loading: boolean;
+  entitlement?: EntitlementSnapshot | null;
+  onRefreshEntitlement?: () => Promise<void>;
+  onNavigateSubscription?: () => void;
 }
 
-export function ReportsView({ reports, loading }: ReportsViewProps) {
+export function ReportsView({
+  reports,
+  loading,
+  entitlement = null,
+  onRefreshEntitlement,
+  onNavigateSubscription,
+}: ReportsViewProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [toolFilter, setToolFilter] = useState<'all' | ScanToolId>('all');
   const [formatFilter, setFormatFilter] = useState<'all' | ReportFormat>('all');
@@ -45,6 +65,10 @@ export function ReportsView({ reports, loading }: ReportsViewProps) {
   const [actionErr, setActionErr] = useState<string | null>(null);
   const [retentionDays, setRetentionDays] = useState(30);
   const [purging, setPurging] = useState(false);
+
+  const reportsEnabled = entitlement ? entitlement.features.reportsCenterEnabled : true;
+  const compareEnabled = entitlement ? entitlement.features.historicalComparisonEnabled : true;
+  const allowedFormats = entitlement?.features.allowedReportFormats ?? ['pdf', 'csv', 'json'];
 
   const filtered = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -125,6 +149,7 @@ export function ReportsView({ reports, loading }: ReportsViewProps) {
         format: fmt,
       });
       setActionMsg(`Downloaded ${job.fileName}`);
+      void onRefreshEntitlement?.();
     } catch (err) {
       setActionErr(err instanceof Error ? err.message : 'Download failed.');
     } finally {
@@ -167,37 +192,77 @@ export function ReportsView({ reports, loading }: ReportsViewProps) {
   if (loading) {
     return (
       <div className="space-y-4">
-        <div className="h-24 rounded-xl bg-[#111827] border border-slate-800/80 animate-pulse" />
-        <div className="h-72 rounded-xl bg-[#111827] border border-slate-800/80 animate-pulse" />
+        <MpSkeleton className="h-24" />
+        <MpSkeleton className="h-72" />
       </div>
     );
   }
 
   return (
     <div className="space-y-6">
+      {entitlement && !reportsEnabled && (
+        <MpCard className="p-4 border-black bg-[#F7F7F7] flex flex-wrap items-center justify-between gap-3 text-xs text-[#111111]">
+          <div className="flex items-start gap-2.5">
+            <Lock className="w-4 h-4 text-black shrink-0 mt-0.5" />
+            <div>
+              <div className="font-semibold text-black">
+                Reports & Exports Locked on {entitlement.plan.name}
+              </div>
+              <div className="text-[#666666] mt-0.5">
+                Upgrade to Starter, Pro, Business, or Agency to generate and download PDF, CSV, and
+                JSON reports.
+              </div>
+            </div>
+          </div>
+          {onNavigateSubscription && (
+            <MpButton type="button" variant="primary" size="xs" onClick={onNavigateSubscription}>
+              Upgrade Plan
+            </MpButton>
+          )}
+        </MpCard>
+      )}
+
+      {entitlement && reportsEnabled && (
+        <MpCard className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#666666]">
+          <span>
+            Monthly Report Quota:{' '}
+            <span className="font-mono text-black font-semibold tabular-nums">
+              {entitlement.usage.reportsGenerated} / {entitlement.features.reportGenerationLimit}
+            </span>
+          </span>
+          <span className="font-mono text-[#666666]">
+            Formats:{' '}
+            {allowedFormats.length > 0
+              ? allowedFormats.map((f) => f.toUpperCase()).join(', ')
+              : 'None'}{' '}
+            · Retention: {entitlement.features.reportRetentionDays}d
+          </span>
+        </MpCard>
+      )}
+
       {/* Summary Strip */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-xl bg-[#111827] border border-slate-800/80">
-          <div className="text-xs text-slate-400">Saved Reports</div>
-          <div className="mt-1 font-mono text-2xl font-semibold text-slate-100 tabular-nums">
+        <MpCard className="p-4">
+          <div className="text-xs text-[#666666]">Saved Reports</div>
+          <div className="mt-1 font-mono text-2xl font-semibold text-black tabular-nums">
             {reports.length}
           </div>
-        </div>
-        <div className="p-4 rounded-xl bg-[#111827] border border-slate-800/80">
-          <div className="text-xs text-slate-400">PDF Archives</div>
-          <div className="mt-1 font-mono text-2xl font-semibold text-emerald-400 tabular-nums">
+        </MpCard>
+        <MpCard className="p-4">
+          <div className="text-xs text-[#666666]">PDF Archives</div>
+          <div className="mt-1 font-mono text-2xl font-semibold text-black tabular-nums">
             {reports.filter((r) => r.format === 'pdf').length}
           </div>
-        </div>
-        <div className="p-4 rounded-xl bg-[#111827] border border-slate-800/80">
-          <div className="text-xs text-slate-400">CSV & JSON Exports</div>
-          <div className="mt-1 font-mono text-2xl font-semibold text-blue-400 tabular-nums">
+        </MpCard>
+        <MpCard className="p-4">
+          <div className="text-xs text-[#666666]">CSV & JSON Exports</div>
+          <div className="mt-1 font-mono text-2xl font-semibold text-black tabular-nums">
             {reports.filter((r) => r.format !== 'pdf').length}
           </div>
-        </div>
-        <div className="p-4 rounded-xl bg-[#111827] border border-slate-800/80">
-          <div className="text-xs text-slate-400">Action / Attention Items</div>
-          <div className="mt-1 font-mono text-2xl font-semibold text-amber-400 tabular-nums">
+        </MpCard>
+        <MpCard className="p-4">
+          <div className="text-xs text-[#666666]">Action / Attention Items</div>
+          <div className="mt-1 font-mono text-2xl font-semibold text-black tabular-nums">
             {
               reports.filter((r) =>
                 ['Critical Issues Detected', 'Action Required', 'Attention Recommended'].includes(
@@ -206,20 +271,20 @@ export function ReportsView({ reports, loading }: ReportsViewProps) {
               ).length
             }
           </div>
-        </div>
+        </MpCard>
       </section>
 
       {/* Filter, Retention & Compare Toolbar */}
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
+      <MpCard className="p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3 flex-1">
           <div className="relative flex-1 min-w-[200px] max-w-xs">
-            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[#888888] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Search domain, report ID, assessment..."
-              className="w-full pl-9 pr-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+              className={`${MP_INPUT_CLASS} pl-9 py-2 text-xs`}
             />
           </div>
 
@@ -227,7 +292,7 @@ export function ReportsView({ reports, loading }: ReportsViewProps) {
             value={toolFilter}
             onChange={(e) => setToolFilter(e.target.value as 'all' | ScanToolId)}
             aria-label="Filter reports by tool"
-            className="px-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-200"
+            className={`${MP_SELECT_CLASS} text-xs`}
           >
             <option value="all">All Tools</option>
             {(Object.keys(TOOL_SPECS) as ScanToolId[]).map((id) => (
@@ -241,7 +306,7 @@ export function ReportsView({ reports, loading }: ReportsViewProps) {
             value={formatFilter}
             onChange={(e) => setFormatFilter(e.target.value as 'all' | ReportFormat)}
             aria-label="Filter reports by format"
-            className="px-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-200"
+            className={`${MP_SELECT_CLASS} text-xs`}
           >
             <option value="all">All Formats</option>
             <option value="pdf">PDF</option>
@@ -251,13 +316,13 @@ export function ReportsView({ reports, loading }: ReportsViewProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="flex items-center gap-1.5 bg-[#090E1A] border border-slate-800 rounded-lg px-2.5 py-1.5 text-xs">
-            <span className="text-slate-400">Retention:</span>
+          <div className="flex items-center gap-1.5 bg-[#F7F7F7] border border-[#E5E5E5] rounded-lg px-2.5 py-1.5 text-xs">
+            <span className="text-[#666666]">Retention:</span>
             <select
               value={retentionDays}
               onChange={(e) => setRetentionDays(Number(e.target.value))}
               aria-label="Report retention window"
-              className="bg-transparent text-slate-200 focus:outline-none"
+              className="bg-transparent text-black font-medium focus:outline-none"
             >
               <option value={30}>30d</option>
               <option value={90}>90d</option>
@@ -267,52 +332,62 @@ export function ReportsView({ reports, loading }: ReportsViewProps) {
               type="button"
               onClick={() => void handlePurgeExpired()}
               disabled={purging || reports.length === 0}
-              className="ml-1 text-amber-400 hover:text-amber-300 disabled:opacity-50 font-medium"
+              className="ml-1 text-black hover:underline disabled:opacity-50 font-semibold cursor-pointer"
             >
               {purging ? 'Purging...' : 'Purge Older'}
             </button>
           </div>
 
-          <button
+          <MpButton
             type="button"
+            variant={compareMode ? 'primary' : 'outline'}
+            size="xs"
+            disabled={!compareEnabled}
+            title={
+              compareEnabled
+                ? 'Compare two reports side by side'
+                : 'Historical report comparison requires Pro plan or higher'
+            }
             onClick={() => {
+              if (!compareEnabled) return;
               setCompareMode((p) => !p);
               setSelectedCompareIds([]);
             }}
-            className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg border transition-colors whitespace-nowrap ${
-              compareMode
-                ? 'bg-emerald-600 text-white border-emerald-500'
-                : 'bg-[#090E1A] text-slate-300 border-slate-800 hover:border-slate-700'
-            }`}
           >
-            <GitCompare className="w-3.5 h-3.5" />
+            {compareEnabled ? (
+              <GitCompare className="w-3.5 h-3.5" />
+            ) : (
+              <Lock className="w-3.5 h-3.5" />
+            )}
             <span>
               {compareMode
                 ? `Compare (${selectedCompareIds.length}/2)`
-                : 'Compare Reports'}
+                : compareEnabled
+                  ? 'Compare Reports'
+                  : 'Compare (Pro+)'}
             </span>
-          </button>
+          </MpButton>
         </div>
-      </section>
+      </MpCard>
 
       {actionMsg && (
-        <div className="p-3 rounded-xl bg-emerald-950/25 border border-emerald-900/50 text-xs text-emerald-300">
+        <div className="p-3 rounded-xl bg-[#F7F7F7] border border-[#111111] text-xs text-black font-medium">
           {actionMsg}
         </div>
       )}
       {actionErr && (
-        <div className="p-3 rounded-xl bg-red-950/30 border border-red-900/50 text-xs text-red-300">
+        <div className="p-3 rounded-xl bg-[#F7F7F7] border border-black text-xs text-black font-medium">
           {actionErr}
         </div>
       )}
 
       {/* Report Comparison Panel */}
       {compareReportsDiff && (
-        <section className="bg-[#111827] border border-emerald-500/40 rounded-xl p-5 space-y-4">
+        <MpCard className="p-5 border-black space-y-4">
           <div className="flex items-center justify-between gap-4">
             <div>
-              <h3 className="text-sm font-semibold text-slate-100">Report Comparison</h3>
-              <p className="text-xs text-slate-400">
+              <h3 className="text-sm font-semibold text-black">Report Comparison</h3>
+              <p className="text-xs text-[#666666]">
                 {compareReportsDiff.diff
                   ? compareReportsDiff.diff.summaryNote
                   : 'Cross-tool side-by-side summary'}
@@ -321,7 +396,7 @@ export function ReportsView({ reports, loading }: ReportsViewProps) {
             <button
               type="button"
               onClick={() => setSelectedCompareIds([])}
-              className="p-1.5 text-slate-400 hover:text-slate-200 rounded-md"
+              className="p-1.5 text-[#666666] hover:text-black rounded-md cursor-pointer"
               aria-label="Clear report comparison"
             >
               <X className="w-4 h-4" />
@@ -333,36 +408,24 @@ export function ReportsView({ reports, loading }: ReportsViewProps) {
               {compareReportsDiff.diff.fieldChanges.map((fc) => (
                 <div
                   key={fc.field}
-                  className="p-3 rounded-lg bg-[#090E1A] border border-slate-800/80 space-y-1"
+                  className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] space-y-1"
                 >
-                  <div className="text-slate-400">{fc.field}</div>
-                  <div className="font-mono text-[11px] text-slate-500">Prev: {fc.previous}</div>
-                  <div
-                    className={`font-mono font-medium ${
-                      fc.direction === 'improved'
-                        ? 'text-emerald-400'
-                        : fc.direction === 'regressed'
-                        ? 'text-red-400'
-                        : fc.direction === 'changed'
-                        ? 'text-amber-300'
-                        : 'text-slate-200'
-                    }`}
-                  >
-                    Curr: {fc.current}
-                  </div>
+                  <div className="text-[#666666]">{fc.field}</div>
+                  <div className="font-mono text-[11px] text-[#888888]">Prev: {fc.previous}</div>
+                  <div className="font-mono font-semibold text-black">Curr: {fc.current}</div>
                 </div>
               ))}
             </div>
           )}
-        </section>
+        </MpCard>
       )}
 
       {/* Reports Table */}
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden">
+      <MpCard className="overflow-hidden">
         {filtered.length === 0 ? (
           <div className="p-10 text-center space-y-2">
-            <div className="text-sm font-medium text-slate-200">No Reports Found</div>
-            <p className="text-xs text-slate-400 max-w-md mx-auto">
+            <div className="text-sm font-semibold text-black">No Reports Found</div>
+            <p className="text-xs text-[#666666] max-w-md mx-auto">
               Run any of the eight diagnostic tools and open the Reports tab to generate and save
               downloadable PDF, CSV, or JSON reports.
             </p>
@@ -371,7 +434,7 @@ export function ReportsView({ reports, loading }: ReportsViewProps) {
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
-                <tr className="border-b border-slate-800/80 bg-[#0C1322] text-xs font-medium text-slate-400">
+                <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-xs font-medium text-[#666666]">
                   {compareMode && <th className="py-3 px-4 w-12">Select</th>}
                   <th className="py-3 px-4">Target</th>
                   <th className="py-3 px-4">Scanner</th>
@@ -382,7 +445,7 @@ export function ReportsView({ reports, loading }: ReportsViewProps) {
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60 text-xs">
+              <tbody className="divide-y divide-[#E5E5E5] text-xs">
                 {filtered.map((rep) => {
                   const ts = timestampToMillis(rep.createdAt);
                   const isSel = selectedCompareIds.includes(rep.id);
@@ -393,7 +456,7 @@ export function ReportsView({ reports, loading }: ReportsViewProps) {
                         compareMode ? toggleCompareId(rep.id) : setViewingReport(rep)
                       }
                       className={`cursor-pointer transition-colors ${
-                        isSel ? 'bg-emerald-500/10' : 'hover:bg-slate-800/40'
+                        isSel ? 'bg-[#EFEFEF]' : 'hover:bg-[#F7F7F7]'
                       }`}
                     >
                       {compareMode && (
@@ -404,26 +467,26 @@ export function ReportsView({ reports, loading }: ReportsViewProps) {
                             onChange={() => toggleCompareId(rep.id)}
                             onClick={(e) => e.stopPropagation()}
                             aria-label={`Select report ${rep.id}`}
-                            className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500"
+                            className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
                           />
                         </td>
                       )}
-                      <td className="py-3 px-4 font-mono text-slate-200 max-w-[210px] truncate">
+                      <td className="py-3 px-4 font-mono text-black font-medium max-w-[210px] truncate">
                         {rep.target}
                       </td>
-                      <td className="py-3 px-4 text-slate-300 whitespace-nowrap">
+                      <td className="py-3 px-4 text-[#444444] whitespace-nowrap">
                         {TOOL_SPECS[rep.tool]?.title ?? rep.tool}
                       </td>
-                      <td className="py-3 px-4 font-mono uppercase text-emerald-400 whitespace-nowrap">
+                      <td className="py-3 px-4 font-mono uppercase text-black font-semibold whitespace-nowrap">
                         {rep.format}
                       </td>
-                      <td className="py-3 px-4 text-slate-300 whitespace-nowrap">
+                      <td className="py-3 px-4 text-[#444444] whitespace-nowrap">
                         {rep.overallAssessment}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono text-slate-300 tabular-nums">
+                      <td className="py-3 px-4 text-right font-mono text-black tabular-nums">
                         {rep.findingsCount}
                       </td>
-                      <td className="py-3 px-4 text-right text-slate-400 tabular-nums whitespace-nowrap">
+                      <td className="py-3 px-4 text-right text-[#666666] tabular-nums whitespace-nowrap">
                         {ts ? new Date(ts).toLocaleString() : 'Just now'}
                       </td>
                       <td
@@ -436,31 +499,47 @@ export function ReportsView({ reports, loading }: ReportsViewProps) {
                             onClick={() => setViewingReport(rep)}
                             title="View report details"
                             aria-label={`View report ${rep.id}`}
-                            className="p-1.5 text-slate-400 hover:text-slate-100 rounded-md"
+                            className="p-1.5 text-[#666666] hover:text-black rounded-md cursor-pointer"
                           >
                             <Eye className="w-3.5 h-3.5" />
                           </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleDownload(rep)}
-                            disabled={busyKey === `${rep.id}_${rep.format}`}
-                            title={`Download ${rep.format.toUpperCase()}`}
-                            aria-label={`Download report ${rep.id}`}
-                            className="p-1.5 text-emerald-400 hover:text-emerald-300 rounded-md disabled:opacity-50"
-                          >
-                            {busyKey === `${rep.id}_${rep.format}` ? (
-                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                            ) : (
-                              <Download className="w-3.5 h-3.5" />
-                            )}
-                          </button>
+                          {(() => {
+                            const rowDownloadAllowed =
+                              reportsEnabled && allowedFormats.includes(rep.format);
+                            return (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (rowDownloadAllowed) void handleDownload(rep);
+                                }}
+                                disabled={
+                                  !rowDownloadAllowed || busyKey === `${rep.id}_${rep.format}`
+                                }
+                                title={
+                                  rowDownloadAllowed
+                                    ? `Download ${rep.format.toUpperCase()}`
+                                    : `${rep.format.toUpperCase()} export locked on ${entitlement?.plan.name || 'current plan'}`
+                                }
+                                aria-label={`Download report ${rep.id}`}
+                                className="p-1.5 text-black hover:bg-[#EAEAEA] rounded-md disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                              >
+                                {busyKey === `${rep.id}_${rep.format}` ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : rowDownloadAllowed ? (
+                                  <Download className="w-3.5 h-3.5" />
+                                ) : (
+                                  <Lock className="w-3.5 h-3.5 text-[#888888]" />
+                                )}
+                              </button>
+                            );
+                          })()}
                           <button
                             type="button"
                             onClick={() => void handleDelete(rep.id)}
                             disabled={busyKey === `del_${rep.id}`}
                             title="Delete report"
                             aria-label={`Delete report ${rep.id}`}
-                            className="p-1.5 text-slate-500 hover:text-red-400 rounded-md disabled:opacity-50"
+                            className="p-1.5 text-[#888888] hover:text-black rounded-md disabled:opacity-50 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -473,112 +552,141 @@ export function ReportsView({ reports, loading }: ReportsViewProps) {
             </table>
           </div>
         )}
-      </section>
+      </MpCard>
 
       {/* Report Detail Modal */}
-      {viewingReport && (
-        <div
-          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setViewingReport(null)}
-        >
-          <div
-            className="bg-[#111827] border border-slate-800 rounded-xl max-w-4xl w-full max-h-[88vh] flex flex-col overflow-hidden"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between gap-4">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 text-xs text-slate-400">
-                  <span>{TOOL_SPECS[viewingReport.tool]?.title ?? viewingReport.tool} Report</span>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono">{viewingReport.id}</span>
+      <MpModal
+        open={Boolean(viewingReport)}
+        onClose={() => setViewingReport(null)}
+        maxWidthClass="max-w-4xl"
+        subtitle={
+          viewingReport ? (
+            <span className="flex items-center gap-2 font-mono">
+              <span>{TOOL_SPECS[viewingReport.tool]?.title ?? viewingReport.tool} Report</span>
+              <span aria-hidden="true">·</span>
+              <span>{viewingReport.id}</span>
+            </span>
+          ) : undefined
+        }
+        title={viewingReport ? <span className="font-mono">{viewingReport.target}</span> : undefined}
+      >
+        {viewingReport && (
+          <div className="p-6 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#E5E5E5]">
+              <div className="text-xs text-[#444444] space-y-1">
+                <div>
+                  Assessment:{' '}
+                  <span className="font-semibold text-black">
+                    {viewingReport.overallAssessment}
+                  </span>{' '}
+                  · Ref: <span className="font-mono text-[#666666]">{viewingReport.scanId}</span>
                 </div>
-                <div className="font-mono text-sm font-semibold text-slate-100 truncate mt-0.5">
-                  {viewingReport.target}
+                <div className="text-[#666666]">
+                  {viewingReport.reportData.analysis.executiveSummary}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setViewingReport(null)}
-                aria-label="Close report details"
-                className="p-2 text-slate-400 hover:text-slate-100 rounded-lg"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
 
-            <div className="p-6 overflow-y-auto space-y-5">
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-800/80">
-                <div className="text-xs text-slate-300 space-y-1">
-                  <div>
-                    Assessment:{' '}
-                    <span className="font-semibold text-emerald-400">
-                      {viewingReport.overallAssessment}
-                    </span>{' '}
-                    · Ref: <span className="font-mono text-slate-400">{viewingReport.scanId}</span>
-                  </div>
-                  <div className="text-slate-400">{viewingReport.reportData.analysis.executiveSummary}</div>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => void handleDownload(viewingReport, 'pdf')}
-                    disabled={busyKey !== null}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white"
-                  >
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <MpButton
+                  type="button"
+                  variant="primary"
+                  size="xs"
+                  disabled={
+                    busyKey !== null ||
+                    !reportsEnabled ||
+                    !allowedFormats.includes('pdf')
+                  }
+                  title={
+                    reportsEnabled && allowedFormats.includes('pdf')
+                      ? 'Download PDF report'
+                      : 'PDF export requires an upgraded plan'
+                  }
+                  onClick={() => void handleDownload(viewingReport, 'pdf')}
+                >
+                  {reportsEnabled && allowedFormats.includes('pdf') ? (
                     <FileText className="w-3.5 h-3.5" />
-                    <span>PDF</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDownload(viewingReport, 'csv')}
-                    disabled={busyKey !== null}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
-                  >
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>CSV</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleDownload(viewingReport, 'json')}
-                    disabled={busyKey !== null}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
-                  >
-                    <FileCode className="w-3.5 h-3.5 text-blue-400" />
-                    <span>JSON</span>
-                  </button>
+                  ) : (
+                    <Lock className="w-3.5 h-3.5" />
+                  )}
+                  <span>PDF</span>
+                </MpButton>
+                <MpButton
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  disabled={
+                    busyKey !== null ||
+                    !reportsEnabled ||
+                    !allowedFormats.includes('csv')
+                  }
+                  title={
+                    reportsEnabled && allowedFormats.includes('csv')
+                      ? 'Download CSV report'
+                      : 'CSV export requires an upgraded plan'
+                  }
+                  onClick={() => void handleDownload(viewingReport, 'csv')}
+                >
+                  {reportsEnabled && allowedFormats.includes('csv') ? (
+                    <FileSpreadsheet className="w-3.5 h-3.5" />
+                  ) : (
+                    <Lock className="w-3.5 h-3.5" />
+                  )}
+                  <span>CSV</span>
+                </MpButton>
+                <MpButton
+                  type="button"
+                  variant="outline"
+                  size="xs"
+                  disabled={
+                    busyKey !== null ||
+                    !reportsEnabled ||
+                    !allowedFormats.includes('json')
+                  }
+                  title={
+                    reportsEnabled && allowedFormats.includes('json')
+                      ? 'Download JSON report'
+                      : 'JSON export requires an upgraded plan'
+                  }
+                  onClick={() => void handleDownload(viewingReport, 'json')}
+                >
+                  {reportsEnabled && allowedFormats.includes('json') ? (
+                    <FileCode className="w-3.5 h-3.5" />
+                  ) : (
+                    <Lock className="w-3.5 h-3.5" />
+                  )}
+                  <span>JSON</span>
+                </MpButton>
+              </div>
+            </div>
+
+            {viewingReport.reportData.analysis.findings.length > 0 && (
+              <div className="space-y-2">
+                <h4 className="text-xs font-semibold text-black">
+                  Documented Findings ({viewingReport.reportData.analysis.findings.length})
+                </h4>
+                <div className="space-y-2">
+                  {viewingReport.reportData.analysis.findings.map((f) => (
+                    <div
+                      key={f.id}
+                      className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] text-xs space-y-1"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-black">{f.title}</span>
+                        <MpBadge tone="outline" className="font-mono uppercase text-[10px]">
+                          {f.severity}
+                        </MpBadge>
+                      </div>
+                      <div className="text-[#666666]">{f.explanation}</div>
+                    </div>
+                  ))}
                 </div>
               </div>
+            )}
 
-              {viewingReport.reportData.analysis.findings.length > 0 && (
-                <div className="space-y-2">
-                  <h4 className="text-xs font-semibold text-slate-300">
-                    Documented Findings ({viewingReport.reportData.analysis.findings.length})
-                  </h4>
-                  <div className="space-y-2">
-                    {viewingReport.reportData.analysis.findings.map((f) => (
-                      <div
-                        key={f.id}
-                        className="p-3 rounded-lg bg-[#090E1A] border border-slate-800/80 text-xs space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-slate-100">{f.title}</span>
-                          <span className="font-mono uppercase text-[11px] text-amber-300">
-                            {f.severity}
-                          </span>
-                        </div>
-                        <div className="text-slate-400">{f.explanation}</div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              <ScanResultRenderer normalized={viewingReport.reportData.normalized} />
-            </div>
+            <ScanResultRenderer normalized={viewingReport.reportData.normalized} />
           </div>
-        </div>
-      )}
+        )}
+      </MpModal>
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { sendPasswordResetEmail } from 'firebase/auth';
 import {
   AlertCircle,
@@ -8,7 +8,6 @@ import {
   Eye,
   EyeOff,
   KeyRound,
-  Loader2,
   Lock,
   Mail,
   Shield,
@@ -20,7 +19,9 @@ import {
   resetUserPassword,
 } from '../../lib/authApiClient.ts';
 import { auth } from '../../lib/firebase.ts';
+import { useGsapReveal } from '../../lib/gsapAnimations.ts';
 import { usePageSeo } from '../../lib/usePageSeo.ts';
+import { MP_INPUT_CLASS, MpButton, MpCard } from '../ui/MonochromePrimitives.tsx';
 import type { PublicRoute } from './publicTypes.ts';
 
 interface PasswordRecoveryPageProps {
@@ -46,6 +47,9 @@ export function PasswordRecoveryPage({ portal, onNavigate }: PasswordRecoveryPag
       ? 'Secure administrator credential recovery for the MeshPilot Operations Console.'
       : 'Reset your MeshPilot password securely using single-use expiring verification tokens.',
   });
+
+  const pageRef = useRef<HTMLDivElement>(null);
+  useGsapReveal(pageRef, [portal]);
 
   const [step, setStep] = useState<'request' | 'reset'>(() => {
     const token = new URLSearchParams(window.location.search).get('token');
@@ -161,31 +165,27 @@ export function PasswordRecoveryPage({ portal, onNavigate }: PasswordRecoveryPag
 
   return (
     <div
-      className={`min-h-screen ${
-        isAdmin ? 'bg-[#060A14]' : 'bg-[#090E1A]'
-      } text-slate-100 flex items-center justify-center px-4 py-12`}
+      ref={pageRef}
+      className="min-h-screen bg-[#F7F7F7] text-[#111111] flex items-center justify-center px-4 py-12"
     >
-      <div
-        className={`max-w-md w-full rounded-2xl p-7 sm:p-8 space-y-6 border shadow-2xl shadow-black/50 ${
-          isAdmin
-            ? 'bg-[#0C1322] border-blue-900/50'
-            : 'bg-[#111827] border-slate-800/90'
-        }`}
+      <MpCard
+        data-gsap="hero-stagger"
+        className="max-w-md w-full rounded-2xl p-7 sm:p-8 space-y-6 shadow-[0_18px_50px_rgba(0,0,0,0.06)]"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <div className="w-9 h-9 rounded-lg bg-black border border-slate-700/80 overflow-hidden shrink-0">
+            <div className="w-9 h-9 rounded-lg bg-black border border-[#E5E5E5] overflow-hidden shrink-0">
               <img
                 src="/assets/aistudio/logo-128_8b9eedd3.png"
                 alt="MeshPilot logo"
-                className="w-full h-full object-cover"
+                className="w-full h-full object-cover grayscale contrast-125"
               />
             </div>
             <div>
-              <div className="text-sm font-semibold text-slate-100">
+              <div className="text-sm font-semibold text-black">
                 {isAdmin ? 'MeshPilot Admin Recovery' : 'MeshPilot Account Recovery'}
               </div>
-              <div className="text-[11px] font-mono text-emerald-400">
+              <div className="text-[11px] font-mono text-[#666666]">
                 {isAdmin ? 'Restricted Security Reset' : 'Monitor. Secure. Optimize.'}
               </div>
             </div>
@@ -194,7 +194,7 @@ export function PasswordRecoveryPage({ portal, onNavigate }: PasswordRecoveryPag
           <button
             type="button"
             onClick={() => onNavigate(backLoginRoute)}
-            className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-slate-200 transition-colors whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1 text-xs text-[#666666] hover:text-black transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>{isAdmin ? 'Admin Login' : 'User Login'}</span>
@@ -202,11 +202,11 @@ export function PasswordRecoveryPage({ portal, onNavigate }: PasswordRecoveryPag
         </div>
 
         <div className="space-y-1.5">
-          <h1 className="text-xl font-bold text-slate-50 flex items-center gap-2">
-            {isAdmin && <Shield className="w-5 h-5 text-blue-400 shrink-0" />}
+          <h1 className="text-xl font-bold text-black flex items-center gap-2">
+            {isAdmin && <Shield className="w-5 h-5 text-black shrink-0" />}
             <span>{step === 'request' ? 'Reset Your Password' : 'Choose a New Password'}</span>
           </h1>
-          <p className="text-xs text-slate-400 leading-relaxed">
+          <p className="text-xs text-[#666666] leading-relaxed">
             {step === 'request'
               ? isAdmin
                 ? 'Enter your authorized administrator email. Recovery tokens expire in 15 minutes and are isolated strictly from customer reset flows.'
@@ -215,17 +215,17 @@ export function PasswordRecoveryPage({ portal, onNavigate }: PasswordRecoveryPag
           </p>
         </div>
 
-        <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-[#090E1A] border border-slate-800/80 text-xs">
+        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] text-xs">
           <button
             type="button"
             onClick={() => {
               setStep('request');
               setErrorMsg(null);
             }}
-            className={`py-2 px-3 rounded-lg font-medium transition-colors whitespace-nowrap ${
+            className={`py-2 px-3 rounded-lg font-medium transition-colors whitespace-nowrap cursor-pointer ${
               step === 'request'
-                ? 'bg-slate-800 text-slate-100'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-black text-white'
+                : 'text-[#666666] hover:text-black'
             }`}
           >
             Request Reset Link
@@ -236,10 +236,10 @@ export function PasswordRecoveryPage({ portal, onNavigate }: PasswordRecoveryPag
               setStep('reset');
               setErrorMsg(null);
             }}
-            className={`py-2 px-3 rounded-lg font-medium transition-colors whitespace-nowrap ${
+            className={`py-2 px-3 rounded-lg font-medium transition-colors whitespace-nowrap cursor-pointer ${
               step === 'reset'
-                ? 'bg-slate-800 text-slate-100'
-                : 'text-slate-400 hover:text-slate-200'
+                ? 'bg-black text-white'
+                : 'text-[#666666] hover:text-black'
             }`}
           >
             Enter Reset Token
@@ -247,20 +247,20 @@ export function PasswordRecoveryPage({ portal, onNavigate }: PasswordRecoveryPag
         </div>
 
         {errorMsg && (
-          <div className="p-3.5 rounded-xl bg-red-950/30 border border-red-900/60 flex items-start gap-2.5 text-xs text-red-300">
-            <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+          <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-black flex items-start gap-2.5 text-xs text-black font-medium">
+            <AlertCircle className="w-4 h-4 text-black shrink-0 mt-0.5" />
             <span>{errorMsg}</span>
           </div>
         )}
 
         {successMsg && (
-          <div className="p-3.5 rounded-xl bg-emerald-950/25 border border-emerald-500/35 space-y-2 text-xs text-emerald-200">
+          <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#CCCCCC] space-y-2 text-xs text-[#111111]">
             <div className="flex items-start gap-2.5">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-4 h-4 text-black shrink-0 mt-0.5" />
               <span>{successMsg}</span>
             </div>
             {emailConfigured === false && (
-              <div className="text-[11px] text-amber-300/90 pl-6 leading-relaxed">
+              <div className="text-[11px] text-[#666666] pl-6 leading-relaxed">
                 Outbound transactional email delivery (`RESEND_API_KEY`) is not yet configured on
                 this server. Configure `RESEND_API_KEY` in environment secrets to deliver custom
                 recovery links directly to inboxes.
@@ -270,21 +270,22 @@ export function PasswordRecoveryPage({ portal, onNavigate }: PasswordRecoveryPag
         )}
 
         {resetComplete ? (
-          <button
+          <MpButton
             type="button"
+            variant="primary"
+            fullWidth
             onClick={() => onNavigate(backLoginRoute)}
-            className="w-full py-2.5 px-4 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition-colors whitespace-nowrap"
           >
             {isAdmin ? 'Return to Admin Login' : 'Return to Sign In'}
-          </button>
+          </MpButton>
         ) : step === 'request' ? (
           <form onSubmit={handleRequestSubmit} className="space-y-4">
             <div className="space-y-1.5">
-              <label htmlFor="rec-email" className="block text-xs font-medium text-slate-300">
+              <label htmlFor="rec-email" className="block text-xs font-medium text-[#111111]">
                 {isAdmin ? 'Administrator Email' : 'Email Address'}
               </label>
               <div className="relative">
-                <Mail className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
+                <Mail className="w-4 h-4 text-[#888888] absolute left-3.5 top-3" />
                 <input
                   id="rec-email"
                   type="email"
@@ -293,38 +294,29 @@ export function PasswordRecoveryPage({ portal, onNavigate }: PasswordRecoveryPag
                   onChange={(e) => setEmail(e.target.value)}
                   placeholder={isAdmin ? 'admin@company.com' : 'you@company.com'}
                   autoComplete="email"
-                  className="w-full pl-10 pr-3.5 py-2.5 text-sm bg-[#090E1A] border border-slate-700/90 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+                  className={`${MP_INPUT_CLASS} pl-10`}
                 />
               </div>
             </div>
 
-            <button
+            <MpButton
               type="submit"
+              variant="primary"
+              fullWidth
+              loading={submitting}
               disabled={submitting}
-              className={`w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-lg disabled:opacity-60 text-white transition-colors whitespace-nowrap ${
-                isAdmin
-                  ? 'bg-blue-600 hover:bg-blue-500'
-                  : 'bg-emerald-600 hover:bg-emerald-500'
-              }`}
             >
-              {submitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Sending Instructions...</span>
-                </>
-              ) : (
-                <span>Send Recovery Link</span>
-              )}
-            </button>
+              <span>{submitting ? 'Sending Instructions...' : 'Send Recovery Link'}</span>
+            </MpButton>
           </form>
         ) : (
           <form onSubmit={handleResetSubmit} className="space-y-4">
             <div className="space-y-1.5">
-              <label htmlFor="rec-token" className="block text-xs font-medium text-slate-300">
+              <label htmlFor="rec-token" className="block text-xs font-medium text-[#111111]">
                 Single-Use Recovery Token
               </label>
               <div className="relative">
-                <KeyRound className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
+                <KeyRound className="w-4 h-4 text-[#888888] absolute left-3.5 top-3" />
                 <input
                   id="rec-token"
                   type="text"
@@ -332,17 +324,17 @@ export function PasswordRecoveryPage({ portal, onNavigate }: PasswordRecoveryPag
                   value={token}
                   onChange={(e) => setToken(e.target.value)}
                   placeholder="Paste reset token"
-                  className="w-full pl-10 pr-3.5 py-2.5 text-sm font-mono bg-[#090E1A] border border-slate-700/90 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+                  className={`${MP_INPUT_CLASS} pl-10 font-mono`}
                 />
               </div>
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="rec-new-pw" className="block text-xs font-medium text-slate-300">
+              <label htmlFor="rec-new-pw" className="block text-xs font-medium text-[#111111]">
                 New Password
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
+                <Lock className="w-4 h-4 text-[#888888] absolute left-3.5 top-3" />
                 <input
                   id="rec-new-pw"
                   type={showNew ? 'text' : 'password'}
@@ -351,13 +343,13 @@ export function PasswordRecoveryPage({ portal, onNavigate }: PasswordRecoveryPag
                   onChange={(e) => setNewPassword(e.target.value)}
                   placeholder="Minimum 10 characters"
                   autoComplete="new-password"
-                  className="w-full pl-10 pr-10 py-2.5 text-sm bg-[#090E1A] border border-slate-700/90 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+                  className={`${MP_INPUT_CLASS} pl-10 pr-10`}
                 />
                 <button
                   type="button"
                   onClick={() => setShowNew((p) => !p)}
                   aria-label={showNew ? 'Hide password' : 'Show password'}
-                  className="absolute right-3 top-2.5 p-0.5 text-slate-400 hover:text-slate-200"
+                  className="absolute right-3 top-2.5 p-0.5 text-[#666666] hover:text-black cursor-pointer"
                 >
                   {showNew ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
@@ -365,11 +357,11 @@ export function PasswordRecoveryPage({ portal, onNavigate }: PasswordRecoveryPag
             </div>
 
             <div className="space-y-1.5">
-              <label htmlFor="rec-confirm-pw" className="block text-xs font-medium text-slate-300">
+              <label htmlFor="rec-confirm-pw" className="block text-xs font-medium text-[#111111]">
                 Confirm New Password
               </label>
               <div className="relative">
-                <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-3" />
+                <Lock className="w-4 h-4 text-[#888888] absolute left-3.5 top-3" />
                 <input
                   id="rec-confirm-pw"
                   type={showConfirm ? 'text' : 'password'}
@@ -378,30 +370,30 @@ export function PasswordRecoveryPage({ portal, onNavigate }: PasswordRecoveryPag
                   onChange={(e) => setConfirmPassword(e.target.value)}
                   placeholder="Confirm new password"
                   autoComplete="new-password"
-                  className="w-full pl-10 pr-10 py-2.5 text-sm bg-[#090E1A] border border-slate-700/90 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+                  className={`${MP_INPUT_CLASS} pl-10 pr-10`}
                 />
                 <button
                   type="button"
                   onClick={() => setShowConfirm((p) => !p)}
                   aria-label={showConfirm ? 'Hide confirmation' : 'Show confirmation'}
-                  className="absolute right-3 top-2.5 p-0.5 text-slate-400 hover:text-slate-200"
+                  className="absolute right-3 top-2.5 p-0.5 text-[#666666] hover:text-black cursor-pointer"
                 >
                   {showConfirm ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>
               </div>
             </div>
 
-            <div className="p-3 rounded-xl bg-[#090E1A] border border-slate-800/80 grid grid-cols-1 gap-1.5 text-[11px]">
+            <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] grid grid-cols-1 gap-1.5 text-[11px]">
               {passwordChecks.map((rule) => (
                 <div
                   key={rule.id}
                   className={`flex items-center gap-2 ${
-                    rule.passed ? 'text-emerald-400' : 'text-slate-500'
+                    rule.passed ? 'text-black font-medium' : 'text-[#888888]'
                   }`}
                 >
                   <Check
                     className={`w-3.5 h-3.5 shrink-0 ${
-                      rule.passed ? 'text-emerald-400' : 'text-slate-600'
+                      rule.passed ? 'text-black' : 'text-[#CCCCCC]'
                     }`}
                   />
                   <span>{rule.label}</span>
@@ -409,40 +401,35 @@ export function PasswordRecoveryPage({ portal, onNavigate }: PasswordRecoveryPag
               ))}
             </div>
 
-            <button
+            <MpButton
               type="submit"
+              variant="primary"
+              fullWidth
+              loading={submitting}
               disabled={submitting}
-              className="w-full inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white transition-colors whitespace-nowrap"
             >
-              {submitting ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Updating Password...</span>
-                </>
-              ) : (
-                <span>Update Password & Revoke Sessions</span>
-              )}
-            </button>
+              <span>{submitting ? 'Updating Password...' : 'Update Password & Revoke Sessions'}</span>
+            </MpButton>
           </form>
         )}
 
-        <div className="pt-3 border-t border-slate-800/80 flex items-center justify-between text-xs text-slate-400">
+        <div className="pt-4 border-t border-[#E5E5E5] flex items-center justify-between text-xs text-[#666666]">
           <button
             type="button"
             onClick={() => onNavigate('/')}
-            className="hover:text-slate-200 transition-colors"
+            className="hover:text-black transition-colors cursor-pointer"
           >
             Back to Website
           </button>
           <button
             type="button"
             onClick={() => onNavigate(isAdmin ? '/login' : '/admin/login')}
-            className="text-slate-400 hover:text-emerald-400 transition-colors"
+            className="hover:text-black transition-colors cursor-pointer"
           >
             {isAdmin ? 'User Login' : 'Admin Login'}
           </button>
         </div>
-      </div>
+      </MpCard>
     </div>
   );
 }

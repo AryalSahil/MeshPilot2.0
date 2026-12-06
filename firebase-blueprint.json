@@ -27,6 +27,31 @@
           "maxLength": 512,
           "description": "Profile avatar URL"
         },
+        "phone": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Operator phone number"
+        },
+        "companyName": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Organization or company name"
+        },
+        "jobTitle": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Role or job title"
+        },
+        "country": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Country or region"
+        },
+        "timezone": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Preferred IANA timezone"
+        },
         "status": {
           "type": "string",
           "enum": ["active", "suspended", "disabled"],
@@ -99,6 +124,10 @@
           "type": "array",
           "description": "Bounded list of assigned customer UIDs (up to 100)"
         },
+        "cmsPermissions": {
+          "type": "array",
+          "description": "Optional CMS section permission keys assigned to administrator"
+        },
         "twoFactorEnabled": {
           "type": "boolean"
         },
@@ -136,6 +165,7 @@
         "displayName": { "type": "string", "maxLength": 128 },
         "role": { "type": "string", "enum": ["super_admin", "admin", "support_admin"], "maxLength": 24 },
         "assignedUserIds": { "type": "array" },
+        "cmsPermissions": { "type": "array" },
         "status": { "type": "string", "enum": ["pending", "claimed", "revoked"], "maxLength": 16 },
         "invitedByUid": { "type": "string", "maxLength": 128 },
         "invitedByEmail": { "type": "string", "maxLength": 320 },
@@ -205,13 +235,23 @@
         "description": { "type": "string", "maxLength": 500 },
         "monthlyPriceInr": { "type": "number" },
         "annualPriceInr": { "type": "number" },
+        "planDurationDays": { "type": "number" },
         "toolsIncluded": { "type": "array" },
         "monthlyScanLimit": { "type": "number" },
+        "perToolScanLimits": { "type": "object" },
         "monitoredWebsitesLimit": { "type": "number" },
         "scanHistoryDays": { "type": "number" },
         "reportGenerationLimit": { "type": "number" },
+        "allowedReportFormats": { "type": "array" },
+        "reportRetentionDays": { "type": "number" },
         "teamMembersLimit": { "type": "number" },
+        "advancedAnalysisEnabled": { "type": "boolean" },
+        "historicalComparisonEnabled": { "type": "boolean" },
+        "reportsCenterEnabled": { "type": "boolean" },
+        "monitoringEnabled": { "type": "boolean" },
         "apiAccessEnabled": { "type": "boolean" },
+        "apiRequestLimit": { "type": "number" },
+        "badgeLabel": { "type": "string", "maxLength": 48 },
         "reportAvailability": { "type": "string", "maxLength": 120 },
         "supportLevel": { "type": "string", "maxLength": 120 },
         "highlighted": { "type": "boolean" },
@@ -229,7 +269,7 @@
     },
     "UserSubscription": {
       "title": "UserSubscription",
-      "description": "Customer subscription record linking a user to a pricing plan and billing lifecycle.",
+      "description": "Customer subscription record linking a user to a pricing plan, assignment metadata, and billing lifecycle.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
@@ -238,11 +278,28 @@
         "planId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "planName": { "type": "string", "maxLength": 64 },
         "billingCycle": { "type": "string", "enum": ["monthly", "annual", "manual"], "maxLength": 16 },
-        "status": { "type": "string", "enum": ["active", "expired", "cancelled", "trial", "suspended"], "maxLength": 24 },
+        "status": {
+          "type": "string",
+          "enum": ["free", "active", "pending_payment", "expired", "cancelled", "suspended", "payment_failed"],
+          "maxLength": 24
+        },
+        "source": {
+          "type": "string",
+          "enum": ["free_default", "admin_assigned", "payment"],
+          "maxLength": 24
+        },
         "startDate": { "type": "string", "maxLength": 64 },
+        "expiryDate": { "type": "string", "maxLength": 64 },
         "renewalDate": { "type": "string", "maxLength": 64 },
         "autoRenew": { "type": "boolean" },
+        "assignedByAdminUid": { "type": "string", "maxLength": 128 },
+        "assignedByAdminEmail": { "type": "string", "maxLength": 320 },
+        "assignmentDate": { "type": "string", "maxLength": 64 },
+        "assignmentReason": { "type": "string", "maxLength": 500 },
+        "adminNotes": { "type": "string", "maxLength": 1000 },
         "notes": { "type": "string", "maxLength": 1000 },
+        "lastPaymentId": { "type": "string", "maxLength": 128 },
+        "lastOrderId": { "type": "string", "maxLength": 128 },
         "updatedByEmail": { "type": "string", "maxLength": 320 },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
@@ -447,7 +504,17 @@
         "brandTagline": { "type": "string", "maxLength": 160 },
         "registrationEnabled": { "type": "boolean" },
         "maintenanceMode": { "type": "boolean" },
+        "maintenanceHeading": { "type": "string", "maxLength": 160 },
         "maintenanceMessage": { "type": "string", "maxLength": 500 },
+        "maintenanceReason": { "type": "string", "maxLength": 500 },
+        "maintenanceStartAt": { "type": "string", "maxLength": 64 },
+        "maintenanceEndAt": { "type": "string", "maxLength": 64 },
+        "maintenanceLatestUpdate": { "type": "string", "maxLength": 1000 },
+        "maintenanceProgressPercent": { "type": "number" },
+        "maintenanceRetryLater": { "type": "boolean" },
+        "maintenanceSupportUrl": { "type": "string", "maxLength": 300 },
+        "maintenanceServiceStatuses": { "type": "object" },
+        "maintenanceUpdatedAt": { "type": "string", "maxLength": 64 },
         "enforceEmailVerification": { "type": "boolean" },
         "requireAdmin2FA": { "type": "boolean" },
         "sessionTimeoutMinutes": { "type": "number" },
@@ -475,6 +542,11 @@
         "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "name": { "type": "string", "minLength": 2, "maxLength": 120 },
         "email": { "type": "string", "format": "email", "maxLength": 320 },
+        "category": {
+          "type": "string",
+          "enum": ["General Inquiry", "Technical Support", "Billing", "Partnerships", "Careers", "Security Disclosure"],
+          "maxLength": 40
+        },
         "subject": { "type": "string", "minLength": 3, "maxLength": 200 },
         "message": { "type": "string", "minLength": 10, "maxLength": 4000 },
         "status": { "type": "string", "enum": ["new", "reviewed"], "maxLength": 16 },

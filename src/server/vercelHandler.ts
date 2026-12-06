@@ -11,6 +11,35 @@ async function getApp(): Promise<express.Express> {
   return cachedApp;
 }
 
+function resolveEffectiveUrl(req: IncomingMessage): string {
+  const rawUrl = typeof req.url === 'string' && req.url.trim() ? req.url : '/';
+  const [pathname, search = ''] = rawUrl.split('?');
+  if (pathname !== '/api/index' && pathname !== '/api') {
+    return rawUrl;
+  }
+
+  const candidateHeaders = [
+    req.headers['x-forwarded-uri'],
+    req.headers['x-vercel-original-url'],
+    req.headers['x-invoke-path'],
+    req.headers['x-matched-path'],
+  ];
+  for (const h of candidateHeaders) {
+    const val = Array.isArray(h) ? h[0] : h;
+    if (typeof val === 'string') {
+      const clean = val.trim();
+      if (
+        (clean.startsWith('/api/') && clean !== '/api/index') ||
+        clean === '/sitemap.xml' ||
+        clean === '/robots.txt'
+      ) {
+        return search && !clean.includes('?') ? `${clean}?${search}` : clean;
+      }
+    }
+  }
+  return rawUrl;
+}
+
 export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const rawHeaderId = req.headers['x-request-id'];
   const headerId = Array.isArray(rawHeaderId) ? rawHeaderId[0] : rawHeaderId;
@@ -21,6 +50,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
 
   if (!req.headers['x-request-id']) {
     req.headers['x-request-id'] = requestId;
+  }
+
+  const normalizedUrl = resolveEffectiveUrl(req);
+  if (normalizedUrl !== req.url) {
+    req.url = normalizedUrl;
   }
 
   try {
@@ -34,14 +68,19 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
         }
       };
 
-      res.once('finish', finish);
-      res.once('close', finish);
-      res.once('error', (err) => {
-        if (!settled) {
-          settled = true;
-          reject(err);
-        }
-      });
+      const emitter = res as unknown as {
+        once?: (event: string, cb: (...args: unknown[]) => void) => void;
+      };
+      if (typeof emitter.once === 'function') {
+        emitter.once('finish', finish);
+        emitter.once('close', finish);
+        emitter.once('error', (err) => {
+          if (!settled) {
+            settled = true;
+            reject(err);
+          }
+        });
+      }
 
       app(req as unknown as express.Request, res as unknown as express.Response, (err?: unknown) => {
         if (err && !res.headersSent) {

@@ -32,13 +32,26 @@ import {
 } from './reports/reportJobManager.ts';
 import { createAdminAndPlatformRouter } from './admin/adminRoutes.ts';
 import { createAuthRouter } from './auth/authRoutes.ts';
+import { createCmsRouter } from './cms/cmsRoutes.ts';
+import { buildRobotsTxt, buildSitemapXml } from './cms/cmsService.ts';
+import { createSubscriptionRouter } from './subscriptions/subscriptionRoutes.ts';
 import {
+  assertAiAnalysisAccess,
+  assertAndConsumeReportQuota,
+  commitScanReservation,
+  releaseScanReservation,
+  reserveScanQuota,
+  SubscriptionPolicyError,
+  type ScanQuotaReservation,
+} from './subscriptions/subscriptionService.ts';
+import {
+  findAccountByUid,
   getConfiguredAllowedOrigins,
+  getEffectiveAccountStatus,
   verifyCsrfMiddleware,
 } from './auth/authService.ts';
 import {
   getRuntimeState,
-  getUserOperationalStatus,
   resolveAdminRoleRecord,
 } from './admin/runtimeStore.ts';
 import type {
@@ -90,10 +103,11 @@ function enforcePlatformPolicy(tool?: ScanToolId) {
     const email = req.user?.email;
 
     if (uid) {
-      const status = getUserOperationalStatus(uid);
+      const status = getEffectiveAccountStatus(uid, findAccountByUid(uid));
       if (status === 'suspended') {
         res.status(403).json({
           ok: false,
+          code: 'ACCOUNT_SUSPENDED',
           error: 'Account suspended.',
         });
         return;
@@ -101,6 +115,7 @@ function enforcePlatformPolicy(tool?: ScanToolId) {
       if (status === 'disabled') {
         res.status(403).json({
           ok: false,
+          code: 'ACCOUNT_DISABLED',
           error: 'Account disabled.',
         });
         return;
@@ -121,28 +136,24 @@ function enforcePlatformPolicy(tool?: ScanToolId) {
       }
     }
 
-    // Backend plan entitlement enforcement when user has a synced subscription & plan
     if (tool && uid) {
-      const sub = state.userSubscriptions[uid];
-      if (sub) {
-        if (sub.status === 'suspended' || sub.status === 'expired' || sub.status === 'cancelled') {
-          res.status(403).json({
+      try {
+        const reservation = reserveScanQuota(uid, email, tool);
+        (res.locals as { scanReservation?: ScanQuotaReservation }).scanReservation = reservation;
+        res.on('close', () => {
+          releaseScanReservation(reservation);
+        });
+      } catch (err) {
+        if (err instanceof SubscriptionPolicyError) {
+          res.status(err.statusCode).json({
             ok: false,
-            error: `Your subscription status (${sub.status}) does not permit executing scans. Contact billing or support.`,
+            code: err.code,
+            error: err.message,
           });
           return;
         }
-        const plan = state.plans[sub.planId];
-        if (plan && Array.isArray(plan.toolsIncluded) && plan.toolsIncluded.length > 0) {
-          const toolTitle = TOOL_TITLES[tool];
-          if (!plan.toolsIncluded.includes(toolTitle) && !plan.toolsIncluded.includes(tool)) {
-            res.status(403).json({
-              ok: false,
-              error: `Your active "${plan.name}" plan does not include ${toolTitle}. Upgrade your plan to unlock this scanner.`,
-            });
-            return;
-          }
-        }
+        next(err);
+        return;
       }
     }
 
@@ -225,21 +236,45 @@ export function createApiApp(): express.Express {
     next();
   });
 
-  // Normalize bodies pre-parsed by serverless platforms (e.g. Vercel) before express.json runs
+  // Normalize bodies pre-parsed by serverless platforms (e.g. Vercel) before express.json runs.
+  // Some serverless runtimes define req.body as a getter-only property; Object.defineProperty prevents TypeError.
+  const assignWritableBody = (req: Request, value: unknown): void => {
+    const descriptor = Object.getOwnPropertyDescriptor(req, 'body');
+    if (descriptor && (typeof descriptor.get === 'function' || descriptor.writable === false)) {
+      Object.defineProperty(req, 'body', {
+        value,
+        writable: true,
+        configurable: true,
+        enumerable: true,
+      });
+      return;
+    }
+    try {
+      (req as Request & { body: unknown }).body = value;
+    } catch {
+      Object.defineProperty(req, 'body', {
+        value,
+        writable: true,
+        configurable: true,
+        enumerable: true,
+      });
+    }
+  };
+
   app.use((req: Request, res: Response, next: NextFunction) => {
     const ctxReq = req as RequestWithContext;
-    if (req.readableEnded && req.body !== undefined) {
+    if (req.body !== undefined) {
       if (Buffer.isBuffer(req.body) || typeof req.body === 'string') {
         const rawText = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : req.body;
         ctxReq.rawBody = rawText;
         if (!rawText.trim()) {
-          req.body = {};
+          assignWritableBody(req, {});
           ctxReq._body = true;
           next();
           return;
         }
         try {
-          req.body = JSON.parse(rawText);
+          assignWritableBody(req, JSON.parse(rawText));
         } catch {
           res.status(400).json({
             ok: false,
@@ -248,20 +283,59 @@ export function createApiApp(): express.Express {
           });
           return;
         }
+      } else {
+        assignWritableBody(req, req.body);
       }
+      ctxReq._body = true;
+    } else if (req.readableEnded) {
+      assignWritableBody(req, {});
       ctxReq._body = true;
     }
     next();
   });
 
-  app.use(
-    express.json({
-      limit: '2mb',
-      verify: (req, _res, buf) => {
-        (req as RequestWithContext).rawBody = buf.toString('utf8');
-      },
-    })
-  );
+  const jsonBodyParser = express.json({
+    limit: '2mb',
+    verify: (req, _res, buf) => {
+      (req as RequestWithContext).rawBody = buf.toString('utf8');
+    },
+  });
+
+  const UPLOAD_ROUTE_PATHS = new Set([
+    '/api/cms/careers/apply',
+    '/api/cms/security/report',
+    '/api/admin/cms/media',
+  ]);
+
+  app.use((req: Request, res: Response, next: NextFunction) => {
+    const ctxReq = req as RequestWithContext;
+    if (ctxReq._body || req.readableEnded || UPLOAD_ROUTE_PATHS.has(req.path)) {
+      next();
+      return;
+    }
+    jsonBodyParser(req, res, next);
+  });
+
+  // Dynamic SEO endpoints (served cleanly in both Express local/dev and Vercel rewrites)
+  const resolveSeoOrigin = (req: Request): string => {
+    const configured = process.env.APP_URL?.trim();
+    if (configured && /^https?:\/\//i.test(configured)) {
+      return configured.replace(/\/+$/, '');
+    }
+    return resolveRequestHostOrigin(req) || 'https://meshpilot.vercel.app';
+  };
+
+  app.get('/sitemap.xml', (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(buildSitemapXml(resolveSeoOrigin(req)));
+  });
+
+  app.get('/robots.txt', (req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.send(buildRobotsTxt(resolveSeoOrigin(req)));
+  });
 
   // Public health endpoint
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -277,6 +351,12 @@ export function createApiApp(): express.Express {
 
   // Authentication, Sessions, Recovery, Verification & Cookie Workspace APIs
   app.use('/api', createAuthRouter());
+
+  // Subscription, Entitlement, Checkout, Invoice, Monitoring & Plan Management APIs
+  app.use('/api', createSubscriptionRouter());
+
+  // Public CMS, Company, Learning Centre, & Admin Content Management APIs
+  app.use('/api', createCmsRouter());
 
   // Admin RBAC, Platform Status, Coupons, Razorpay Webhook, Health & Config APIs
   app.use('/api', createAdminAndPlatformRouter());
@@ -346,13 +426,14 @@ export function createApiApp(): express.Express {
   const openportLimiter = createRateLimiter('openport');
   const aiLimiter = createRateLimiter('ai');
 
-  // 8 Independent Diagnostic Scan Routes (policy + telemetry wrapped)
+  // 8 Independent Diagnostic Scan Routes (policy + atomic quota reservation + telemetry wrapped)
   app.post(
     '/api/scan/dns',
     requireAuth,
     enforcePlatformPolicy('dns'),
     standardLimiter,
     async (req: AuthRequest, res: Response, next: NextFunction) => {
+      const reservation = (res.locals as { scanReservation?: ScanQuotaReservation }).scanReservation;
       try {
         const result = await runWithScanTelemetryContext(
           {
@@ -363,8 +444,10 @@ export function createApiApp(): express.Express {
           },
           () => runDnsScan(req.body?.target, req.body?.options)
         );
+        if (reservation) commitScanReservation(reservation);
         res.json(result);
       } catch (err) {
+        if (reservation) releaseScanReservation(reservation);
         next(err);
       }
     }
@@ -376,6 +459,7 @@ export function createApiApp(): express.Express {
     enforcePlatformPolicy('status'),
     standardLimiter,
     async (req: AuthRequest, res: Response, next: NextFunction) => {
+      const reservation = (res.locals as { scanReservation?: ScanQuotaReservation }).scanReservation;
       try {
         const result = await runWithScanTelemetryContext(
           {
@@ -386,8 +470,10 @@ export function createApiApp(): express.Express {
           },
           () => runSiteStatusScan(req.body?.target, req.body?.options)
         );
+        if (reservation) commitScanReservation(reservation);
         res.json(result);
       } catch (err) {
+        if (reservation) releaseScanReservation(reservation);
         next(err);
       }
     }
@@ -399,6 +485,7 @@ export function createApiApp(): express.Express {
     enforcePlatformPolicy('redirect'),
     standardLimiter,
     async (req: AuthRequest, res: Response, next: NextFunction) => {
+      const reservation = (res.locals as { scanReservation?: ScanQuotaReservation }).scanReservation;
       try {
         const result = await runWithScanTelemetryContext(
           {
@@ -409,8 +496,10 @@ export function createApiApp(): express.Express {
           },
           () => runRedirectScan(req.body?.target, req.body?.options)
         );
+        if (reservation) commitScanReservation(reservation);
         res.json(result);
       } catch (err) {
+        if (reservation) releaseScanReservation(reservation);
         next(err);
       }
     }
@@ -422,6 +511,7 @@ export function createApiApp(): express.Express {
     enforcePlatformPolicy('brokenlink'),
     standardLimiter,
     async (req: AuthRequest, res: Response, next: NextFunction) => {
+      const reservation = (res.locals as { scanReservation?: ScanQuotaReservation }).scanReservation;
       try {
         const result = await runWithScanTelemetryContext(
           {
@@ -432,8 +522,10 @@ export function createApiApp(): express.Express {
           },
           () => runBrokenLinkScan(req.body?.target, req.body?.options)
         );
+        if (reservation) commitScanReservation(reservation);
         res.json(result);
       } catch (err) {
+        if (reservation) releaseScanReservation(reservation);
         next(err);
       }
     }
@@ -445,6 +537,7 @@ export function createApiApp(): express.Express {
     enforcePlatformPolicy('openport'),
     openportLimiter,
     async (req: AuthRequest, res: Response, next: NextFunction) => {
+      const reservation = (res.locals as { scanReservation?: ScanQuotaReservation }).scanReservation;
       try {
         const result = await runWithScanTelemetryContext(
           {
@@ -455,8 +548,10 @@ export function createApiApp(): express.Express {
           },
           () => runPortScan(req.body?.target, req.body?.authorizationConfirmed, req.body?.options)
         );
+        if (reservation) commitScanReservation(reservation);
         res.json(result);
       } catch (err) {
+        if (reservation) releaseScanReservation(reservation);
         next(err);
       }
     }
@@ -468,6 +563,7 @@ export function createApiApp(): express.Express {
     enforcePlatformPolicy('tls'),
     standardLimiter,
     async (req: AuthRequest, res: Response, next: NextFunction) => {
+      const reservation = (res.locals as { scanReservation?: ScanQuotaReservation }).scanReservation;
       try {
         const result = await runWithScanTelemetryContext(
           {
@@ -478,8 +574,10 @@ export function createApiApp(): express.Express {
           },
           () => runTlsScan(req.body?.target, req.body?.options)
         );
+        if (reservation) commitScanReservation(reservation);
         res.json(result);
       } catch (err) {
+        if (reservation) releaseScanReservation(reservation);
         next(err);
       }
     }
@@ -491,6 +589,7 @@ export function createApiApp(): express.Express {
     enforcePlatformPolicy('ping'),
     standardLimiter,
     async (req: AuthRequest, res: Response, next: NextFunction) => {
+      const reservation = (res.locals as { scanReservation?: ScanQuotaReservation }).scanReservation;
       try {
         const result = await runWithScanTelemetryContext(
           {
@@ -501,8 +600,10 @@ export function createApiApp(): express.Express {
           },
           () => runPingScan(req.body?.target, req.body?.options)
         );
+        if (reservation) commitScanReservation(reservation);
         res.json(result);
       } catch (err) {
+        if (reservation) releaseScanReservation(reservation);
         next(err);
       }
     }
@@ -514,6 +615,7 @@ export function createApiApp(): express.Express {
     enforcePlatformPolicy('loadtime'),
     standardLimiter,
     async (req: AuthRequest, res: Response, next: NextFunction) => {
+      const reservation = (res.locals as { scanReservation?: ScanQuotaReservation }).scanReservation;
       try {
         const result = await runWithScanTelemetryContext(
           {
@@ -524,8 +626,10 @@ export function createApiApp(): express.Express {
           },
           () => runLoadTimeScan(req.body?.target, req.body?.options)
         );
+        if (reservation) commitScanReservation(reservation);
         res.json(result);
       } catch (err) {
+        if (reservation) releaseScanReservation(reservation);
         next(err);
       }
     }
@@ -570,6 +674,16 @@ export function createApiApp(): express.Express {
           error: 'Invalid report job payload. Valid scanId, tool, target, format, and normalized telemetry are required.',
         });
         return;
+      }
+
+      try {
+        assertAndConsumeReportQuota(uid, req.user?.email, format);
+      } catch (err) {
+        if (err instanceof SubscriptionPolicyError) {
+          res.status(err.statusCode).json({ ok: false, code: err.code, error: err.message });
+          return;
+        }
+        throw err;
       }
 
       const jobStatus = enqueueReportJob(
@@ -640,7 +754,7 @@ export function createApiApp(): express.Express {
     res.json({ ok: true });
   });
 
-  // Server-side Gemini Intelligence Routes
+  // Server-side Gemini Intelligence Routes (Subscription-gated)
   app.post(
     '/api/ai/analyze',
     requireAuth,
@@ -648,6 +762,7 @@ export function createApiApp(): express.Express {
     aiLimiter,
     async (req: AuthRequest, res: Response, next: NextFunction) => {
       try {
+        assertAiAnalysisAccess(req.user!.uid, req.user?.email);
         const { tool, target, normalized, summary } = req.body ?? {};
         if (!VALID_TOOLS.has(tool) || typeof target !== 'string' || !normalized || typeof summary !== 'string') {
           res.status(400).json({ ok: false, error: 'Invalid scan payload for AI analysis.' });
@@ -668,6 +783,7 @@ export function createApiApp(): express.Express {
     aiLimiter,
     async (req: AuthRequest, res: Response, next: NextFunction) => {
       try {
+        assertAiAnalysisAccess(req.user!.uid, req.user?.email);
         const { tool, target, summary, findingsCount } = req.body ?? {};
         if (!VALID_TOOLS.has(tool) || typeof target !== 'string' || typeof summary !== 'string') {
           res.status(400).json({ ok: false, error: 'Invalid scan payload for triage.' });
@@ -697,6 +813,15 @@ export function createApiApp(): express.Express {
     const requestId = (req as RequestWithContext).requestId || 'unknown';
     const endpoint = req.originalUrl || req.path;
 
+    if (err instanceof SubscriptionPolicyError) {
+      res.status(err.statusCode).json({
+        ok: false,
+        code: err.code,
+        error: err.message,
+        requestId,
+      });
+      return;
+    }
     if (err instanceof TargetValidationError) {
       res.status(err.statusCode).json({ ok: false, error: err.message, requestId });
       return;

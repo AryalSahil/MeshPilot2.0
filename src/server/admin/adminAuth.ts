@@ -8,11 +8,15 @@ import {
   resolveAdminRoleRecord,
   ROOT_SUPER_ADMIN_EMAIL,
 } from './runtimeStore.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import {
   clearAuthFailures,
   findAccountByEmail,
   findAccountByUid,
   getEffectiveAccountStatus,
+  getUidRevokedBeforeMs,
   hashPassword,
   normalizeEmail,
   recordAuthFailure,
@@ -22,7 +26,31 @@ import {
 } from '../auth/authService.ts';
 import { logger } from '../lib/logger.ts';
 
-const EPHEMERAL_SESSION_SECRET = crypto.randomBytes(32).toString('hex');
+const ADMIN_FALLBACK_SECRET_PATH = process.env.VERCEL
+  ? path.join(os.tmpdir(), '.meshpilot-admin-secret')
+  : path.resolve(process.cwd(), '.meshpilot-admin-secret');
+
+function loadOrGenerateAdminFallbackSecret(): string {
+  try {
+    if (fs.existsSync(ADMIN_FALLBACK_SECRET_PATH)) {
+      const existing = fs.readFileSync(ADMIN_FALLBACK_SECRET_PATH, 'utf8').trim();
+      if (/^[a-f0-9]{64}$/i.test(existing)) {
+        return existing;
+      }
+    }
+  } catch {
+    // Fallback to generating a fresh secret
+  }
+  const generated = crypto.randomBytes(32).toString('hex');
+  try {
+    fs.writeFileSync(ADMIN_FALLBACK_SECRET_PATH, generated, { encoding: 'utf8', mode: 0o600 });
+  } catch {
+    // Ignore read-only filesystem errors
+  }
+  return generated;
+}
+
+const EPHEMERAL_SESSION_SECRET = loadOrGenerateAdminFallbackSecret();
 
 function getSessionSecret(): string {
   return process.env.ADMIN_SESSION_SECRET?.trim() || EPHEMERAL_SESSION_SECRET;
@@ -262,6 +290,10 @@ export function verifyAdminSessionToken(token: string): AdminSessionPayload | nu
     const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8')) as AdminSessionPayload;
     if (!parsed.uid || !parsed.email || !parsed.role || !parsed.exp) return null;
     if (parsed.exp < Math.floor(Date.now() / 1000)) return null;
+    const revokedBeforeMs = getUidRevokedBeforeMs(parsed.uid);
+    if (revokedBeforeMs > 0 && (!parsed.iat || parsed.iat * 1000 <= revokedBeforeMs)) {
+      return null;
+    }
     return parsed;
   } catch {
     return null;

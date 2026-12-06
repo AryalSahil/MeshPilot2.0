@@ -50,17 +50,21 @@ export class ErrorBoundary extends Component<Props, State> {
       }
 
       return (
-        <div className="min-h-screen bg-[#090E1A] text-slate-100 flex items-center justify-center p-6">
-          <div className="max-w-lg w-full bg-[#111827] border border-red-900/60 rounded-xl p-6 space-y-4">
-            <div className="flex items-center gap-3 text-red-400">
-              <AlertTriangle className="w-5 h-5 shrink-0" />
-              <h2 className="text-lg font-semibold">Application Recovery Required</h2>
+        <div className="min-h-screen bg-[#F7F7F7] text-[#111111] flex items-center justify-center p-6">
+          <div className="max-w-lg w-full bg-white border border-[#E5E5E5] rounded-2xl p-7 space-y-4 shadow-[0_12px_36px_rgba(0,0,0,0.06)]">
+            <div className="flex items-center gap-3 text-black">
+              <div className="w-9 h-9 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] flex items-center justify-center shrink-0">
+                <AlertTriangle className="w-4 h-4 text-black" />
+              </div>
+              <h2 className="text-lg font-semibold tracking-tight text-black">
+                Application Recovery Required
+              </h2>
             </div>
-            <p className="text-sm text-slate-300 leading-relaxed break-words">{friendly}</p>
+            <p className="text-sm text-[#666666] leading-relaxed break-words">{friendly}</p>
             <button
               type="button"
               onClick={this.handleReset}
-              className="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg bg-black hover:bg-[#222222] text-white transition-colors cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
               Reload Workspace

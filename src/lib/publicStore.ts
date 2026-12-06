@@ -8,131 +8,13 @@ import {
   where,
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase.ts';
+import {
+  DEFAULT_PRICING_PLANS,
+  resolvePlanDefaults,
+} from '../shared/subscriptionPlans.ts';
 import type { ContactSubmission, PricingPlan } from '../shared/types.ts';
 
-export const DEFAULT_PRICING_PLANS: PricingPlan[] = [
-  {
-    id: 'plan_free',
-    name: 'Free',
-    audience: 'For individual developers & testing',
-    monthlyPriceInr: 0,
-    annualPriceInr: 0,
-    toolsIncluded: [
-      'DNS Records',
-      'Site Status',
-      'Redirect Check',
-      'TLS Scan',
-      'Ping',
-    ],
-    monthlyScanLimit: 50,
-    monitoredWebsitesLimit: 2,
-    scanHistoryDays: 7,
-    reportAvailability: 'On-screen diagnostic views',
-    supportLevel: 'Documentation & Community',
-    highlighted: false,
-    sortOrder: 1,
-    active: true,
-  },
-  {
-    id: 'plan_starter',
-    name: 'Starter',
-    audience: 'For solo website owners & makers',
-    monthlyPriceInr: 299,
-    annualPriceInr: 249,
-    toolsIncluded: [
-      'DNS Records',
-      'Site Status',
-      'Redirect Check',
-      'Broken Link Check',
-      'TLS Scan',
-      'Ping',
-      'Load Time',
-    ],
-    monthlyScanLimit: 300,
-    monitoredWebsitesLimit: 5,
-    scanHistoryDays: 30,
-    reportAvailability: 'History comparison & raw JSON',
-    supportLevel: 'Email support (48h response)',
-    highlighted: false,
-    sortOrder: 2,
-    active: true,
-  },
-  {
-    id: 'plan_pro',
-    name: 'Pro',
-    audience: 'For IT professionals & growing teams',
-    monthlyPriceInr: 699,
-    annualPriceInr: 579,
-    toolsIncluded: [
-      'DNS Records',
-      'Site Status',
-      'Redirect Check',
-      'Broken Link Check',
-      'Open Port Scanner',
-      'TLS Scan',
-      'Ping',
-      'Load Time',
-    ],
-    monthlyScanLimit: 1200,
-    monitoredWebsitesLimit: 20,
-    scanHistoryDays: 90,
-    reportAvailability: 'Full history comparison & AI posture notes',
-    supportLevel: 'Priority email support (24h)',
-    highlighted: true,
-    sortOrder: 3,
-    active: true,
-  },
-  {
-    id: 'plan_business',
-    name: 'Business',
-    audience: 'For high-uptime commercial operations',
-    monthlyPriceInr: 1499,
-    annualPriceInr: 1249,
-    toolsIncluded: [
-      'DNS Records',
-      'Site Status',
-      'Redirect Check',
-      'Broken Link Check',
-      'Open Port Scanner',
-      'TLS Scan',
-      'Ping',
-      'Load Time',
-    ],
-    monthlyScanLimit: 4000,
-    monitoredWebsitesLimit: 60,
-    scanHistoryDays: 180,
-    reportAvailability: 'Full audit trail & executive summaries',
-    supportLevel: 'Priority engineering support',
-    highlighted: false,
-    sortOrder: 4,
-    active: true,
-  },
-  {
-    id: 'plan_agency',
-    name: 'Agency',
-    audience: 'For digital agencies & MSPs',
-    monthlyPriceInr: 2999,
-    annualPriceInr: 2499,
-    toolsIncluded: [
-      'DNS Records',
-      'Site Status',
-      'Redirect Check',
-      'Broken Link Check',
-      'Open Port Scanner',
-      'TLS Scan',
-      'Ping',
-      'Load Time',
-    ],
-    monthlyScanLimit: 12000,
-    monitoredWebsitesLimit: 200,
-    scanHistoryDays: 365,
-    reportAvailability: 'Multi-target audit archive & AI posture notes',
-    supportLevel: 'Dedicated support channel',
-    highlighted: false,
-    sortOrder: 5,
-    active: true,
-  },
-];
+export { DEFAULT_PRICING_PLANS };
 
 export async function fetchPricingPlans(): Promise<{ plans: PricingPlan[]; source: 'database' | 'default' }> {
   const path = 'pricingPlans';
@@ -143,7 +25,7 @@ export async function fetchPricingPlans(): Promise<{ plans: PricingPlan[]; sourc
       return { plans: DEFAULT_PRICING_PLANS, source: 'default' };
     }
     const plans = snap.docs
-      .map((d) => d.data() as PricingPlan)
+      .map((d) => resolvePlanDefaults(d.data() as PricingPlan))
       .sort((a, b) => (a.sortOrder ?? 99) - (b.sortOrder ?? 99));
     return { plans, source: 'database' };
   } catch (error) {

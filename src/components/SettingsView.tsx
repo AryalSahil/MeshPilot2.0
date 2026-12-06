@@ -4,7 +4,6 @@ import {
   CreditCard,
   Database,
   Globe,
-  Loader2,
   MessageSquare,
   Plus,
   RefreshCw,
@@ -13,38 +12,55 @@ import {
   Shield,
   ShieldCheck,
   Trash2,
-  X,
   XCircle,
 } from 'lucide-react';
 import { fetchAdminAuthStatus } from '../lib/adminApiClient.ts';
 import {
   addTicketReply,
-  createMonitoredWebsiteRecord,
   createSupportTicket,
-  deleteMonitoredWebsiteRecord,
   fetchTicketReplies,
-  subscribeMyMonitoredWebsites,
   subscribeMySupportTickets,
   updateSupportTicketAdmin,
 } from '../lib/adminStore.ts';
-import { fetchSystemStatus } from '../lib/apiClient.ts';
+import {
+  addMyMonitoredWebsite,
+  createMyTicketApi,
+  deleteMyMonitoredWebsite,
+  fetchMyMonitoredWebsites,
+  fetchMyTicketRepliesApi,
+  fetchMyTicketsApi,
+  fetchSystemStatus,
+  replyMyTicketApi,
+  updateMyTicketStatusApi,
+} from '../lib/apiClient.ts';
 import { auth, testFirestoreConnection } from '../lib/firebase.ts';
 import {
   addAuthorizedTarget,
   removeAuthorizedTarget,
   timestampToMillis,
 } from '../lib/firestoreStore.ts';
+import { formatSubscriptionStatusLabel } from '../shared/subscriptionPlans.ts';
 import type {
   ApiUsageSummary,
   AuthorizedTarget,
+  EntitlementSnapshot,
   MonitoredWebsiteRecord,
-  ScanToolId,
   SupportTicketRecord,
   SupportTicketReplyRecord,
   SystemSettingsStatus,
   TicketPriority,
   UserSubscriptionRecord,
 } from '../shared/types.ts';
+import { PremiumBadge } from './PremiumBadge.tsx';
+import {
+  MP_INPUT_CLASS,
+  MP_SELECT_CLASS,
+  MpBadge,
+  MpButton,
+  MpCard,
+  MpModal,
+  MpSkeleton,
+} from './ui/MonochromePrimitives.tsx';
 
 const ROOT_ADMIN_EMAIL = 'sahil265064@gmail.com';
 
@@ -55,6 +71,8 @@ interface SettingsViewProps {
   apiUsage: ApiUsageSummary | null;
   authorizedTargets: AuthorizedTarget[];
   subscription?: UserSubscriptionRecord | null;
+  entitlement?: EntitlementSnapshot | null;
+  onRefreshEntitlement?: () => Promise<void>;
   onOpenAdminPortal?: () => void;
   onViewPlans?: () => void;
 }
@@ -66,6 +84,8 @@ export function SettingsView({
   apiUsage,
   authorizedTargets,
   subscription = null,
+  entitlement = null,
+  onRefreshEntitlement,
   onOpenAdminPortal,
   onViewPlans,
 }: SettingsViewProps) {
@@ -150,22 +170,52 @@ export function SettingsView({
   }, [userEmail]);
 
   useEffect(() => {
-    if (!userId || !auth.currentUser) return;
-    const unsubSites = subscribeMyMonitoredWebsites(
-      userId,
-      (list) => setMonitoredSites(list),
-      () => {}
-    );
+    if (!userId) return;
+    let active = true;
+    void fetchMyMonitoredWebsites()
+      .then((res) => {
+        if (active) setMonitoredSites(res.websites);
+      })
+      .catch(() => {});
+
+    void fetchMyTicketsApi()
+      .then((list) => {
+        if (!active) return;
+        setTickets((prev) => {
+          const map = new Map<string, SupportTicketRecord>();
+          for (const t of prev) map.set(t.id, t);
+          for (const t of list) map.set(t.id, t);
+          return Array.from(map.values()).sort(
+            (a, b) => timestampToMillis(b.updatedAt) - timestampToMillis(a.updatedAt)
+          );
+        });
+      })
+      .catch(() => {});
+
+    if (!auth.currentUser) {
+      return () => {
+        active = false;
+      };
+    }
+
     const unsubTickets = subscribeMySupportTickets(
       userId,
       (list) => {
-        setTickets(list);
-        setActiveTicket((curr) => (curr ? list.find((t) => t.id === curr.id) ?? curr : null));
+        setTickets((prev) => {
+          const map = new Map<string, SupportTicketRecord>();
+          for (const t of prev) map.set(t.id, t);
+          for (const t of list) map.set(t.id, t);
+          const merged = Array.from(map.values()).sort(
+            (a, b) => timestampToMillis(b.updatedAt) - timestampToMillis(a.updatedAt)
+          );
+          setActiveTicket((curr) => (curr ? merged.find((t) => t.id === curr.id) ?? curr : null));
+          return merged;
+        });
       },
       () => {}
     );
     return () => {
-      unsubSites();
+      active = false;
       unsubTickets();
     };
   }, [userId]);
@@ -180,21 +230,31 @@ export function SettingsView({
     setAddingSite(true);
     setSiteNotice(null);
     try {
-      await createMonitoredWebsiteRecord({
-        userId,
-        userEmail: userEmail || undefined,
+      const created = await addMyMonitoredWebsite({
         domain: clean,
         label: siteLabel.trim() || clean,
         scheduleFrequency: siteSchedule,
-        associatedTools: ['status', 'tls', 'dns'] as ScanToolId[],
       });
+      setMonitoredSites((prev) => [created, ...prev]);
       setSiteDomain('');
       setSiteLabel('');
       setSiteNotice(`Registered ${clean} for ${siteSchedule} monitoring.`);
+      await onRefreshEntitlement?.();
     } catch (err) {
       setSiteNotice(err instanceof Error ? err.message : 'Unable to register monitored website.');
     } finally {
       setAddingSite(false);
+    }
+  };
+
+  const handleDeleteMonitoredSite = async (siteId: string) => {
+    setSiteNotice(null);
+    try {
+      await deleteMyMonitoredWebsite(siteId);
+      setMonitoredSites((prev) => prev.filter((s) => s.id !== siteId));
+      await onRefreshEntitlement?.();
+    } catch (err) {
+      setSiteNotice(err instanceof Error ? err.message : 'Unable to remove monitored website.');
     }
   };
 
@@ -204,15 +264,24 @@ export function SettingsView({
     setCreatingTicket(true);
     setTicketNotice(null);
     try {
-      await createSupportTicket({
-        userId,
-        userEmail: userEmail || 'customer@meshpilot.io',
-        userName: userName || userEmail?.split('@')[0] || 'Customer',
+      const created = await createMyTicketApi({
         subject: ticketSubject.trim(),
         category: ticketCategory,
         priority: ticketPriority,
         description: ticketDescription.trim(),
       });
+      if (auth.currentUser) {
+        void createSupportTicket({
+          userId,
+          userEmail: userEmail || 'customer@meshpilot.io',
+          userName: userName || userEmail?.split('@')[0] || 'Customer',
+          subject: ticketSubject.trim(),
+          category: ticketCategory,
+          priority: ticketPriority,
+          description: ticketDescription.trim(),
+        }).catch(() => {});
+      }
+      setTickets((prev) => [created, ...prev.filter((t) => t.id !== created.id)]);
       setTicketSubject('');
       setTicketDescription('');
       setTicketNotice('Support ticket opened. Our team will respond in this thread.');
@@ -228,8 +297,18 @@ export function SettingsView({
     setReplyDraft('');
     setLoadingReplies(true);
     try {
-      const list = await fetchTicketReplies(t.id, true);
-      setTicketReplies(list);
+      const [serverList, fsList] = await Promise.all([
+        fetchMyTicketRepliesApi(t.id).catch(() => []),
+        auth.currentUser ? fetchTicketReplies(t.id, true).catch(() => []) : Promise.resolve([]),
+      ]);
+      const combined = new Map<string, SupportTicketReplyRecord>();
+      for (const r of fsList) combined.set(r.id, r);
+      for (const r of serverList) combined.set(r.id, r);
+      setTicketReplies(
+        Array.from(combined.values()).sort(
+          (a, b) => timestampToMillis(a.createdAt) - timestampToMillis(b.createdAt)
+        )
+      );
     } catch {
       setTicketReplies([]);
     } finally {
@@ -242,19 +321,26 @@ export function SettingsView({
     if (!activeTicket || !replyDraft.trim()) return;
     setSendingReply(true);
     try {
-      await addTicketReply({
-        ticketId: activeTicket.id,
-        authorUid: userId,
-        authorEmail: userEmail || 'customer@meshpilot.io',
-        authorName: userName || userEmail?.split('@')[0] || 'Customer',
-        authorRole: 'customer',
-        message: replyDraft.trim(),
-        isInternal: false,
-        nextStatus: activeTicket.status === 'Closed' ? 'Open' : undefined,
-      });
+      const msg = replyDraft.trim();
+      const res = await replyMyTicketApi(activeTicket.id, msg);
+      if (auth.currentUser) {
+        void addTicketReply({
+          ticketId: activeTicket.id,
+          authorUid: userId,
+          authorEmail: userEmail || 'customer@meshpilot.io',
+          authorName: userName || userEmail?.split('@')[0] || 'Customer',
+          authorRole: 'customer',
+          message: msg,
+          isInternal: false,
+          nextStatus: activeTicket.status === 'Closed' ? 'Open' : undefined,
+        }).catch(() => {});
+      }
       setReplyDraft('');
-      const refreshed = await fetchTicketReplies(activeTicket.id, true);
-      setTicketReplies(refreshed);
+      setActiveTicket(res.ticket);
+      setTickets((prev) => prev.map((item) => (item.id === res.ticket.id ? res.ticket : item)));
+      setTicketReplies((prev) => [...prev.filter((r) => r.id !== res.reply.id), res.reply]);
+    } catch (err) {
+      setTicketNotice(err instanceof Error ? err.message : 'Unable to send reply.');
     } finally {
       setSendingReply(false);
     }
@@ -262,7 +348,16 @@ export function SettingsView({
 
   const handleToggleCloseTicket = async (t: SupportTicketRecord) => {
     const nextStatus = t.status === 'Closed' ? 'Open' : 'Closed';
-    await updateSupportTicketAdmin(t.id, { status: nextStatus });
+    try {
+      const updated = await updateMyTicketStatusApi(t.id, nextStatus);
+      if (auth.currentUser) {
+        void updateSupportTicketAdmin(t.id, { status: nextStatus }).catch(() => {});
+      }
+      setTickets((prev) => prev.map((item) => (item.id === updated.id ? updated : item)));
+      setActiveTicket((curr) => (curr && curr.id === updated.id ? updated : curr));
+    } catch (err) {
+      setTicketNotice(err instanceof Error ? err.message : 'Unable to update ticket status.');
+    }
   };
 
   const handleAddTarget = async (e: React.FormEvent) => {
@@ -293,89 +388,87 @@ export function SettingsView({
   return (
     <div className="space-y-6">
       {/* Connection & Health Status */}
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 sm:p-6 space-y-5">
+      <MpCard className="p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-slate-100">
+            <h2 className="text-base font-semibold text-black">
               System Health & API Connectivity
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-[#666666] mt-0.5">
               Live status of backend services, Geekflare integration, and Firestore persistence
             </p>
           </div>
-          <button
+          <MpButton
             type="button"
+            variant="outline"
+            size="xs"
+            loading={probing}
+            disabled={loadingStatus}
             onClick={() => void loadStatus(true)}
-            disabled={probing || loadingStatus}
-            className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors whitespace-nowrap shrink-0"
           >
-            {probing ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <RefreshCw className="w-3.5 h-3.5" />
-            )}
+            {!probing && <RefreshCw className="w-3.5 h-3.5" />}
             <span>Test Live API Connection</span>
-          </button>
+          </MpButton>
         </div>
 
         {statusError && (
-          <div className="p-3.5 rounded-lg bg-red-950/30 border border-red-900/50 text-xs text-red-300">
+          <div className="p-3.5 rounded-lg bg-[#F7F7F7] border border-black text-xs text-[#111111]">
             {statusError}
           </div>
         )}
 
         {loadingStatus && !status ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="h-24 rounded-xl bg-slate-800/60 animate-pulse" />
-            <div className="h-24 rounded-xl bg-slate-800/60 animate-pulse" />
-            <div className="h-24 rounded-xl bg-slate-800/60 animate-pulse" />
+            <MpSkeleton className="h-24" />
+            <MpSkeleton className="h-24" />
+            <MpSkeleton className="h-24" />
           </div>
         ) : status ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="p-4 rounded-xl bg-[#090E1A] border border-slate-800/80 space-y-2">
-              <div className="flex items-center gap-2 text-xs text-slate-400">
-                <Server className="w-3.5 h-3.5 text-slate-500" />
+            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-2">
+              <div className="flex items-center gap-2 text-xs text-[#666666]">
+                <Server className="w-3.5 h-3.5 text-[#888888]" />
                 <span>Backend Server</span>
               </div>
-              <div className="flex items-center gap-2 text-sm font-semibold text-emerald-400">
+              <div className="flex items-center gap-2 text-sm font-semibold text-black">
                 <CheckCircle2 className="w-4 h-4" />
                 <span>Healthy & Authenticated</span>
               </div>
-              <div className="text-xs text-slate-500 font-mono tabular-nums">
+              <div className="text-xs text-[#888888] font-mono tabular-nums">
                 {new Date(status.serverTimestamp).toLocaleTimeString()}
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-[#090E1A] border border-slate-800/80 space-y-2">
-              <div className="flex items-center gap-2 text-xs text-slate-400">
-                <ShieldCheck className="w-3.5 h-3.5 text-slate-500" />
+            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-2">
+              <div className="flex items-center gap-2 text-xs text-[#666666]">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#888888]" />
                 <span>Geekflare API Key</span>
               </div>
               {status.geekflareConfigured ? (
-                <div className="flex items-center gap-2 text-sm font-semibold text-emerald-400">
+                <div className="flex items-center gap-2 text-sm font-semibold text-black">
                   <CheckCircle2 className="w-4 h-4" />
                   <span>Configured ({status.geekflareMaskedKey})</span>
                 </div>
               ) : (
-                <div className="flex items-center gap-2 text-sm font-semibold text-amber-400">
+                <div className="flex items-center gap-2 text-sm font-semibold text-[#666666]">
                   <XCircle className="w-4 h-4" />
                   <span>Not Configured in Secrets</span>
                 </div>
               )}
-              <div className="text-xs text-slate-400">
+              <div className="text-xs text-[#666666]">
                 {status.geekflareReachabilityMessage ||
                   'Secret key remains strictly isolated on the backend server.'}
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-[#090E1A] border border-slate-800/80 space-y-2">
-              <div className="flex items-center gap-2 text-xs text-slate-400">
-                <Database className="w-3.5 h-3.5 text-slate-500" />
+            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-2">
+              <div className="flex items-center gap-2 text-xs text-[#666666]">
+                <Database className="w-3.5 h-3.5 text-[#888888]" />
                 <span>Database Connection</span>
               </div>
               <div
                 className={`flex items-center gap-2 text-sm font-semibold ${
-                  dbStatus?.ok ? 'text-emerald-400' : 'text-red-400'
+                  dbStatus?.ok ? 'text-black' : 'text-[#666666]'
                 }`}
               >
                 {dbStatus?.ok ? (
@@ -385,76 +478,76 @@ export function SettingsView({
                 )}
                 <span>{dbStatus?.ok ? 'Firestore Connected' : 'Firestore Offline'}</span>
               </div>
-              <div className="text-xs text-slate-400">
+              <div className="text-xs text-[#666666]">
                 {dbStatus?.message || 'Real-time scan persistence active'}
               </div>
             </div>
           </div>
         ) : null}
-      </section>
+      </MpCard>
 
       {/* Application Limits & API Credit Usage */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 sm:p-6 space-y-4">
-          <h3 className="text-sm font-semibold text-slate-100">
+        <MpCard className="p-5 sm:p-6 space-y-4">
+          <h3 className="text-sm font-semibold text-black">
             Scan Limits & Security Controls
           </h3>
           {status && (
-            <div className="divide-y divide-slate-800/60 text-xs">
+            <div className="divide-y divide-[#E5E5E5] text-xs">
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-slate-400">Standard Scan Rate Limit</span>
-                <span className="font-mono text-slate-200 tabular-nums">
+                <span className="text-[#666666]">Standard Scan Rate Limit</span>
+                <span className="font-mono text-black tabular-nums">
                   {status.rateLimits.standardPerMinute} requests / min
                 </span>
               </div>
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-slate-400">Open Port Scanner Rate Limit</span>
-                <span className="font-mono text-slate-200 tabular-nums">
+                <span className="text-[#666666]">Open Port Scanner Rate Limit</span>
+                <span className="font-mono text-black tabular-nums">
                   {status.rateLimits.portScanPerMinute} requests / min
                 </span>
               </div>
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-slate-400">Upstream Request Timeout</span>
-                <span className="font-mono text-slate-200 tabular-nums">
+                <span className="text-[#666666]">Upstream Request Timeout</span>
+                <span className="font-mono text-black tabular-nums">
                   {Math.round(status.rateLimits.requestTimeoutMs / 1000)}s
                 </span>
               </div>
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-slate-400">SSRF & Private IP Guard</span>
-                <span className="text-emerald-400 font-medium">
+                <span className="text-[#666666]">SSRF & Private IP Guard</span>
+                <span className="text-black font-semibold">
                   {status.securityControls.ssrfProtection ? 'Enforced' : 'Disabled'}
                 </span>
               </div>
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-slate-400">Firebase Token Verification</span>
-                <span className="text-emerald-400 font-medium">
+                <span className="text-[#666666]">Firebase Token Verification</span>
+                <span className="text-black font-semibold">
                   {status.securityControls.firebaseTokenVerification ? 'Enforced' : 'Disabled'}
                 </span>
               </div>
             </div>
           )}
-        </section>
+        </MpCard>
 
-        <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 sm:p-6 space-y-4">
-          <h3 className="text-sm font-semibold text-slate-100">API Usage & Credit Tracking</h3>
+        <MpCard className="p-5 sm:p-6 space-y-4">
+          <h3 className="text-sm font-semibold text-black">API Usage & Credit Tracking</h3>
           <div className="grid grid-cols-2 gap-4">
-            <div className="p-4 rounded-xl bg-[#090E1A] border border-slate-800/80">
-              <div className="text-xs text-slate-400">Total Scans Logged</div>
-              <div className="mt-1 font-mono text-2xl font-semibold text-slate-100 tabular-nums">
+            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
+              <div className="text-xs text-[#666666]">Total Scans Logged</div>
+              <div className="mt-1 font-mono text-2xl font-semibold text-black tabular-nums">
                 {apiUsage?.totalScans ?? 0}
               </div>
             </div>
-            <div className="p-4 rounded-xl bg-[#090E1A] border border-slate-800/80">
-              <div className="text-xs text-slate-400">Credits Consumed</div>
-              <div className="mt-1 font-mono text-2xl font-semibold text-emerald-400 tabular-nums">
+            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
+              <div className="text-xs text-[#666666]">Credits Consumed</div>
+              <div className="mt-1 font-mono text-2xl font-semibold text-black tabular-nums">
                 {apiUsage?.totalCreditsUsed ?? 0}
               </div>
             </div>
           </div>
-          <div className="text-xs text-slate-400 space-y-1">
+          <div className="text-xs text-[#666666] space-y-1">
             <div>
               Last Reported Remaining Credits:{' '}
-              <span className="font-mono text-slate-200 tabular-nums">
+              <span className="font-mono text-black tabular-nums">
                 {apiUsage?.lastCreditsRemaining !== undefined
                   ? apiUsage.lastCreditsRemaining
                   : 'Reported when provider headers include balance'}
@@ -462,19 +555,19 @@ export function SettingsView({
             </div>
             <div>
               Most Recent Tool:{' '}
-              <span className="font-mono text-slate-200">
+              <span className="font-mono text-black">
                 {apiUsage?.lastTool || 'None executed yet'}
               </span>
             </div>
           </div>
-        </section>
+        </MpCard>
       </div>
 
       {/* Authorized Targets Registry */}
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 sm:p-6 space-y-4">
+      <MpCard className="p-5 sm:p-6 space-y-4">
         <div>
-          <h3 className="text-sm font-semibold text-slate-100">Authorized Target Registry</h3>
-          <p className="text-xs text-slate-400 mt-0.5">
+          <h3 className="text-sm font-semibold text-black">Authorized Target Registry</h3>
+          <p className="text-xs text-[#666666] mt-0.5">
             Register domains or public IPs you own or have permission to test for quick selection in
             scanners.
           </p>
@@ -487,31 +580,27 @@ export function SettingsView({
               value={newTarget}
               onChange={(e) => setNewTarget(e.target.value)}
               placeholder="domain.com or public IP"
-              className="px-3.5 py-2 text-xs font-mono bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+              className={`${MP_INPUT_CLASS} font-mono text-xs`}
             />
             <input
               type="text"
               value={newLabel}
               onChange={(e) => setNewLabel(e.target.value)}
               placeholder="Asset label (e.g. Production Edge)"
-              className="px-3.5 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+              className={`${MP_INPUT_CLASS} text-xs`}
             />
-            <button
-              type="submit"
-              disabled={addingTarget}
-              className="inline-flex items-center justify-center gap-1.5 px-4 py-2 text-xs font-medium rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition-colors whitespace-nowrap"
-            >
-              <Plus className="w-3.5 h-3.5" />
+            <MpButton type="submit" variant="primary" size="sm" loading={addingTarget}>
+              {!addingTarget && <Plus className="w-3.5 h-3.5" />}
               <span>{addingTarget ? 'Saving...' : 'Add Authorized Target'}</span>
-            </button>
+            </MpButton>
           </div>
 
-          <label className="flex items-center gap-2.5 text-xs text-slate-300 cursor-pointer">
+          <label className="flex items-center gap-2.5 text-xs text-[#444444] cursor-pointer">
             <input
               type="checkbox"
               checked={attestOwned}
               onChange={(e) => setAttestOwned(e.target.checked)}
-              className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500"
+              className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
             />
             <span>
               I attest that I own or have explicit authorization to run diagnostic and security scans
@@ -519,25 +608,25 @@ export function SettingsView({
             </span>
           </label>
 
-          {targetError && <div className="text-xs text-red-400">{targetError}</div>}
+          {targetError && <div className="text-xs text-black font-medium">{targetError}</div>}
         </form>
 
         {authorizedTargets.length > 0 && (
-          <div className="divide-y divide-slate-800/60 border border-slate-800/80 rounded-xl bg-[#090E1A]">
+          <div className="divide-y divide-[#E5E5E5] border border-[#E5E5E5] rounded-xl bg-[#F7F7F7]">
             {authorizedTargets.map((item) => (
               <div
                 key={item.id}
                 className="px-4 py-3 flex items-center justify-between gap-4 text-xs"
               >
                 <div className="min-w-0">
-                  <div className="font-mono text-slate-200 truncate">{item.target}</div>
-                  <div className="text-slate-400 truncate">{item.label}</div>
+                  <div className="font-mono text-black font-medium truncate">{item.target}</div>
+                  <div className="text-[#666666] truncate">{item.label}</div>
                 </div>
                 <button
                   type="button"
                   onClick={() => void removeAuthorizedTarget(item.id)}
                   aria-label={`Remove ${item.target}`}
-                  className="p-1.5 text-slate-500 hover:text-red-400 rounded-md transition-colors shrink-0"
+                  className="p-1.5 text-[#888888] hover:text-black rounded-md transition-colors shrink-0 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -545,126 +634,150 @@ export function SettingsView({
             ))}
           </div>
         )}
-      </section>
+      </MpCard>
 
       {/* Active Plan & Subscription Status */}
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 sm:p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {(() => {
+        const effectiveSub = entitlement?.subscription ?? subscription;
+        return (
+          <MpCard className="p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <CreditCard className="w-4 h-4 text-black" />
+                <h3 className="text-sm font-semibold text-black">
+                  Active Plan & Subscription Status
+                </h3>
+                <PremiumBadge badge={entitlement?.badge} size="sm" />
+              </div>
+              {onViewPlans && (
+                <MpButton type="button" variant="outline" size="xs" onClick={onViewPlans}>
+                  Manage Subscription & Billing
+                </MpButton>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+              <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
+                <div className="text-[#666666]">Current Tier</div>
+                <div className="mt-1 font-semibold text-black">
+                  {effectiveSub?.planName || 'Free'}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
+                <div className="text-[#666666]">Subscription Status</div>
+                <div className="mt-1 font-semibold text-black">
+                  {effectiveSub ? formatSubscriptionStatusLabel(effectiveSub.status) : 'Free'}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
+                <div className="text-[#666666]">Billing Cycle</div>
+                <div className="mt-1 font-mono text-black">
+                  {effectiveSub?.billingCycle || 'manual'}
+                </div>
+              </div>
+              <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
+                <div className="text-[#666666]">Expiry / Renewal Date</div>
+                <div className="mt-1 font-mono text-black tabular-nums">
+                  {(effectiveSub?.expiryDate || effectiveSub?.renewalDate || '').slice(0, 10) || '—'}
+                </div>
+              </div>
+            </div>
+          </MpCard>
+        );
+      })()}
+
+      {/* Monitored Websites */}
+      <MpCard className="p-5 sm:p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <CreditCard className="w-4 h-4 text-emerald-400" />
-            <h3 className="text-sm font-semibold text-slate-100">
-              Active Plan & Subscription Status
-            </h3>
+            <Globe className="w-4 h-4 text-black" />
+            <h3 className="text-sm font-semibold text-black">Monitored Websites & Schedules</h3>
           </div>
-          {onViewPlans && (
-            <button
-              type="button"
-              onClick={onViewPlans}
-              className="px-3.5 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 whitespace-nowrap"
-            >
-              Compare Pricing Tiers
-            </button>
+          {entitlement && (
+            <span className="font-mono text-xs text-[#666666] tabular-nums">
+              {monitoredSites.length} / {entitlement.features.monitoredWebsitesLimit} targets
+            </span>
           )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
-          <div className="p-3.5 rounded-xl bg-[#090E1A] border border-slate-800/80">
-            <div className="text-slate-400">Current Tier</div>
-            <div className="mt-1 font-semibold text-slate-100">
-              {subscription?.planName || 'Free'}
-            </div>
+        {entitlement && !entitlement.features.monitoringEnabled && (
+          <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] text-xs text-[#111111] flex flex-wrap items-center justify-between gap-2">
+            <span>
+              Automated website monitoring requires an active Starter, Pro, Business, or Agency
+              subscription.
+            </span>
+            {onViewPlans && (
+              <MpButton type="button" variant="primary" size="xs" onClick={onViewPlans}>
+                Upgrade Plan
+              </MpButton>
+            )}
           </div>
-          <div className="p-3.5 rounded-xl bg-[#090E1A] border border-slate-800/80">
-            <div className="text-slate-400">Subscription Status</div>
-            <div
-              className={`mt-1 font-semibold ${
-                subscription?.status === 'suspended' || subscription?.status === 'cancelled'
-                  ? 'text-red-400'
-                  : 'text-emerald-400'
-              }`}
-            >
-              {subscription?.status || 'active'}
-            </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-[#090E1A] border border-slate-800/80">
-            <div className="text-slate-400">Billing Cycle</div>
-            <div className="mt-1 font-mono text-slate-200">
-              {subscription?.billingCycle || 'free'}
-            </div>
-          </div>
-          <div className="p-3.5 rounded-xl bg-[#090E1A] border border-slate-800/80">
-            <div className="text-slate-400">Renewal Date</div>
-            <div className="mt-1 font-mono text-slate-200 tabular-nums">
-              {subscription?.renewalDate || '—'}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Monitored Websites */}
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 sm:p-6 space-y-4">
-        <div className="flex items-center gap-2">
-          <Globe className="w-4 h-4 text-emerald-400" />
-          <h3 className="text-sm font-semibold text-slate-100">Monitored Websites & Schedules</h3>
-        </div>
+        )}
 
         <form onSubmit={handleAddMonitoredSite} className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
           <input
             type="text"
             value={siteDomain}
+            disabled={Boolean(entitlement && !entitlement.features.monitoringEnabled)}
             onChange={(e) => setSiteDomain(e.target.value)}
             placeholder="example.com"
-            className="px-3.5 py-2 font-mono bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
+            className={`${MP_INPUT_CLASS} font-mono text-xs`}
           />
           <input
             type="text"
             value={siteLabel}
+            disabled={Boolean(entitlement && !entitlement.features.monitoringEnabled)}
             onChange={(e) => setSiteLabel(e.target.value)}
             placeholder="Environment label"
-            className="px-3.5 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
+            className={`${MP_INPUT_CLASS} text-xs`}
           />
           <select
             value={siteSchedule}
+            disabled={Boolean(entitlement && !entitlement.features.monitoringEnabled)}
             onChange={(e) =>
               setSiteSchedule(e.target.value as MonitoredWebsiteRecord['scheduleFrequency'])
             }
-            className="px-3.5 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-200"
+            className={`${MP_SELECT_CLASS} text-xs`}
           >
             <option value="manual">Schedule: Manual</option>
             <option value="hourly">Schedule: Hourly</option>
             <option value="daily">Schedule: Daily</option>
             <option value="weekly">Schedule: Weekly</option>
           </select>
-          <button
+          <MpButton
             type="submit"
-            disabled={addingSite}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium"
+            variant="primary"
+            size="sm"
+            loading={addingSite}
+            disabled={Boolean(entitlement && !entitlement.features.monitoringEnabled)}
           >
-            {addingSite ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+            {!addingSite && <Plus className="w-3.5 h-3.5" />}
             <span>Register Website</span>
-          </button>
+          </MpButton>
         </form>
 
-        {siteNotice && <div className="text-xs text-emerald-300">{siteNotice}</div>}
+        {siteNotice && <div className="text-xs text-black font-medium">{siteNotice}</div>}
 
         {monitoredSites.length > 0 && (
-          <div className="divide-y divide-slate-800/60 border border-slate-800/80 rounded-xl bg-[#090E1A] text-xs">
+          <div className="divide-y divide-[#E5E5E5] border border-[#E5E5E5] rounded-xl bg-[#F7F7F7] text-xs">
             {monitoredSites.map((s) => (
               <div key={s.id} className="px-4 py-3 flex items-center justify-between gap-4">
                 <div className="min-w-0">
-                  <div className="font-mono text-slate-100 truncate">{s.domain}</div>
-                  <div className="text-slate-400">
-                    {s.label} · {s.scheduleFrequency} · Status:{' '}
-                    <span className={s.status === 'active' ? 'text-emerald-400' : 'text-amber-400'}>
-                      {s.status}
+                  <div className="font-mono text-black font-medium truncate">{s.domain}</div>
+                  <div className="text-[#666666] flex flex-wrap items-center gap-1.5 mt-0.5">
+                    <span>
+                      {s.label} · {s.scheduleFrequency} ·
                     </span>
+                    <MpBadge tone={s.status === 'active' ? 'black' : 'outline'}>
+                      {s.status}
+                    </MpBadge>
                   </div>
                 </div>
                 <button
                   type="button"
-                  onClick={() => void deleteMonitoredWebsiteRecord(s.id)}
+                  onClick={() => void handleDeleteMonitoredSite(s.id)}
                   aria-label={`Remove ${s.domain}`}
-                  className="p-1.5 text-slate-500 hover:text-red-400"
+                  className="p-1.5 text-[#888888] hover:text-black cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -672,13 +785,13 @@ export function SettingsView({
             ))}
           </div>
         )}
-      </section>
+      </MpCard>
 
       {/* Customer Support Tickets */}
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 sm:p-6 space-y-5">
+      <MpCard className="p-5 sm:p-6 space-y-5">
         <div className="flex items-center gap-2">
-          <MessageSquare className="w-4 h-4 text-emerald-400" />
-          <h3 className="text-sm font-semibold text-slate-100">Support Tickets</h3>
+          <MessageSquare className="w-4 h-4 text-black" />
+          <h3 className="text-sm font-semibold text-black">Support Tickets</h3>
         </div>
 
         <form onSubmit={handleCreateTicket} className="space-y-3 text-xs">
@@ -689,12 +802,12 @@ export function SettingsView({
               value={ticketSubject}
               onChange={(e) => setTicketSubject(e.target.value)}
               placeholder="Ticket subject"
-              className="px-3.5 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
+              className={`${MP_INPUT_CLASS} text-xs`}
             />
             <select
               value={ticketCategory}
               onChange={(e) => setTicketCategory(e.target.value as SupportTicketRecord['category'])}
-              className="px-3.5 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-200"
+              className={`${MP_SELECT_CLASS} text-xs`}
             >
               <option value="Technical">Category: Technical</option>
               <option value="Billing">Category: Billing</option>
@@ -705,7 +818,7 @@ export function SettingsView({
             <select
               value={ticketPriority}
               onChange={(e) => setTicketPriority(e.target.value as TicketPriority)}
-              className="px-3.5 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-200"
+              className={`${MP_SELECT_CLASS} text-xs`}
             >
               <option value="Low">Priority: Low</option>
               <option value="Medium">Priority: Medium</option>
@@ -719,170 +832,140 @@ export function SettingsView({
             value={ticketDescription}
             onChange={(e) => setTicketDescription(e.target.value)}
             placeholder="Describe your diagnostic, account, or billing question..."
-            className="w-full px-3.5 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
+            className={`${MP_INPUT_CLASS} text-xs`}
           />
           <div className="flex items-center justify-between gap-3">
-            <span className="text-emerald-300">{ticketNotice}</span>
-            <button
-              type="submit"
-              disabled={creatingTicket}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium"
-            >
-              {creatingTicket ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Plus className="w-3.5 h-3.5" />
-              )}
+            <span className="text-[#111111] font-medium">{ticketNotice}</span>
+            <MpButton type="submit" variant="primary" size="xs" loading={creatingTicket}>
+              {!creatingTicket && <Plus className="w-3.5 h-3.5" />}
               <span>Open Support Ticket</span>
-            </button>
+            </MpButton>
           </div>
         </form>
 
         {tickets.length > 0 && (
-          <div className="divide-y divide-slate-800/60 border border-slate-800/80 rounded-xl bg-[#090E1A] text-xs">
+          <div className="divide-y divide-[#E5E5E5] border border-[#E5E5E5] rounded-xl bg-[#F7F7F7] text-xs">
             {tickets.map((t) => (
               <div
                 key={t.id}
                 className="px-4 py-3 flex flex-wrap items-center justify-between gap-3"
               >
                 <div>
-                  <div className="font-semibold text-slate-100">{t.subject}</div>
-                  <div className="text-slate-400">
-                    {t.category} · Priority: {t.priority} · Status:{' '}
-                    <span className="text-emerald-400">{t.status}</span>
+                  <div className="font-semibold text-black">{t.subject}</div>
+                  <div className="text-[#666666] flex flex-wrap items-center gap-2 mt-0.5">
+                    <span>
+                      {t.category} · Priority: {t.priority}
+                    </span>
+                    <MpBadge tone={t.status === 'Closed' ? 'outline' : 'black'}>
+                      {t.status}
+                    </MpBadge>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <button
+                  <MpButton
                     type="button"
+                    variant="outline"
+                    size="xs"
                     onClick={() => void handleOpenTicket(t)}
-                    className="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200"
                   >
                     View Conversation
-                  </button>
-                  <button
+                  </MpButton>
+                  <MpButton
                     type="button"
+                    variant="ghost"
+                    size="xs"
                     onClick={() => void handleToggleCloseTicket(t)}
-                    className="px-2.5 py-1.5 rounded-md bg-slate-800/60 hover:bg-slate-700 text-slate-300"
                   >
                     {t.status === 'Closed' ? 'Reopen' : 'Close'}
-                  </button>
+                  </MpButton>
                 </div>
               </div>
             ))}
           </div>
         )}
-      </section>
+      </MpCard>
 
       {hasAdminAccess && onOpenAdminPortal && (
-        <section className="bg-[#111827] border border-emerald-500/35 rounded-xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="bg-black text-white border border-black rounded-xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
-              <Shield className="w-4 h-4 text-emerald-400" />
+            <div className="flex items-center gap-2 text-sm font-semibold text-white">
+              <Shield className="w-4 h-4 text-white" />
               <span>MeshPilot Administration Console</span>
             </div>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-[#CCCCCC]">
               Your account is authorized for the dedicated RBAC Super Admin & Admin Panel (`/admin`).
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onOpenAdminPortal}
-            className="px-4 py-2.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white whitespace-nowrap"
-          >
+          <MpButton type="button" variant="inverted" size="sm" onClick={onOpenAdminPortal}>
             Open Admin Portal
-          </button>
-        </section>
+          </MpButton>
+        </div>
       )}
 
       {/* Customer Ticket Conversation Modal (Public Replies Only) */}
-      {activeTicket && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setActiveTicket(null)}
-        >
-          <div
-            className="max-w-2xl w-full max-h-[85vh] flex flex-col bg-[#111827] border border-slate-800 rounded-xl overflow-hidden text-xs"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-6 py-4 border-b border-slate-800 flex items-center justify-between gap-4">
-              <div>
-                <h3 className="text-sm font-semibold text-slate-100">{activeTicket.subject}</h3>
-                <div className="text-slate-400">
-                  {activeTicket.category} · Status: {activeTicket.status}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveTicket(null)}
-                className="text-slate-400 hover:text-slate-200"
-              >
-                <X className="w-4 h-4" />
-              </button>
+      <MpModal
+        open={Boolean(activeTicket)}
+        onClose={() => setActiveTicket(null)}
+        title={activeTicket?.subject}
+        subtitle={
+          activeTicket ? `${activeTicket.category} · Status: ${activeTicket.status}` : undefined
+        }
+        maxWidthClass="max-w-2xl"
+      >
+        {activeTicket && (
+          <div className="p-6 space-y-4 text-xs">
+            <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] text-[#111111] whitespace-pre-wrap">
+              {activeTicket.description}
             </div>
 
-            <div className="p-6 overflow-y-auto space-y-4 flex-1">
-              <div className="p-3.5 rounded-xl bg-[#090E1A] border border-slate-800 text-slate-200 whitespace-pre-wrap">
-                {activeTicket.description}
-              </div>
-
-              {loadingReplies ? (
-                <div className="text-slate-400">Loading messages...</div>
-              ) : ticketReplies.length === 0 ? (
-                <div className="text-slate-500">No support replies yet.</div>
-              ) : (
-                <div className="space-y-3">
-                  {ticketReplies.map((r) => (
-                    <div
-                      key={r.id}
-                      className={`p-3.5 rounded-xl border space-y-1 ${
-                        r.authorRole === 'customer'
-                          ? 'bg-[#090E1A] border-slate-800'
-                          : 'bg-emerald-950/15 border-emerald-500/30'
-                      }`}
-                    >
-                      <div className="flex justify-between gap-2 text-slate-400">
-                        <span className="font-semibold text-slate-200">{r.authorName}</span>
-                        <span className="font-mono">
-                          {timestampToMillis(r.createdAt)
-                            ? new Date(timestampToMillis(r.createdAt)).toLocaleString()
-                            : 'Just now'}
-                        </span>
-                      </div>
-                      <p className="text-slate-200 whitespace-pre-wrap">{r.message}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <form onSubmit={handleSendCustomerReply} className="space-y-2 pt-2 border-t border-slate-800">
-                <textarea
-                  rows={2}
-                  required
-                  value={replyDraft}
-                  onChange={(e) => setReplyDraft(e.target.value)}
-                  placeholder="Write a follow-up message..."
-                  className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
-                />
-                <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={sendingReply}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium"
+            {loadingReplies ? (
+              <div className="text-[#666666]">Loading messages...</div>
+            ) : ticketReplies.length === 0 ? (
+              <div className="text-[#888888]">No support replies yet.</div>
+            ) : (
+              <div className="space-y-3">
+                {ticketReplies.map((r) => (
+                  <div
+                    key={r.id}
+                    className={`p-3.5 rounded-xl border space-y-1 ${
+                      r.authorRole === 'customer'
+                        ? 'bg-[#F7F7F7] border-[#E5E5E5]'
+                        : 'bg-white border-black'
+                    }`}
                   >
-                    {sendingReply ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Send className="w-3.5 h-3.5" />
-                    )}
-                    <span>Send Follow-Up</span>
-                  </button>
-                </div>
-              </form>
-            </div>
+                    <div className="flex justify-between gap-2 text-[#666666]">
+                      <span className="font-semibold text-black">{r.authorName}</span>
+                      <span className="font-mono">
+                        {timestampToMillis(r.createdAt)
+                          ? new Date(timestampToMillis(r.createdAt)).toLocaleString()
+                          : 'Just now'}
+                      </span>
+                    </div>
+                    <p className="text-[#111111] whitespace-pre-wrap">{r.message}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <form onSubmit={handleSendCustomerReply} className="space-y-2 pt-3 border-t border-[#E5E5E5]">
+              <textarea
+                rows={2}
+                required
+                value={replyDraft}
+                onChange={(e) => setReplyDraft(e.target.value)}
+                placeholder="Write a follow-up message..."
+                className={`${MP_INPUT_CLASS} text-xs`}
+              />
+              <div className="flex justify-end">
+                <MpButton type="submit" variant="primary" size="xs" loading={sendingReply}>
+                  {!sendingReply && <Send className="w-3.5 h-3.5" />}
+                  <span>Send Follow-Up</span>
+                </MpButton>
+              </div>
+            </form>
           </div>
-        </div>
-      )}
+        )}
+      </MpModal>
     </div>
   );
 }

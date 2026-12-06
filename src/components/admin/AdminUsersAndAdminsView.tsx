@@ -1,10 +1,8 @@
 import React, { useMemo, useState } from 'react';
 import {
   Ban,
-  CheckCircle2,
   Eye,
   KeyRound,
-  Loader2,
   Plus,
   Search,
   ShieldCheck,
@@ -14,10 +12,14 @@ import {
   X,
 } from 'lucide-react';
 import {
+  type EnrichedAdminSubscription,
+  appendAuditLogApi,
+  assignSubscriptionAdmin,
   resetTargetAdminTotp,
   syncAdminDirectoryOnServer,
   syncAdminInviteOnServer,
   syncUserSuspensionOnServer,
+  updateCustomerProfileAdminApi,
 } from '../../lib/adminApiClient.ts';
 import {
   appendAuditLog,
@@ -27,8 +29,18 @@ import {
   revokeAdminInvite,
   updateAdminUserRecord,
   updateCustomerAdminFields,
+  upsertUserSubscriptionAdmin,
 } from '../../lib/adminStore.ts';
 import { timestampToMillis } from '../../lib/firestoreStore.ts';
+import {
+  DEFAULT_PRICING_PLANS,
+  formatSubscriptionSourceLabel,
+  formatSubscriptionStatusLabel,
+} from '../../shared/subscriptionPlans.ts';
+import {
+  ALL_CMS_PERMISSIONS,
+  STANDARD_ADMIN_DEFAULT_CMS_PERMISSIONS,
+} from '../../shared/cmsDefaults.ts';
 import type {
   AccountStatus,
   AdminInviteRecord,
@@ -36,13 +48,26 @@ import type {
   AdminSessionInfo,
   AdminUserRecord,
   ApiUsageSummary,
+  CmsPermissionKey,
   CustomerProfileRecord,
+  PricingPlan,
   ReportRecord,
   ScanRecord,
+  SubscriptionAssignmentHistoryEntry,
+  SubscriptionStatus,
   UserSubscriptionRecord,
 } from '../../shared/types.ts';
+import { PremiumBadge } from '../PremiumBadge.tsx';
+import {
+  MP_INPUT_CLASS,
+  MP_SELECT_CLASS,
+  MpBadge,
+  MpButton,
+  MpCard,
+  MpModal,
+} from '../ui/MonochromePrimitives.tsx';
 import { ADMIN_ROLE_LABELS } from './adminNavConfig.ts';
-import { AdminEmptyState, ConfirmationModal, formatDateTime } from './adminUi.tsx';
+import { AdminEmptyState, ConfirmationModal, formatDateTime, formatInr } from './adminUi.tsx';
 
 // --- User Management View ---
 interface AdminUsersViewProps {
@@ -52,9 +77,15 @@ interface AdminUsersViewProps {
   scans: ScanRecord[];
   reports: ReportRecord[];
   subscriptions: UserSubscriptionRecord[];
+  enrichedSubscriptions?: EnrichedAdminSubscription[];
+  plans?: PricingPlan[];
   apiUsageSummaries: ApiUsageSummary[];
   onRefresh: () => Promise<void>;
   onToast: (tone: 'success' | 'error', msg: string) => void;
+}
+
+function addDaysIsoDate(days: number): string {
+  return new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 }
 
 export function AdminUsersView({
@@ -64,6 +95,8 @@ export function AdminUsersView({
   scans,
   reports,
   subscriptions,
+  enrichedSubscriptions = [],
+  plans = DEFAULT_PRICING_PLANS,
   apiUsageSummaries,
   onRefresh,
   onToast,
@@ -77,6 +110,21 @@ export function AdminUsersView({
   const [assignedAdminDraft, setAssignedAdminDraft] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
 
+  // Embedded subscription assignment state for Inspect Customer modal
+  const [showSubAssign, setShowSubAssign] = useState(false);
+  const [subActionType, setSubActionType] =
+    useState<SubscriptionAssignmentHistoryEntry['actionType']>('assign');
+  const [subPlanId, setSubPlanId] = useState('plan_pro');
+  const [subBillingCycle, setSubBillingCycle] = useState<'manual' | 'monthly' | 'annual'>('manual');
+  const [subStatus, setSubStatus] = useState<SubscriptionStatus>('active');
+  const [subStartDate, setSubStartDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [subExpiryDate, setSubExpiryDate] = useState(() => addDaysIsoDate(30));
+  const [subExtendDays, setSubExtendDays] = useState(30);
+  const [subAutoRenew, setSubAutoRenew] = useState(false);
+  const [subReason, setSubReason] = useState('');
+  const [subNotes, setSubNotes] = useState('');
+  const [savingSub, setSavingSub] = useState(false);
+
   const [pendingStatusAction, setPendingStatusAction] = useState<{
     user: CustomerProfileRecord;
     targetStatus: AccountStatus;
@@ -87,6 +135,7 @@ export function AdminUsersView({
 
   const isSuper = session.role === 'super_admin';
   const canMutateUsers = session.role === 'super_admin' || session.role === 'admin';
+  const effectivePlans = plans.length > 0 ? plans : DEFAULT_PRICING_PLANS;
 
   const currentAdminRec = useMemo(
     () => admins.find((a) => a.uid === session.uid),
@@ -100,6 +149,14 @@ export function AdminUsersView({
     }
     return map;
   }, [subscriptions]);
+
+  const enrichedByUid = useMemo(() => {
+    const map = new Map<string, EnrichedAdminSubscription>();
+    for (const es of enrichedSubscriptions) {
+      map.set(es.userId, es);
+    }
+    return map;
+  }, [enrichedSubscriptions]);
 
   const usageByUid = useMemo(() => {
     const map = new Map<string, ApiUsageSummary>();
@@ -143,16 +200,106 @@ export function AdminUsersView({
     setSelectedUser(u);
     setNotesDraft(u.internalNotes || '');
     setAssignedAdminDraft(u.assignedAdminId || '');
+    const existingSub = enrichedByUid.get(u.uid) || subByUid.get(u.uid);
+    setShowSubAssign(false);
+    setSubActionType('assign');
+    setSubPlanId(existingSub?.planId || 'plan_pro');
+    setSubBillingCycle(existingSub?.billingCycle || 'manual');
+    setSubStatus(existingSub?.status === 'free' ? 'active' : existingSub?.status || 'active');
+    setSubStartDate(existingSub?.startDate || new Date().toISOString().slice(0, 10));
+    setSubExpiryDate(existingSub?.expiryDate || existingSub?.renewalDate || addDaysIsoDate(30));
+    setSubExtendDays(30);
+    setSubAutoRenew(Boolean(existingSub?.autoRenew));
+    setSubReason('');
+    setSubNotes(existingSub?.adminNotes || existingSub?.notes || '');
+  };
+
+  const handleAssignSubscriptionFromInspect = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedUser || !canManageSpecificUser(selectedUser.uid)) return;
+    if (!subReason.trim()) {
+      onToast('error', 'Provide an administrative reason for this subscription action.');
+      return;
+    }
+    setSavingSub(true);
+    try {
+      const res = await assignSubscriptionAdmin({
+        userId: selectedUser.uid,
+        userEmail: selectedUser.email,
+        actionType: subActionType,
+        planId: subPlanId,
+        billingCycle: subBillingCycle,
+        startDate: subStartDate,
+        expiryDate: subExpiryDate,
+        extendDays: subActionType === 'extend' ? subExtendDays : undefined,
+        status: subStatus,
+        autoRenew: subAutoRenew,
+        reason: subReason.trim(),
+        adminNotes: subNotes.trim() || undefined,
+      });
+
+      const updatedSub = res.subscription;
+      await upsertUserSubscriptionAdmin({
+        existingId: updatedSub.id,
+        userId: selectedUser.uid,
+        userEmail: selectedUser.email,
+        planId: updatedSub.planId,
+        planName: updatedSub.planName,
+        billingCycle: updatedSub.billingCycle,
+        status: updatedSub.status,
+        startDate: updatedSub.startDate,
+        renewalDate: updatedSub.expiryDate || updatedSub.renewalDate,
+        autoRenew: updatedSub.autoRenew,
+        notes: subReason.trim(),
+        updatedByEmail: session.email,
+      }).catch(() => {});
+
+      await updateCustomerAdminFields(selectedUser.uid, {
+        planId: updatedSub.planId,
+      }).catch(() => {});
+
+      await appendAuditLog({
+        actorUid: session.uid,
+        actorEmail: session.email,
+        actorRole: session.role,
+        action: `subscription.${subActionType}`,
+        targetType: 'subscription',
+        targetId: updatedSub.id,
+        summary: `${subActionType}: ${updatedSub.planName} (${updatedSub.status}) for ${selectedUser.email} — ${subReason.trim()}`,
+      }).catch(() => {});
+
+      onToast(
+        'success',
+        `Updated subscription for ${selectedUser.email}: ${updatedSub.planName} (${formatSubscriptionStatusLabel(updatedSub.status)}).`
+      );
+      setShowSubAssign(false);
+      setSubReason('');
+      await onRefresh();
+    } catch (err) {
+      onToast('error', err instanceof Error ? err.message : 'Failed to assign subscription.');
+    } finally {
+      setSavingSub(false);
+    }
   };
 
   const handleSaveNotesAndAssignment = async () => {
     if (!selectedUser || !canMutateUsers) return;
     setSavingNotes(true);
     try {
+      await updateCustomerProfileAdminApi(selectedUser.uid, {
+        internalNotes: notesDraft.trim(),
+        ...(isSuper ? { assignedAdminId: assignedAdminDraft } : {}),
+      });
       await updateCustomerAdminFields(selectedUser.uid, {
         internalNotes: notesDraft.trim(),
         ...(isSuper && assignedAdminDraft ? { assignedAdminId: assignedAdminDraft } : {}),
-      });
+      }).catch(() => {});
+      await appendAuditLogApi({
+        action: 'user.notes_updated',
+        targetType: 'user',
+        targetId: selectedUser.uid,
+        summary: `Updated internal notes/assignment for ${selectedUser.email}`,
+      }).catch(() => {});
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
@@ -161,7 +308,7 @@ export function AdminUsersView({
         targetType: 'user',
         targetId: selectedUser.uid,
         summary: `Updated internal notes/assignment for ${selectedUser.email}`,
-      });
+      }).catch(() => {});
       onToast('success', `Saved profile notes for ${selectedUser.email}.`);
       await onRefresh();
     } catch (err) {
@@ -180,10 +327,7 @@ export function AdminUsersView({
       await updateCustomerAdminFields(targetUser.uid, {
         status: targetStatus,
       }).catch(() => {});
-      await appendAuditLog({
-        actorUid: session.uid,
-        actorEmail: session.email,
-        actorRole: session.role,
+      const auditPayload = {
         action:
           targetStatus === 'active'
             ? 'user.reactivated'
@@ -193,6 +337,13 @@ export function AdminUsersView({
         targetType: 'user',
         targetId: targetUser.uid,
         summary: `Set account status of ${targetUser.email} to ${targetStatus}`,
+      };
+      await appendAuditLogApi(auditPayload).catch(() => {});
+      await appendAuditLog({
+        actorUid: session.uid,
+        actorEmail: session.email,
+        actorRole: session.role,
+        ...auditPayload,
       }).catch(() => {});
       onToast('success', `${targetUser.email} is now ${targetStatus}.`);
       setPendingStatusAction(null);
@@ -208,7 +359,14 @@ export function AdminUsersView({
     if (!confirmDeleteUser) return;
     setActionBusy(true);
     try {
-      await deleteCustomerProfileRecord(confirmDeleteUser.uid);
+      await syncUserSuspensionOnServer(confirmDeleteUser.uid, 'disabled').catch(() => {});
+      await deleteCustomerProfileRecord(confirmDeleteUser.uid).catch(() => {});
+      await appendAuditLogApi({
+        action: 'user.deleted',
+        targetType: 'user',
+        targetId: confirmDeleteUser.uid,
+        summary: `Deleted/disabled customer profile ${confirmDeleteUser.email}`,
+      }).catch(() => {});
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
@@ -217,7 +375,7 @@ export function AdminUsersView({
         targetType: 'user',
         targetId: confirmDeleteUser.uid,
         summary: `Deleted customer profile ${confirmDeleteUser.email}`,
-      });
+      }).catch(() => {});
       onToast('success', `Removed user profile ${confirmDeleteUser.email}.`);
       setConfirmDeleteUser(null);
       setDeleteTyped('');
@@ -241,15 +399,15 @@ export function AdminUsersView({
 
   return (
     <div className="space-y-6">
-      <div className="bg-[#111827] border border-slate-800/80 rounded-xl p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+      <MpCard className="p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-[#888888] absolute left-3 top-2.5" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by email, display name, or UID..."
-            className="w-full pl-9 pr-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+            className={`${MP_INPUT_CLASS} pl-9 py-2 text-xs`}
           />
         </div>
 
@@ -257,7 +415,7 @@ export function AdminUsersView({
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'all' | AccountStatus)}
-            className="px-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-200"
+            className={`${MP_SELECT_CLASS} text-xs`}
           >
             <option value="all">All Statuses</option>
             <option value="active">Active</option>
@@ -268,7 +426,7 @@ export function AdminUsersView({
           <select
             value={planFilter}
             onChange={(e) => setPlanFilter(e.target.value)}
-            className="px-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-200"
+            className={`${MP_SELECT_CLASS} text-xs`}
           >
             <option value="all">All Plans</option>
             {distinctPlans.map((p) => (
@@ -278,7 +436,7 @@ export function AdminUsersView({
             ))}
           </select>
         </div>
-      </div>
+      </MpCard>
 
       {filteredUsers.length === 0 ? (
         <AdminEmptyState
@@ -286,11 +444,11 @@ export function AdminUsersView({
           description="Customer accounts appear automatically in Firestore as operators authenticate into MeshPilot."
         />
       ) : (
-        <div className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden">
+        <MpCard className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-slate-800/80 text-slate-400 bg-[#0C1322]">
+                <tr className="border-b border-[#E5E5E5] text-[#666666] bg-[#F7F7F7]">
                   <th className="py-3 px-4 font-semibold">User</th>
                   <th className="py-3 px-4 font-semibold">Plan</th>
                   <th className="py-3 px-4 font-semibold">Status</th>
@@ -300,84 +458,100 @@ export function AdminUsersView({
                   <th className="py-3 px-4 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-[#E5E5E5]">
                 {filteredUsers.map((u) => {
-                  const sub = subByUid.get(u.uid);
+                  const enriched = enrichedByUid.get(u.uid);
+                  const sub = enriched || subByUid.get(u.uid);
                   const usage = usageByUid.get(u.uid);
                   const effStatus: AccountStatus = u.status || 'active';
                   const manageable = canManageSpecificUser(u.uid);
                   return (
-                    <tr key={u.uid} className="hover:bg-slate-800/30 transition-colors">
+                    <tr key={u.uid} className="hover:bg-[#FAFAFA] transition-colors">
                       <td className="py-3 px-4">
-                        <div className="font-medium text-slate-100">{u.displayName}</div>
-                        <div className="font-mono text-[11px] text-slate-400">{u.email}</div>
-                      </td>
-                      <td className="py-3 px-4 font-mono text-slate-300">
-                        {sub?.planName || u.planId || 'Free'}
+                        <div className="font-medium text-[#111111]">{u.displayName}</div>
+                        <div className="font-mono text-[11px] text-[#666666]">{u.email}</div>
                       </td>
                       <td className="py-3 px-4">
-                        {effStatus === 'suspended' ? (
-                          <span className="text-amber-400 font-medium">Suspended</span>
-                        ) : effStatus === 'disabled' ? (
-                          <span className="text-red-400 font-medium">Disabled</span>
-                        ) : (
-                          <span className="text-emerald-400 font-medium">Active</span>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-mono font-medium text-[#111111]">
+                            {sub?.planName || u.planId || 'Free'}
+                          </span>
+                          {enriched?.badge && <PremiumBadge badge={enriched.badge} size="sm" />}
+                        </div>
+                        {sub && (
+                          <div className="text-[11px] text-[#888888] mt-0.5">
+                            {formatSubscriptionStatusLabel(sub.status)} ·{' '}
+                            {formatSubscriptionSourceLabel(sub.source || 'free_default')}
+                          </div>
                         )}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-200">
+                      <td className="py-3 px-4">
+                        <MpBadge
+                          tone={
+                            effStatus === 'disabled'
+                              ? 'dark'
+                              : effStatus === 'suspended'
+                              ? 'outline'
+                              : 'black'
+                          }
+                        >
+                          {effStatus === 'suspended'
+                            ? 'Suspended'
+                            : effStatus === 'disabled'
+                            ? 'Disabled'
+                            : 'Active'}
+                        </MpBadge>
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-[#111111]">
                         {usage?.totalScans ?? scans.filter((s) => s.userId === u.uid).length}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-300">
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-[#666666]">
                         {usage?.totalCreditsUsed ?? 0}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-400 whitespace-nowrap">
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-[#666666] whitespace-nowrap">
                         {formatDateTime(timestampToMillis(u.createdAt))}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={() => openInspect(u)}
-                            className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 inline-flex items-center gap-1"
-                          >
+                          <MpButton variant="secondary" size="xs" onClick={() => openInspect(u)}>
                             <Eye className="w-3.5 h-3.5" />
                             <span>Inspect</span>
-                          </button>
+                          </MpButton>
                           {manageable && effStatus === 'active' && (
                             <>
-                              <button
-                                type="button"
+                              <MpButton
+                                variant="outline"
+                                size="xs"
                                 onClick={() =>
                                   setPendingStatusAction({ user: u, targetStatus: 'suspended' })
                                 }
-                                className="px-2.5 py-1 rounded-md inline-flex items-center gap-1 bg-amber-600/20 text-amber-300 hover:bg-amber-600/30"
                               >
                                 <Ban className="w-3.5 h-3.5" />
                                 <span>Suspend</span>
-                              </button>
-                              <button
-                                type="button"
+                              </MpButton>
+                              <MpButton
+                                variant="outline"
+                                size="xs"
                                 onClick={() =>
                                   setPendingStatusAction({ user: u, targetStatus: 'disabled' })
                                 }
-                                className="px-2.5 py-1 rounded-md inline-flex items-center gap-1 bg-red-600/20 text-red-300 hover:bg-red-600/30"
                               >
                                 <Ban className="w-3.5 h-3.5" />
                                 <span>Disable</span>
-                              </button>
+                              </MpButton>
                             </>
                           )}
                           {manageable && effStatus !== 'active' && (
-                            <button
-                              type="button"
+                            <MpButton
+                              variant="primary"
+                              size="xs"
                               onClick={() =>
                                 setPendingStatusAction({ user: u, targetStatus: 'active' })
                               }
-                              className="px-2.5 py-1 rounded-md inline-flex items-center gap-1 bg-emerald-600/20 text-emerald-300 hover:bg-emerald-600/30"
                             >
                               <UserCheck className="w-3.5 h-3.5" />
                               <span>Reactivate</span>
-                            </button>
+                            </MpButton>
                           )}
                           {isSuper && u.uid !== session.uid && (
                             <button
@@ -387,7 +561,7 @@ export function AdminUsersView({
                                 setConfirmDeleteUser(u);
                               }}
                               aria-label={`Delete ${u.email}`}
-                              className="p-1.5 rounded-md text-slate-500 hover:text-red-400"
+                              className="p-1.5 rounded-md text-[#888888] hover:text-black hover:bg-[#F7F7F7] transition-colors cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -400,131 +574,343 @@ export function AdminUsersView({
               </tbody>
             </table>
           </div>
-        </div>
+        </MpCard>
       )}
 
       {/* User Inspection Modal */}
-      {selectedUser && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setSelectedUser(null)}
-        >
-          <div
-            className="max-w-2xl w-full max-h-[88vh] overflow-y-auto bg-[#111827] border border-slate-800 rounded-xl p-6 space-y-5"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-4 pb-3 border-b border-slate-800">
-              <div>
-                <h3 className="text-base font-semibold text-slate-100">{selectedUser.displayName}</h3>
-                <div className="font-mono text-xs text-slate-400 mt-0.5">
-                  {selectedUser.email} · {selectedUser.uid}
+      {selectedUser && (() => {
+        const selectedEnriched = enrichedByUid.get(selectedUser.uid);
+        const selectedSub = selectedEnriched || subByUid.get(selectedUser.uid);
+        const canManageSelected = canManageSpecificUser(selectedUser.uid);
+        return (
+          <MpModal open={Boolean(selectedUser)} onClose={() => setSelectedUser(null)} maxWidthClass="max-w-3xl">
+            <div className="p-6 space-y-5 text-[#111111]">
+              <div className="flex items-start justify-between gap-4 pb-3 border-b border-[#E5E5E5]">
+                <div className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="text-base font-semibold text-[#111111]">{selectedUser.displayName}</h3>
+                    {selectedEnriched?.badge && <PremiumBadge badge={selectedEnriched.badge} size="md" />}
+                  </div>
+                  <div className="font-mono text-xs text-[#666666]">
+                    {selectedUser.email} · {selectedUser.uid}
+                  </div>
                 </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedUser(null)}
-                className="p-1.5 text-slate-400 hover:text-slate-200"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-              <div className="p-3 rounded-lg bg-[#090E1A] border border-slate-800">
-                <div className="text-slate-400">Account Status</div>
-                <div
-                  className={`mt-1 font-semibold ${
-                    selectedUser.status === 'disabled'
-                      ? 'text-red-400'
-                      : selectedUser.status === 'suspended'
-                      ? 'text-amber-400'
-                      : 'text-emerald-400'
-                  }`}
+                <button
+                  type="button"
+                  onClick={() => setSelectedUser(null)}
+                  className="p-1.5 rounded-lg text-[#666666] hover:text-black hover:bg-[#F7F7F7] cursor-pointer"
                 >
-                  {selectedUser.status === 'disabled'
-                    ? 'Disabled'
-                    : selectedUser.status === 'suspended'
-                    ? 'Suspended'
-                    : 'Active'}
-                </div>
+                  <X className="w-4 h-4" />
+                </button>
               </div>
-              <div className="p-3 rounded-lg bg-[#090E1A] border border-slate-800">
-                <div className="text-slate-400">Total Scans</div>
-                <div className="mt-1 font-mono text-slate-100 tabular-nums">{selectedScans.length}</div>
-              </div>
-              <div className="p-3 rounded-lg bg-[#090E1A] border border-slate-800">
-                <div className="text-slate-400">Saved Reports</div>
-                <div className="mt-1 font-mono text-slate-100 tabular-nums">{selectedReports.length}</div>
-              </div>
-              <div className="p-3 rounded-lg bg-[#090E1A] border border-slate-800">
-                <div className="text-slate-400">Credits Used</div>
-                <div className="mt-1 font-mono text-slate-100 tabular-nums">
-                  {usageByUid.get(selectedUser.uid)?.totalCreditsUsed ?? 0}
-                </div>
-              </div>
-            </div>
 
-            {canManageSpecificUser(selectedUser.uid) && (
-              <div className="space-y-3 p-4 rounded-xl bg-[#090E1A] border border-slate-800/80 text-xs">
-                <div className="font-semibold text-slate-200">Internal Admin Notes & Assignment</div>
-                {isSuper && (
-                  <div className="space-y-1">
-                    <label className="text-slate-400 block">Assigned Admin (optional)</label>
-                    <select
-                      value={assignedAdminDraft}
-                      onChange={(e) => setAssignedAdminDraft(e.target.value)}
-                      className="w-full px-3 py-2 bg-[#111827] border border-slate-800 rounded-lg text-slate-200"
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                <div className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
+                  <div className="text-[#666666]">Account Status</div>
+                  <div className="mt-1 font-semibold text-[#111111]">
+                    {selectedUser.status === 'disabled'
+                      ? 'Disabled'
+                      : selectedUser.status === 'suspended'
+                      ? 'Suspended'
+                      : 'Active'}
+                  </div>
+                </div>
+                <div className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
+                  <div className="text-[#666666]">Total Scans</div>
+                  <div className="mt-1 font-mono font-semibold text-[#111111] tabular-nums">{selectedScans.length}</div>
+                </div>
+                <div className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
+                  <div className="text-[#666666]">Saved Reports</div>
+                  <div className="mt-1 font-mono font-semibold text-[#111111] tabular-nums">{selectedReports.length}</div>
+                </div>
+                <div className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
+                  <div className="text-[#666666]">Credits Used</div>
+                  <div className="mt-1 font-mono font-semibold text-[#111111] tabular-nums">
+                    {usageByUid.get(selectedUser.uid)?.totalCreditsUsed ?? 0}
+                  </div>
+                </div>
+              </div>
+
+              {/* Subscription Entitlement & Admin Assignment Panel */}
+              <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-3 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <div className="font-semibold text-[#111111]">Subscription & Entitlement Control</div>
+                    <div className="text-[#666666] mt-0.5">
+                      {selectedSub ? (
+                        <>
+                          Plan: <span className="text-[#111111] font-semibold">{selectedSub.planName}</span>{' '}
+                          · Status:{' '}
+                          <span className="text-[#111111] font-medium">
+                            {formatSubscriptionStatusLabel(selectedSub.status)}
+                          </span>{' '}
+                          · Source: {formatSubscriptionSourceLabel(selectedSub.source || 'free_default')}
+                          {(selectedSub.expiryDate || selectedSub.renewalDate) && (
+                            <> · Expires: <span className="font-mono">{selectedSub.expiryDate || selectedSub.renewalDate}</span></>
+                          )}
+                        </>
+                      ) : (
+                        'Free Default tier (no active paid subscription)'
+                      )}
+                    </div>
+                    {selectedEnriched?.usage && (
+                      <div className="text-[11px] font-mono text-[#666666] mt-1 tabular-nums">
+                        Monthly Usage ({selectedEnriched.usage.periodKey}): {selectedEnriched.usage.totalScans} scans ·{' '}
+                        {selectedEnriched.usage.reportsGenerated} reports
+                      </div>
+                    )}
+                  </div>
+
+                  {canManageSelected && (
+                    <MpButton
+                      variant="primary"
+                      size="xs"
+                      onClick={() => setShowSubAssign((p) => !p)}
                     >
-                      <option value="">Unassigned</option>
-                      {admins.map((a) => (
-                        <option key={a.uid} value={a.uid}>
-                          {a.displayName} ({a.email} · {ADMIN_ROLE_LABELS[a.role]})
-                        </option>
-                      ))}
-                    </select>
+                      {showSubAssign ? 'Hide Subscription Form' : 'Assign / Manage Plan'}
+                    </MpButton>
+                  )}
+                </div>
+
+                {selectedSub?.assignedByAdminEmail && (
+                  <div className="text-[11px] text-[#666666] border-t border-[#E5E5E5] pt-2">
+                    Last assigned by <span className="font-mono text-[#111111]">{selectedSub.assignedByAdminEmail}</span>
+                    {selectedSub.assignmentReason ? ` — Reason: ${selectedSub.assignmentReason}` : ''}
                   </div>
                 )}
-                <textarea
-                  rows={3}
-                  value={notesDraft}
-                  onChange={(e) => setNotesDraft(e.target.value)}
-                  placeholder="Record internal operational notes (never visible to customer)..."
-                  className="w-full px-3 py-2 bg-[#111827] border border-slate-800 rounded-lg text-slate-200 focus:outline-none focus:border-emerald-500"
-                />
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    disabled={savingNotes}
-                    onClick={() => void handleSaveNotesAndAssignment()}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium"
-                  >
-                    {savingNotes && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                    <span>Save Admin Notes</span>
-                  </button>
-                </div>
-              </div>
-            )}
 
-            <div className="space-y-2">
-              <div className="text-xs font-semibold text-slate-200">Recent Scans ({selectedScans.length})</div>
-              {selectedScans.length === 0 ? (
-                <div className="text-xs text-slate-500">No scans executed by this user yet.</div>
-              ) : (
-                <div className="divide-y divide-slate-800/60 border border-slate-800 rounded-lg bg-[#090E1A] text-xs">
-                  {selectedScans.slice(0, 6).map((s) => (
-                    <div key={s.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2">
-                      <span className="font-mono text-slate-200 truncate">{s.target}</span>
-                      <span className="font-mono text-slate-400 shrink-0">
-                        {s.tool} · {s.status} · {s.durationMs}ms
-                      </span>
+                {showSubAssign && canManageSelected && (
+                  <form
+                    onSubmit={handleAssignSubscriptionFromInspect}
+                    className="pt-3 border-t border-[#E5E5E5] space-y-3"
+                  >
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div className="space-y-1">
+                        <label className="block text-[#111111] font-medium">Action</label>
+                        <select
+                          value={subActionType}
+                          onChange={(e) => {
+                            const act = e.target.value as SubscriptionAssignmentHistoryEntry['actionType'];
+                            setSubActionType(act);
+                            if (act === 'suspend') setSubStatus('suspended');
+                            else if (act === 'cancel') setSubStatus('cancelled');
+                            else if (act === 'reactivate' || act === 'assign' || act === 'upgrade') setSubStatus('active');
+                            else if (act === 'downgrade' && subPlanId === 'plan_free') setSubStatus('free');
+                          }}
+                          className={`${MP_SELECT_CLASS} w-full text-xs`}
+                        >
+                          <option value="assign">Assign Plan</option>
+                          <option value="upgrade">Upgrade</option>
+                          <option value="downgrade">Downgrade</option>
+                          <option value="extend">Extend Expiry</option>
+                          <option value="custom_dates">Custom Start / Expiry</option>
+                          <option value="suspend">Suspend Access</option>
+                          <option value="reactivate">Reactivate Access</option>
+                          <option value="cancel">Cancel Subscription</option>
+                        </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-[#111111] font-medium">Plan</label>
+                        <select
+                          value={subPlanId}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            setSubPlanId(nextId);
+                            const pl = effectivePlans.find((p) => p.id === nextId);
+                            if (nextId === 'plan_free') {
+                              setSubStatus('free');
+                            } else {
+                              setSubStatus('active');
+                              if (pl?.planDurationDays) {
+                                setSubExpiryDate(addDaysIsoDate(pl.planDurationDays));
+                              }
+                            }
+                          }}
+                          className={`${MP_SELECT_CLASS} w-full text-xs`}
+                        >
+                          {effectivePlans.map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.name} ({formatInr(p.monthlyPriceInr)}/mo)
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-[#111111] font-medium">Status</label>
+                        <select
+                          value={subStatus}
+                          onChange={(e) => setSubStatus(e.target.value as SubscriptionStatus)}
+                          className={`${MP_SELECT_CLASS} w-full text-xs`}
+                        >
+                          <option value="active">{formatSubscriptionStatusLabel('active')}</option>
+                          <option value="free">{formatSubscriptionStatusLabel('free')}</option>
+                          <option value="pending_payment">{formatSubscriptionStatusLabel('pending_payment')}</option>
+                          <option value="expired">{formatSubscriptionStatusLabel('expired')}</option>
+                          <option value="cancelled">{formatSubscriptionStatusLabel('cancelled')}</option>
+                          <option value="suspended">{formatSubscriptionStatusLabel('suspended')}</option>
+                          <option value="payment_failed">{formatSubscriptionStatusLabel('payment_failed')}</option>
+                        </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-[#111111] font-medium">Billing Cycle</label>
+                        <select
+                          value={subBillingCycle}
+                          onChange={(e) => {
+                            const c = e.target.value as 'manual' | 'monthly' | 'annual';
+                            setSubBillingCycle(c);
+                            if (c === 'annual') setSubExpiryDate(addDaysIsoDate(365));
+                            else if (c === 'monthly') setSubExpiryDate(addDaysIsoDate(30));
+                          }}
+                          className={`${MP_SELECT_CLASS} w-full text-xs`}
+                        >
+                          <option value="manual">Admin Grant (Manual)</option>
+                          <option value="monthly">Monthly Cycle</option>
+                          <option value="annual">Annual Cycle</option>
+                        </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="block text-[#111111] font-medium">Start Date</label>
+                        <input
+                          type="date"
+                          value={subStartDate}
+                          onChange={(e) => setSubStartDate(e.target.value)}
+                          className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
+                        />
+                      </div>
+
+                      {subActionType === 'extend' ? (
+                        <div className="space-y-1">
+                          <label className="block text-[#111111] font-medium">Extend By (Days)</label>
+                          <input
+                            type="number"
+                            min={1}
+                            value={subExtendDays}
+                            onChange={(e) => setSubExtendDays(Math.max(1, Number(e.target.value) || 30))}
+                            className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
+                          />
+                        </div>
+                      ) : (
+                        <div className="space-y-1">
+                          <label className="block text-[#111111] font-medium">Expiry Date</label>
+                          <input
+                            type="date"
+                            value={subExpiryDate}
+                            onChange={(e) => setSubExpiryDate(e.target.value)}
+                            className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
+                          />
+                        </div>
+                      )}
                     </div>
-                  ))}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1">
+                        <label className="block text-[#111111] font-medium">
+                          Reason *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={subReason}
+                          onChange={(e) => setSubReason(e.target.value)}
+                          placeholder="e.g., Enterprise pilot grant, contract extension..."
+                          className={`${MP_INPUT_CLASS} py-2 text-xs`}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <label className="block text-[#111111] font-medium">Internal Admin Notes</label>
+                        <input
+                          type="text"
+                          value={subNotes}
+                          onChange={(e) => setSubNotes(e.target.value)}
+                          placeholder="Optional internal audit context..."
+                          className={`${MP_INPUT_CLASS} py-2 text-xs`}
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <label className="flex items-center gap-2 cursor-pointer text-[#666666]">
+                        <input
+                          type="checkbox"
+                          checked={subAutoRenew}
+                          onChange={(e) => setSubAutoRenew(e.target.checked)}
+                          className="h-3.5 w-3.5 rounded border-[#CCCCCC] accent-black"
+                        />
+                        <span>Auto-renew flag enabled</span>
+                      </label>
+                      <MpButton type="submit" variant="primary" size="sm" loading={savingSub}>
+                        Apply Subscription Change
+                      </MpButton>
+                    </div>
+                  </form>
+                )}
+              </div>
+
+              {canManageSelected && (
+                <div className="space-y-3 p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] text-xs">
+                  <div className="font-semibold text-[#111111]">Internal Admin Notes & Assignment</div>
+                  {isSuper && (
+                    <div className="space-y-1">
+                      <label className="text-[#666666] block">Assigned Admin (optional)</label>
+                      <select
+                        value={assignedAdminDraft}
+                        onChange={(e) => setAssignedAdminDraft(e.target.value)}
+                        className={`${MP_SELECT_CLASS} w-full text-xs`}
+                      >
+                        <option value="">Unassigned</option>
+                        {admins.map((a) => (
+                          <option key={a.uid} value={a.uid}>
+                            {a.displayName} ({a.email} · {ADMIN_ROLE_LABELS[a.role]})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+                  <textarea
+                    rows={3}
+                    value={notesDraft}
+                    onChange={(e) => setNotesDraft(e.target.value)}
+                    placeholder="Record internal operational notes (never visible to customer)..."
+                    className={`${MP_INPUT_CLASS} text-xs`}
+                  />
+                  <div className="flex justify-end">
+                    <MpButton
+                      variant="primary"
+                      size="sm"
+                      loading={savingNotes}
+                      onClick={() => void handleSaveNotesAndAssignment()}
+                    >
+                      Save Admin Notes
+                    </MpButton>
+                  </div>
                 </div>
               )}
+
+              <div className="space-y-2">
+                <div className="text-xs font-semibold text-[#111111]">Recent Scans ({selectedScans.length})</div>
+                {selectedScans.length === 0 ? (
+                  <div className="text-xs text-[#888888]">No scans executed by this user yet.</div>
+                ) : (
+                  <div className="divide-y divide-[#E5E5E5] border border-[#E5E5E5] rounded-lg bg-[#F7F7F7] text-xs">
+                    {selectedScans.slice(0, 6).map((s) => (
+                      <div key={s.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                        <span className="font-mono text-[#111111] truncate">{s.target}</span>
+                        <span className="font-mono text-[#666666] shrink-0">
+                          {s.tool} · {s.status} · {s.durationMs}ms
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </MpModal>
+        );
+      })()}
 
       <ConfirmationModal
         open={Boolean(pendingStatusAction)}
@@ -598,11 +984,17 @@ export function AdminAdministratorsView({
   const [inviteName, setInviteName] = useState('');
   const [inviteRole, setInviteRole] = useState<AdminRole>('admin');
   const [assignedUids, setAssignedUids] = useState<string[]>([]);
+  const [inviteCmsPerms, setInviteCmsPerms] = useState<CmsPermissionKey[]>(
+    STANDARD_ADMIN_DEFAULT_CMS_PERMISSIONS
+  );
   const [inviting, setInviting] = useState(false);
 
   const [editingAdmin, setEditingAdmin] = useState<AdminUserRecord | null>(null);
   const [editRole, setEditRole] = useState<AdminRole>('admin');
   const [editAssignedUids, setEditAssignedUids] = useState<string[]>([]);
+  const [editCmsPerms, setEditCmsPerms] = useState<CmsPermissionKey[]>(
+    STANDARD_ADMIN_DEFAULT_CMS_PERMISSIONS
+  );
   const [savingEdit, setSavingEdit] = useState(false);
 
   const [confirmRemove, setConfirmRemove] = useState<AdminUserRecord | null>(null);
@@ -617,34 +1009,41 @@ export function AdminAdministratorsView({
     }
     setInviting(true);
     try {
-      const inv = await createAdminInvite({
-        email: cleanEmail,
-        displayName: inviteName.trim() || cleanEmail.split('@')[0],
-        role: inviteRole,
-        assignedUserIds: inviteRole === 'admin' ? assignedUids : [],
-        invitedByUid: session.uid,
-        invitedByEmail: session.email,
-      });
-      await syncAdminInviteOnServer({
+      const displayName = inviteName.trim() || cleanEmail.split('@')[0];
+      const scopeUids = inviteRole === 'admin' ? assignedUids : [];
+      const cmsPerms = inviteRole === 'admin' ? inviteCmsPerms : undefined;
+      const serverRes = await syncAdminInviteOnServer({
         action: 'upsert',
         email: cleanEmail,
-        displayName: inv.displayName,
+        displayName,
         role: inviteRole,
-        assignedUserIds: inviteRole === 'admin' ? assignedUids : [],
+        assignedUserIds: scopeUids,
+        ...(cmsPerms ? { cmsPermissions: cmsPerms } : {}),
       });
+      const invId = serverRes?.invite?.id || `inv_${Date.now()}`;
+      await createAdminInvite({
+        email: cleanEmail,
+        displayName,
+        role: inviteRole,
+        assignedUserIds: scopeUids,
+        ...(cmsPerms ? { cmsPermissions: cmsPerms } : {}),
+        invitedByUid: session.uid,
+        invitedByEmail: session.email,
+      }).catch(() => null);
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
         actorRole: session.role,
         action: 'admin.invited',
         targetType: 'adminInvite',
-        targetId: inv.id,
+        targetId: invId,
         summary: `Invited ${cleanEmail} as ${ADMIN_ROLE_LABELS[inviteRole]}`,
-      });
+      }).catch(() => {});
       onToast('success', `Invitation issued for ${cleanEmail} (${ADMIN_ROLE_LABELS[inviteRole]}).`);
       setInviteEmail('');
       setInviteName('');
       setAssignedUids([]);
+      setInviteCmsPerms(STANDARD_ADMIN_DEFAULT_CMS_PERMISSIONS);
       await onRefresh();
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Failed to invite administrator.');
@@ -655,8 +1054,8 @@ export function AdminAdministratorsView({
 
   const handleRevokeInvite = async (inv: AdminInviteRecord) => {
     try {
-      await revokeAdminInvite(inv.id);
-      await syncAdminInviteOnServer({ action: 'revoke', email: inv.email });
+      await syncAdminInviteOnServer({ action: 'revoke', id: inv.id, email: inv.email }).catch(() => {});
+      await revokeAdminInvite(inv.id).catch(() => {});
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
@@ -665,7 +1064,7 @@ export function AdminAdministratorsView({
         targetType: 'adminInvite',
         targetId: inv.id,
         summary: `Revoked administrator invite for ${inv.email}`,
-      });
+      }).catch(() => {});
       onToast('success', `Revoked invite for ${inv.email}.`);
       await onRefresh();
     } catch (err) {
@@ -678,10 +1077,7 @@ export function AdminAdministratorsView({
     setSavingEdit(true);
     try {
       const nextAssigned = editRole === 'admin' ? editAssignedUids : [];
-      await updateAdminUserRecord(editingAdmin.uid, {
-        role: editRole,
-        assignedUserIds: nextAssigned,
-      });
+      const nextCmsPerms = editRole === 'admin' ? editCmsPerms : undefined;
       await syncAdminDirectoryOnServer({
         action: 'upsert',
         uid: editingAdmin.uid,
@@ -690,7 +1086,19 @@ export function AdminAdministratorsView({
         role: editRole,
         status: editingAdmin.status,
         assignedUserIds: nextAssigned,
+        ...(nextCmsPerms ? { cmsPermissions: nextCmsPerms } : {}),
       });
+      await updateAdminUserRecord(editingAdmin.uid, {
+        role: editRole,
+        assignedUserIds: nextAssigned,
+        ...(nextCmsPerms ? { cmsPermissions: nextCmsPerms } : {}),
+      }).catch(() => {});
+      await appendAuditLogApi({
+        action: 'admin.role_updated',
+        targetType: 'adminUser',
+        targetId: editingAdmin.uid,
+        summary: `Updated ${editingAdmin.email} role to ${ADMIN_ROLE_LABELS[editRole]}`,
+      }).catch(() => {});
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
@@ -699,7 +1107,7 @@ export function AdminAdministratorsView({
         targetType: 'adminUser',
         targetId: editingAdmin.uid,
         summary: `Updated ${editingAdmin.email} role to ${ADMIN_ROLE_LABELS[editRole]}`,
-      });
+      }).catch(() => {});
       onToast('success', `Updated permissions for ${editingAdmin.email}.`);
       setEditingAdmin(null);
       await onRefresh();
@@ -717,7 +1125,6 @@ export function AdminAdministratorsView({
     }
     const nextStatus = adm.status === 'active' ? 'suspended' : 'active';
     try {
-      await updateAdminUserRecord(adm.uid, { status: nextStatus });
       await syncAdminDirectoryOnServer({
         action: 'upsert',
         uid: adm.uid,
@@ -727,15 +1134,20 @@ export function AdminAdministratorsView({
         status: nextStatus,
         assignedUserIds: adm.assignedUserIds || [],
       });
-      await appendAuditLog({
-        actorUid: session.uid,
-        actorEmail: session.email,
-        actorRole: session.role,
+      await updateAdminUserRecord(adm.uid, { status: nextStatus }).catch(() => {});
+      const auditPayload = {
         action: nextStatus === 'suspended' ? 'admin.suspended' : 'admin.reactivated',
         targetType: 'adminUser',
         targetId: adm.uid,
         summary: `${nextStatus === 'suspended' ? 'Suspended' : 'Reactivated'} admin ${adm.email}`,
-      });
+      };
+      await appendAuditLogApi(auditPayload).catch(() => {});
+      await appendAuditLog({
+        actorUid: session.uid,
+        actorEmail: session.email,
+        actorRole: session.role,
+        ...auditPayload,
+      }).catch(() => {});
       onToast('success', `Admin ${adm.email} marked ${nextStatus}.`);
       await onRefresh();
     } catch (err) {
@@ -746,16 +1158,20 @@ export function AdminAdministratorsView({
   const handleReset2fa = async (adm: AdminUserRecord) => {
     try {
       await resetTargetAdminTotp(adm.uid);
-      await updateAdminUserRecord(adm.uid, { twoFactorEnabled: false });
-      await appendAuditLog({
-        actorUid: session.uid,
-        actorEmail: session.email,
-        actorRole: session.role,
+      await updateAdminUserRecord(adm.uid, { twoFactorEnabled: false }).catch(() => {});
+      const auditPayload = {
         action: 'admin.2fa_reset',
         targetType: 'adminUser',
         targetId: adm.uid,
         summary: `Reset TOTP 2FA enrollment for ${adm.email}`,
-      });
+      };
+      await appendAuditLogApi(auditPayload).catch(() => {});
+      await appendAuditLog({
+        actorUid: session.uid,
+        actorEmail: session.email,
+        actorRole: session.role,
+        ...auditPayload,
+      }).catch(() => {});
       onToast('success', `Reset 2FA for ${adm.email}.`);
       await onRefresh();
     } catch (err) {
@@ -768,16 +1184,20 @@ export function AdminAdministratorsView({
     setRemoving(true);
     try {
       await syncAdminDirectoryOnServer({ action: 'remove', uid: confirmRemove.uid });
-      await deleteAdminUserRecord(confirmRemove.uid);
-      await appendAuditLog({
-        actorUid: session.uid,
-        actorEmail: session.email,
-        actorRole: session.role,
+      await deleteAdminUserRecord(confirmRemove.uid).catch(() => {});
+      const auditPayload = {
         action: 'admin.removed',
         targetType: 'adminUser',
         targetId: confirmRemove.uid,
         summary: `Removed administrator ${confirmRemove.email}`,
-      });
+      };
+      await appendAuditLogApi(auditPayload).catch(() => {});
+      await appendAuditLog({
+        actorUid: session.uid,
+        actorEmail: session.email,
+        actorRole: session.role,
+        ...auditPayload,
+      }).catch(() => {});
       onToast('success', `Removed administrator ${confirmRemove.email}.`);
       setConfirmRemove(null);
       await onRefresh();
@@ -791,14 +1211,14 @@ export function AdminAdministratorsView({
   return (
     <div className="space-y-6">
       {/* Invite New Administrator */}
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 space-y-4">
+      <MpCard className="p-5 space-y-4">
         <div className="flex items-center gap-2">
-          <UserPlus className="w-4 h-4 text-emerald-400" />
-          <h3 className="text-sm font-semibold text-slate-100">
+          <UserPlus className="w-4 h-4 text-[#111111]" />
+          <h3 className="text-sm font-semibold text-[#111111]">
             Invite / Authorize New Administrator
           </h3>
         </div>
-        <p className="text-xs text-slate-400">
+        <p className="text-xs text-[#666666]">
           Public registration for admin accounts is disabled. Only Google accounts verified against an
           active Super Admin invitation can claim administrative privileges in `/admin/login`.
         </p>
@@ -811,19 +1231,19 @@ export function AdminAdministratorsView({
               value={inviteEmail}
               onChange={(e) => setInviteEmail(e.target.value)}
               placeholder="colleague@company.com"
-              className="px-3.5 py-2 font-mono bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+              className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
             />
             <input
               type="text"
               value={inviteName}
               onChange={(e) => setInviteName(e.target.value)}
               placeholder="Display Name"
-              className="px-3.5 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500"
+              className={`${MP_INPUT_CLASS} py-2 text-xs`}
             />
             <select
               value={inviteRole}
               onChange={(e) => setInviteRole(e.target.value as AdminRole)}
-              className="px-3.5 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
+              className={`${MP_SELECT_CLASS} text-xs`}
             >
               <option value="admin">Admin (Assigned Users, Scans, Tickets)</option>
               <option value="support_admin">Support Admin (Profiles & Tickets Only)</option>
@@ -831,56 +1251,82 @@ export function AdminAdministratorsView({
             </select>
           </div>
 
-          {inviteRole === 'admin' && users.length > 0 && (
-            <div className="space-y-1.5">
-              <div className="text-slate-400">Assign Customer Scope (optional):</div>
-              <div className="max-h-32 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-3 rounded-lg bg-[#090E1A] border border-slate-800">
-                {users.map((u) => {
-                  const checked = assignedUids.includes(u.uid);
-                  return (
-                    <label key={u.uid} className="flex items-center gap-2 cursor-pointer truncate">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) => {
-                          setAssignedUids((prev) =>
-                            e.target.checked ? [...prev, u.uid] : prev.filter((id) => id !== u.uid)
-                          );
-                        }}
-                        className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 text-emerald-500"
-                      />
-                      <span className="truncate font-mono text-[11px] text-slate-300">{u.email}</span>
-                    </label>
-                  );
-                })}
+          {inviteRole === 'admin' && (
+            <div className="space-y-4">
+              {users.length > 0 && (
+                <div className="space-y-1.5">
+                  <div className="text-[#666666]">Assign Customer Scope (optional):</div>
+                  <div className="max-h-32 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
+                    {users.map((u) => {
+                      const checked = assignedUids.includes(u.uid);
+                      return (
+                        <label key={u.uid} className="flex items-center gap-2 cursor-pointer truncate">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => {
+                              setAssignedUids((prev) =>
+                                e.target.checked ? [...prev, u.uid] : prev.filter((id) => id !== u.uid)
+                              );
+                            }}
+                            className="h-3.5 w-3.5 rounded border-[#CCCCCC] accent-black"
+                          />
+                          <span className="truncate font-mono text-[11px] text-[#111111]">{u.email}</span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <div className="text-[#666666]">CMS Content & Submissions Permissions:</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
+                  {ALL_CMS_PERMISSIONS.map((perm) => {
+                    const checked = inviteCmsPerms.includes(perm.key);
+                    return (
+                      <label key={perm.key} className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            setInviteCmsPerms((prev) =>
+                              e.target.checked
+                                ? [...prev, perm.key]
+                                : prev.filter((k) => k !== perm.key)
+                            );
+                          }}
+                          className="h-3.5 w-3.5 rounded border-[#CCCCCC] accent-black"
+                        />
+                        <span className="text-[11px] text-[#111111]">{perm.label}</span>
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
             </div>
           )}
 
           <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={inviting}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
-            >
-              {inviting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+            <MpButton type="submit" variant="primary" size="sm" loading={inviting}>
+              {!inviting && <Plus className="w-3.5 h-3.5" />}
               <span>Issue Admin Invitation</span>
-            </button>
+            </MpButton>
           </div>
         </form>
-      </section>
+      </MpCard>
 
       {/* Active Administrators Table */}
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-800/80 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-100">
+      <MpCard className="overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E5E5E5] flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-[#111111]">
             Active Administrators ({admins.length})
           </h3>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-slate-800/80 bg-[#0C1322] text-slate-400">
+              <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
                 <th className="py-3 px-4 font-semibold">Administrator</th>
                 <th className="py-3 px-4 font-semibold">Role</th>
                 <th className="py-3 px-4 font-semibold">Status</th>
@@ -889,33 +1335,31 @@ export function AdminAdministratorsView({
                 <th className="py-3 px-4 font-semibold text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-[#E5E5E5]">
               {admins.map((adm) => {
                 const isSelf = adm.uid === session.uid;
                 return (
-                  <tr key={adm.uid} className="hover:bg-slate-800/30">
+                  <tr key={adm.uid} className="hover:bg-[#FAFAFA] transition-colors">
                     <td className="py-3 px-4">
-                      <div className="font-medium text-slate-100">
+                      <div className="font-medium text-[#111111]">
                         {adm.displayName} {isSelf ? '(You)' : ''}
                       </div>
-                      <div className="font-mono text-[11px] text-slate-400">{adm.email}</div>
-                    </td>
-                    <td className="py-3 px-4 font-mono text-emerald-400">
-                      {ADMIN_ROLE_LABELS[adm.role]}
+                      <div className="font-mono text-[11px] text-[#666666]">{adm.email}</div>
                     </td>
                     <td className="py-3 px-4">
-                      <span
-                        className={
-                          adm.status === 'active' ? 'text-emerald-400 font-medium' : 'text-red-400 font-medium'
-                        }
-                      >
-                        {adm.status}
-                      </span>
+                      <MpBadge tone={adm.role === 'super_admin' ? 'black' : 'soft'}>
+                        {ADMIN_ROLE_LABELS[adm.role]}
+                      </MpBadge>
                     </td>
-                    <td className="py-3 px-4 font-mono text-slate-300">
+                    <td className="py-3 px-4">
+                      <MpBadge tone={adm.status === 'active' ? 'black' : 'outline'}>
+                        {adm.status}
+                      </MpBadge>
+                    </td>
+                    <td className="py-3 px-4 font-mono text-[#666666]">
                       {adm.twoFactorEnabled ? 'Enabled' : 'Off'}
                     </td>
-                    <td className="py-3 px-4 font-mono tabular-nums text-slate-400">
+                    <td className="py-3 px-4 font-mono tabular-nums text-[#666666]">
                       {adm.role === 'super_admin'
                         ? 'All Users'
                         : `${adm.assignedUserIds?.length ?? 0} assigned`}
@@ -923,39 +1367,44 @@ export function AdminAdministratorsView({
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
                         {!isSelf && (
-                          <button
-                            type="button"
+                          <MpButton
+                            variant="secondary"
+                            size="xs"
                             onClick={() => {
                               setEditingAdmin(adm);
                               setEditRole(adm.role);
                               setEditAssignedUids(adm.assignedUserIds || []);
+                              setEditCmsPerms(
+                                adm.cmsPermissions && adm.cmsPermissions.length > 0
+                                  ? adm.cmsPermissions
+                                  : STANDARD_ADMIN_DEFAULT_CMS_PERMISSIONS
+                              );
                             }}
-                            className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200"
                           >
                             Edit Role
-                          </button>
+                          </MpButton>
                         )}
-                        <button
-                          type="button"
+                        <MpButton
+                          variant="outline"
+                          size="xs"
                           onClick={() => void handleReset2fa(adm)}
-                          className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 inline-flex items-center gap-1"
                         >
                           <KeyRound className="w-3 h-3" />
                           <span>Reset 2FA</span>
-                        </button>
+                        </MpButton>
                         {!isSelf && (
                           <>
-                            <button
-                              type="button"
+                            <MpButton
+                              variant="outline"
+                              size="xs"
                               onClick={() => void handleToggleAdminStatus(adm)}
-                              className="px-2.5 py-1 rounded-md bg-amber-600/20 hover:bg-amber-600/30 text-amber-300"
                             >
                               {adm.status === 'active' ? 'Suspend' : 'Enable'}
-                            </button>
+                            </MpButton>
                             <button
                               type="button"
                               onClick={() => setConfirmRemove(adm)}
-                              className="p-1.5 text-slate-500 hover:text-red-400"
+                              className="p-1.5 text-[#888888] hover:text-black hover:bg-[#F7F7F7] rounded-md transition-colors cursor-pointer"
                               aria-label={`Remove ${adm.email}`}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -970,85 +1419,71 @@ export function AdminAdministratorsView({
             </tbody>
           </table>
         </div>
-      </section>
+      </MpCard>
 
       {/* Invitations History */}
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-800/80">
-          <h3 className="text-sm font-semibold text-slate-100">
+      <MpCard className="overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E5E5E5]">
+          <h3 className="text-sm font-semibold text-[#111111]">
             Administrator Invitations ({invites.length})
           </h3>
         </div>
         {invites.length === 0 ? (
-          <div className="p-6 text-xs text-slate-500">No administrator invitations issued yet.</div>
+          <div className="p-6 text-xs text-[#888888]">No administrator invitations issued yet.</div>
         ) : (
-          <div className="divide-y divide-slate-800/60 text-xs">
+          <div className="divide-y divide-[#E5E5E5] text-xs">
             {invites.map((inv) => (
               <div key={inv.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="font-mono text-slate-100">{inv.email}</div>
-                  <div className="text-slate-400">
+                  <div className="font-mono font-medium text-[#111111]">{inv.email}</div>
+                  <div className="text-[#666666]">
                     {ADMIN_ROLE_LABELS[inv.role]} · Invited by {inv.invitedByEmail}
                   </div>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span
-                    className={`font-mono ${
+                  <MpBadge
+                    tone={
                       inv.status === 'claimed'
-                        ? 'text-emerald-400'
+                        ? 'black'
                         : inv.status === 'pending'
-                        ? 'text-blue-400'
-                        : 'text-slate-500'
-                    }`}
+                        ? 'soft'
+                        : 'outline'
+                    }
                   >
                     {inv.status}
-                  </span>
+                  </MpBadge>
                   {inv.status === 'pending' && (
-                    <button
-                      type="button"
+                    <MpButton
+                      variant="outline"
+                      size="xs"
                       onClick={() => void handleRevokeInvite(inv)}
-                      className="px-2.5 py-1 rounded-md bg-red-600/20 hover:bg-red-600/30 text-red-300"
                     >
                       Revoke
-                    </button>
+                    </MpButton>
                   )}
                 </div>
               </div>
             ))}
           </div>
         )}
-      </section>
+      </MpCard>
 
       {/* Edit Admin Modal */}
-      {editingAdmin && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setEditingAdmin(null)}
-        >
-          <div
-            className="max-w-lg w-full bg-[#111827] border border-slate-800 rounded-xl p-6 space-y-4 text-xs"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <div>
-                <h3 className="text-base font-semibold text-slate-100">Edit Administrator</h3>
-                <div className="font-mono text-slate-400">{editingAdmin.email}</div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setEditingAdmin(null)}
-                className="text-slate-400 hover:text-slate-200"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
+      <MpModal
+        open={Boolean(editingAdmin)}
+        onClose={() => setEditingAdmin(null)}
+        title="Edit Administrator"
+        subtitle={editingAdmin?.email}
+        maxWidthClass="max-w-lg"
+      >
+        {editingAdmin && (
+          <div className="p-6 space-y-4 text-xs text-[#111111]">
             <div className="space-y-1.5">
-              <label className="block text-slate-300 font-medium">Role</label>
+              <label className="block text-[#111111] font-medium">Role</label>
               <select
                 value={editRole}
                 onChange={(e) => setEditRole(e.target.value as AdminRole)}
-                className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
+                className={`${MP_SELECT_CLASS} w-full text-xs`}
               >
                 <option value="super_admin">Super Admin</option>
                 <option value="admin">Admin</option>
@@ -1057,49 +1492,70 @@ export function AdminAdministratorsView({
             </div>
 
             {editRole === 'admin' && (
-              <div className="space-y-1.5">
-                <label className="block text-slate-300 font-medium">Assigned Customers</label>
-                <div className="max-h-40 overflow-y-auto space-y-1.5 p-3 bg-[#090E1A] border border-slate-800 rounded-lg">
-                  {users.map((u) => (
-                    <label key={u.uid} className="flex items-center gap-2 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={editAssignedUids.includes(u.uid)}
-                        onChange={(e) =>
-                          setEditAssignedUids((prev) =>
-                            e.target.checked ? [...prev, u.uid] : prev.filter((id) => id !== u.uid)
-                          )
-                        }
-                        className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 text-emerald-500"
-                      />
-                      <span className="font-mono text-slate-300 truncate">{u.email}</span>
-                    </label>
-                  ))}
+              <div className="space-y-4">
+                <div className="space-y-1.5">
+                  <label className="block text-[#111111] font-medium">Assigned Customers</label>
+                  <div className="max-h-36 overflow-y-auto space-y-1.5 p-3 bg-[#F7F7F7] border border-[#E5E5E5] rounded-lg">
+                    {users.map((u) => (
+                      <label key={u.uid} className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={editAssignedUids.includes(u.uid)}
+                          onChange={(e) =>
+                            setEditAssignedUids((prev) =>
+                              e.target.checked ? [...prev, u.uid] : prev.filter((id) => id !== u.uid)
+                            )
+                          }
+                          className="h-3.5 w-3.5 rounded border-[#CCCCCC] accent-black"
+                        />
+                        <span className="font-mono text-[#111111] truncate">{u.email}</span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="block text-[#111111] font-medium">CMS Permissions</label>
+                  <div className="max-h-40 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-3 bg-[#F7F7F7] border border-[#E5E5E5] rounded-lg">
+                    {ALL_CMS_PERMISSIONS.map((perm) => (
+                      <label key={perm.key} className="flex items-center gap-2 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={editCmsPerms.includes(perm.key)}
+                          onChange={(e) =>
+                            setEditCmsPerms((prev) =>
+                              e.target.checked
+                                ? [...prev, perm.key]
+                                : prev.filter((k) => k !== perm.key)
+                            )
+                          }
+                          className="h-3.5 w-3.5 rounded border-[#CCCCCC] accent-black"
+                        />
+                        <span className="text-[#111111] truncate">{perm.label}</span>
+                      </label>
+                    ))}
+                  </div>
                 </div>
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-800">
-              <button
-                type="button"
-                onClick={() => setEditingAdmin(null)}
-                className="px-4 py-2 rounded-lg bg-slate-800 text-slate-200"
-              >
+            <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E5E5]">
+              <MpButton variant="secondary" size="sm" onClick={() => setEditingAdmin(null)}>
                 Cancel
-              </button>
-              <button
-                type="button"
-                disabled={savingEdit}
+              </MpButton>
+              <MpButton
+                variant="primary"
+                size="sm"
+                loading={savingEdit}
                 onClick={() => void handleSaveAdminEdit()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
               >
-                {savingEdit ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ShieldCheck className="w-3.5 h-3.5" />}
+                {!savingEdit && <ShieldCheck className="w-3.5 h-3.5" />}
                 <span>Save Role Assignment</span>
-              </button>
+              </MpButton>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </MpModal>
 
       <ConfirmationModal
         open={Boolean(confirmRemove)}

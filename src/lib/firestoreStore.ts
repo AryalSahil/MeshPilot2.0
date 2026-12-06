@@ -100,6 +100,7 @@ export function timestampToMillis(ts: unknown): number {
 }
 
 export async function syncUserProfile(user: User): Promise<void> {
+  if (!user.emailVerified || !auth.currentUser) return;
   const path = `users/${user.uid}`;
   const ref = doc(db, 'users', user.uid);
   try {
@@ -117,15 +118,96 @@ export async function syncUserProfile(user: User): Promise<void> {
         updatedAt: serverTimestamp(),
       });
     } else {
-      await updateDoc(ref, {
+      const existingData = existing.data() as Record<string, unknown> | undefined;
+      const updatePayload: Record<string, unknown> = {
         email,
-        displayName,
-        ...(user.photoURL ? { photoURL: truncate(user.photoURL, 512) } : {}),
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (!existingData?.displayName && displayName) {
+        updatePayload.displayName = displayName;
+      }
+      if (!existingData?.photoURL && user.photoURL) {
+        updatePayload.photoURL = truncate(user.photoURL, 512);
+      }
+      await updateDoc(ref, updatePayload);
     }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
+  }
+}
+
+export async function fetchOwnFirestoreProfile(uid: string): Promise<{
+  displayName?: string;
+  photoURL?: string;
+  phone?: string;
+  companyName?: string;
+  jobTitle?: string;
+  country?: string;
+  timezone?: string;
+} | null> {
+  if (!auth.currentUser || auth.currentUser.uid !== uid || !auth.currentUser.emailVerified) {
+    return null;
+  }
+  try {
+    const snap = await getDoc(doc(db, 'users', uid));
+    if (!snap.exists()) return null;
+    const data = snap.data() as Record<string, unknown>;
+    return {
+      displayName: typeof data.displayName === 'string' ? data.displayName : undefined,
+      photoURL: typeof data.photoURL === 'string' ? data.photoURL : undefined,
+      phone: typeof data.phone === 'string' ? data.phone : undefined,
+      companyName: typeof data.companyName === 'string' ? data.companyName : undefined,
+      jobTitle: typeof data.jobTitle === 'string' ? data.jobTitle : undefined,
+      country: typeof data.country === 'string' ? data.country : undefined,
+      timezone: typeof data.timezone === 'string' ? data.timezone : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export async function updateOwnFirestoreProfile(
+  uid: string,
+  patch: {
+    displayName?: string;
+    photoURL?: string;
+    phone?: string;
+    companyName?: string;
+    jobTitle?: string;
+    country?: string;
+    timezone?: string;
+  }
+): Promise<void> {
+  if (!auth.currentUser || auth.currentUser.uid !== uid || !auth.currentUser.emailVerified) {
+    return;
+  }
+  const ref = doc(db, 'users', uid);
+  const payload: Record<string, unknown> = {
+    updatedAt: serverTimestamp(),
+  };
+  if (patch.displayName !== undefined) payload.displayName = truncate(patch.displayName.trim(), 128);
+  if (patch.photoURL !== undefined) payload.photoURL = truncate(patch.photoURL.trim(), 512);
+  if (patch.phone !== undefined) payload.phone = truncate(patch.phone.trim(), 32);
+  if (patch.companyName !== undefined) payload.companyName = truncate(patch.companyName.trim(), 120);
+  if (patch.jobTitle !== undefined) payload.jobTitle = truncate(patch.jobTitle.trim(), 120);
+  if (patch.country !== undefined) payload.country = truncate(patch.country.trim(), 80);
+  if (patch.timezone !== undefined) payload.timezone = truncate(patch.timezone.trim(), 64);
+
+  const existing = await getDoc(ref);
+  if (!existing.exists()) {
+    await setDoc(ref, {
+      uid,
+      email: truncate(auth.currentUser.email || '', 320),
+      displayName: truncate(
+        (patch.displayName ?? auth.currentUser.displayName ?? auth.currentUser.email?.split('@')[0]) ||
+          'Operator',
+        128
+      ),
+      ...payload,
+      createdAt: serverTimestamp(),
+    });
+  } else {
+    await updateDoc(ref, payload);
   }
 }
 
@@ -134,6 +216,10 @@ export function subscribeScans(
   onData: (scans: ScanRecord[]) => void,
   onError: (err: Error) => void
 ): Unsubscribe {
+  if (!auth.currentUser) {
+    onData([]);
+    return () => {};
+  }
   const path = 'scans';
   const q = query(collection(db, path), where('userId', '==', uid), limit(150));
 
@@ -312,6 +398,7 @@ async function updateApiUsageCounters(
   creditsDelta: number,
   creditsRemaining: number | null
 ): Promise<void> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) return;
   const path = `apiUsage/${uid}`;
   const ref = doc(db, 'apiUsage', uid);
   try {
@@ -345,6 +432,10 @@ export function subscribeApiUsage(
   onData: (usage: ApiUsageSummary | null) => void,
   onError: (err: Error) => void
 ): Unsubscribe {
+  if (!auth.currentUser) {
+    onData(null);
+    return () => {};
+  }
   const path = `apiUsage/${uid}`;
   return onSnapshot(
     doc(db, 'apiUsage', uid),
@@ -366,6 +457,10 @@ export function subscribeAuthorizedTargets(
   onData: (targets: AuthorizedTarget[]) => void,
   onError: (err: Error) => void
 ): Unsubscribe {
+  if (!auth.currentUser) {
+    onData([]);
+    return () => {};
+  }
   const path = 'authorizedTargets';
   const q = query(collection(db, path), where('userId', '==', uid), limit(100));
   return onSnapshot(
@@ -390,6 +485,9 @@ export async function addAuthorizedTarget(
   target: string,
   label: string
 ): Promise<string> {
+  if (!auth.currentUser || !auth.currentUser.emailVerified) {
+    throw new Error('Authorized target registry requires a verified Google/Firebase sign-in.');
+  }
   const id = generateSafeId('target');
   const path = `authorizedTargets/${id}`;
   try {
@@ -408,6 +506,7 @@ export async function addAuthorizedTarget(
 }
 
 export async function removeAuthorizedTarget(targetId: string): Promise<void> {
+  if (!auth.currentUser) return;
   const path = `authorizedTargets/${targetId}`;
   try {
     await deleteDoc(doc(db, 'authorizedTargets', targetId));
@@ -421,6 +520,10 @@ export function subscribeReports(
   onData: (reports: ReportRecord[]) => void,
   onError: (err: Error) => void
 ): Unsubscribe {
+  if (!auth.currentUser) {
+    onData([]);
+    return () => {};
+  }
   const path = 'reports';
   const q = query(collection(db, path), where('userId', '==', uid), limit(150));
 

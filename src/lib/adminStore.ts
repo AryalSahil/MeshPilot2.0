@@ -15,9 +15,10 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import type { User } from 'firebase/auth';
-import { db, handleFirestoreError, OperationType } from './firebase.ts';
+import { auth, db, handleFirestoreError, OperationType } from './firebase.ts';
 import { timestampToMillis } from './firestoreStore.ts';
 import { DEFAULT_PRICING_PLANS } from './publicStore.ts';
+import { resolvePlanDefaults } from '../shared/subscriptionPlans.ts';
 import type {
   AdminInviteRecord,
   AdminRole,
@@ -25,6 +26,7 @@ import type {
   AnnouncementRecord,
   ApiUsageSummary,
   AuditLogRecord,
+  CmsPermissionKey,
   ContactSubmission,
   CouponCodeRecord,
   CouponRedemptionRecord,
@@ -57,6 +59,10 @@ function trunc(val: string, max: number): string {
   return val.length <= max ? val : val.slice(0, max);
 }
 
+export function hasVerifiedFirebaseClientSession(): boolean {
+  return Boolean(auth.currentUser && auth.currentUser.emailVerified);
+}
+
 // --- Audit Logging (Append-Only) ---
 export async function appendAuditLog(params: {
   actorUid: string;
@@ -68,6 +74,7 @@ export async function appendAuditLog(params: {
   summary: string;
   metadata?: Record<string, unknown>;
 }): Promise<void> {
+  if (!hasVerifiedFirebaseClientSession()) return;
   const id = genId('audit');
   const path = `auditLogs/${id}`;
   try {
@@ -89,6 +96,7 @@ export async function appendAuditLog(params: {
 }
 
 export async function fetchAllAuditLogs(limitCount = 250): Promise<AuditLogRecord[]> {
+  if (!hasVerifiedFirebaseClientSession()) return [];
   const path = 'auditLogs';
   try {
     const snap = await getDocs(query(collection(db, path), limit(limitCount)));
@@ -102,6 +110,7 @@ export async function fetchAllAuditLogs(limitCount = 250): Promise<AuditLogRecor
 
 // --- Admin Identity Bootstrap & Invite Claiming ---
 export async function ensureAdminFirestoreRecord(user: User): Promise<AdminUserRecord | null> {
+  if (!user.emailVerified) return null;
   const uid = user.uid;
   const email = (user.email || '').trim().toLowerCase();
   const ref = doc(db, 'adminUsers', uid);
@@ -174,6 +183,7 @@ export async function ensureAdminFirestoreRecord(user: User): Promise<AdminUserR
 }
 
 export async function fetchAllAdminUsers(): Promise<AdminUserRecord[]> {
+  if (!hasVerifiedFirebaseClientSession()) return [];
   const path = 'adminUsers';
   try {
     const snap = await getDocs(collection(db, path));
@@ -187,8 +197,14 @@ export async function fetchAllAdminUsers(): Promise<AdminUserRecord[]> {
 
 export async function updateAdminUserRecord(
   uid: string,
-  patch: Partial<Pick<AdminUserRecord, 'displayName' | 'role' | 'status' | 'assignedUserIds' | 'twoFactorEnabled'>>
+  patch: Partial<
+    Pick<
+      AdminUserRecord,
+      'displayName' | 'role' | 'status' | 'assignedUserIds' | 'cmsPermissions' | 'twoFactorEnabled'
+    >
+  >
 ): Promise<void> {
+  if (!hasVerifiedFirebaseClientSession()) return;
   const path = `adminUsers/${uid}`;
   try {
     await updateDoc(doc(db, 'adminUsers', uid), {
@@ -201,6 +217,7 @@ export async function updateAdminUserRecord(
 }
 
 export async function deleteAdminUserRecord(uid: string): Promise<void> {
+  if (!hasVerifiedFirebaseClientSession()) return;
   const path = `adminUsers/${uid}`;
   try {
     await deleteDoc(doc(db, 'adminUsers', uid));
@@ -210,6 +227,7 @@ export async function deleteAdminUserRecord(uid: string): Promise<void> {
 }
 
 export async function fetchAllAdminInvites(): Promise<AdminInviteRecord[]> {
+  if (!hasVerifiedFirebaseClientSession()) return [];
   const path = 'adminInvites';
   try {
     const snap = await getDocs(collection(db, path));
@@ -226,10 +244,27 @@ export async function createAdminInvite(params: {
   displayName: string;
   role: AdminRole;
   assignedUserIds: string[];
+  cmsPermissions?: CmsPermissionKey[];
   invitedByUid: string;
   invitedByEmail: string;
 }): Promise<AdminInviteRecord> {
   const id = genId('inv');
+  const nowIso = new Date().toISOString();
+  if (!hasVerifiedFirebaseClientSession()) {
+    return {
+      id,
+      email: trunc(params.email.trim().toLowerCase(), 320),
+      displayName: trunc(params.displayName.trim() || 'Administrator', 128),
+      role: params.role,
+      assignedUserIds: params.assignedUserIds.slice(0, 100),
+      ...(params.cmsPermissions ? { cmsPermissions: params.cmsPermissions } : {}),
+      status: 'pending',
+      invitedByUid: params.invitedByUid,
+      invitedByEmail: trunc(params.invitedByEmail, 320),
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    };
+  }
   const path = `adminInvites/${id}`;
   const payload = {
     id,
@@ -237,6 +272,7 @@ export async function createAdminInvite(params: {
     displayName: trunc(params.displayName.trim() || 'Administrator', 128),
     role: params.role,
     assignedUserIds: params.assignedUserIds.slice(0, 100),
+    ...(params.cmsPermissions ? { cmsPermissions: params.cmsPermissions } : {}),
     status: 'pending' as const,
     invitedByUid: params.invitedByUid,
     invitedByEmail: trunc(params.invitedByEmail, 320),
@@ -252,6 +288,7 @@ export async function createAdminInvite(params: {
 }
 
 export async function revokeAdminInvite(inviteId: string): Promise<void> {
+  if (!hasVerifiedFirebaseClientSession()) return;
   const path = `adminInvites/${inviteId}`;
   try {
     await updateDoc(doc(db, 'adminInvites', inviteId), {
@@ -265,6 +302,7 @@ export async function revokeAdminInvite(inviteId: string): Promise<void> {
 
 // --- Customer Users Management ---
 export async function fetchAllCustomerProfiles(): Promise<CustomerProfileRecord[]> {
+  if (!hasVerifiedFirebaseClientSession()) return [];
   const path = 'users';
   try {
     const snap = await getDocs(query(collection(db, path), limit(500)));
@@ -280,6 +318,7 @@ export async function updateCustomerAdminFields(
   uid: string,
   patch: Partial<Pick<CustomerProfileRecord, 'status' | 'internalNotes' | 'assignedAdminId' | 'planId'>>
 ): Promise<void> {
+  if (!hasVerifiedFirebaseClientSession()) return;
   const path = `users/${uid}`;
   try {
     await updateDoc(doc(db, 'users', uid), {
@@ -292,6 +331,7 @@ export async function updateCustomerAdminFields(
 }
 
 export async function deleteCustomerProfileRecord(uid: string): Promise<void> {
+  if (!hasVerifiedFirebaseClientSession()) return;
   const path = `users/${uid}`;
   try {
     await deleteDoc(doc(db, 'users', uid));
@@ -302,6 +342,7 @@ export async function deleteCustomerProfileRecord(uid: string): Promise<void> {
 
 // --- Scans, Reports, API Usage ---
 export async function fetchAllScansAdmin(limitCount = 300): Promise<ScanRecord[]> {
+  if (!hasVerifiedFirebaseClientSession()) return [];
   const path = 'scans';
   try {
     const snap = await getDocs(query(collection(db, path), limit(limitCount)));
@@ -314,6 +355,7 @@ export async function fetchAllScansAdmin(limitCount = 300): Promise<ScanRecord[]
 }
 
 export async function deleteScanAsAdmin(scanId: string): Promise<void> {
+  if (!hasVerifiedFirebaseClientSession()) return;
   const path = `scans/${scanId}`;
   try {
     await deleteDoc(doc(db, 'scans', scanId));
@@ -323,6 +365,7 @@ export async function deleteScanAsAdmin(scanId: string): Promise<void> {
 }
 
 export async function fetchAllReportsAdmin(limitCount = 300): Promise<ReportRecord[]> {
+  if (!hasVerifiedFirebaseClientSession()) return [];
   const path = 'reports';
   try {
     const snap = await getDocs(query(collection(db, path), limit(limitCount)));
@@ -335,6 +378,7 @@ export async function fetchAllReportsAdmin(limitCount = 300): Promise<ReportReco
 }
 
 export async function deleteReportAsAdmin(reportId: string): Promise<void> {
+  if (!hasVerifiedFirebaseClientSession()) return;
   const path = `reports/${reportId}`;
   try {
     await deleteDoc(doc(db, 'reports', reportId));
@@ -344,6 +388,7 @@ export async function deleteReportAsAdmin(reportId: string): Promise<void> {
 }
 
 export async function fetchAllApiUsageSummaries(): Promise<ApiUsageSummary[]> {
+  if (!hasVerifiedFirebaseClientSession()) return [];
   const path = 'apiUsage';
   try {
     const snap = await getDocs(query(collection(db, path), limit(500)));
@@ -355,12 +400,13 @@ export async function fetchAllApiUsageSummaries(): Promise<ApiUsageSummary[]> {
 
 // --- Plans & Pricing ---
 export async function fetchAllPlansAdmin(): Promise<PricingPlan[]> {
+  if (!hasVerifiedFirebaseClientSession()) return [];
   const path = 'pricingPlans';
   try {
     const snap = await getDocs(collection(db, path));
     if (snap.empty) return [];
     return snap.docs
-      .map((d) => d.data() as PricingPlan)
+      .map((d) => resolvePlanDefaults(d.data() as PricingPlan))
       .sort((a, b) => (a.sortOrder ?? 99) - (b.sortOrder ?? 99));
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
@@ -369,14 +415,10 @@ export async function fetchAllPlansAdmin(): Promise<PricingPlan[]> {
 
 export async function seedCompletePricingPlansAdmin(): Promise<PricingPlan[]> {
   const path = 'pricingPlans';
-  const extended: PricingPlan[] = DEFAULT_PRICING_PLANS.map((p, idx) => ({
-    ...p,
-    description: p.audience,
-    reportGenerationLimit: idx === 0 ? 10 : idx === 1 ? 100 : idx === 2 ? 500 : idx === 3 ? 2000 : 10000,
-    teamMembersLimit: idx <= 1 ? 1 : idx === 2 ? 3 : idx === 3 ? 10 : 25,
-    apiAccessEnabled: idx >= 3,
-    status: 'active',
-  }));
+  const extended: PricingPlan[] = DEFAULT_PRICING_PLANS.map((p) => resolvePlanDefaults(p));
+  if (!hasVerifiedFirebaseClientSession()) {
+    return extended;
+  }
   try {
     await Promise.all(
       extended.map((p) =>
@@ -393,11 +435,13 @@ export async function seedCompletePricingPlansAdmin(): Promise<PricingPlan[]> {
 }
 
 export async function savePlanAdmin(plan: PricingPlan): Promise<void> {
+  if (!hasVerifiedFirebaseClientSession()) return;
   const path = `pricingPlans/${plan.id}`;
   try {
+    const resolved = resolvePlanDefaults(plan);
     const payload = {
-      ...plan,
-      active: plan.status ? plan.status === 'active' : plan.active,
+      ...resolved,
+      active: resolved.status ? resolved.status === 'active' : resolved.active,
       updatedAt: serverTimestamp(),
     };
     await setDoc(doc(db, 'pricingPlans', plan.id), payload);
@@ -407,6 +451,7 @@ export async function savePlanAdmin(plan: PricingPlan): Promise<void> {
 }
 
 export async function deletePlanAdmin(planId: string): Promise<void> {
+  if (!hasVerifiedFirebaseClientSession()) return;
   const path = `pricingPlans/${planId}`;
   try {
     await deleteDoc(doc(db, 'pricingPlans', planId));
@@ -417,6 +462,7 @@ export async function deletePlanAdmin(planId: string): Promise<void> {
 
 // --- Subscriptions ---
 export async function fetchAllSubscriptionsAdmin(): Promise<UserSubscriptionRecord[]> {
+  if (!hasVerifiedFirebaseClientSession()) return [];
   const path = 'subscriptions';
   try {
     const snap = await getDocs(query(collection(db, path), limit(500)));
@@ -436,14 +482,23 @@ export async function upsertUserSubscriptionAdmin(params: {
   planName: string;
   billingCycle: 'monthly' | 'annual' | 'manual';
   status: SubscriptionStatus;
+  source?: 'free_default' | 'admin_assigned' | 'payment';
   startDate: string;
+  expiryDate?: string;
   renewalDate: string;
   autoRenew: boolean;
+  assignedByAdminUid?: string;
+  assignedByAdminEmail?: string;
+  assignmentDate?: string;
+  assignmentReason?: string;
+  adminNotes?: string;
   notes?: string;
   updatedByEmail: string;
 }): Promise<string> {
   const id = params.existingId || genId('sub');
+  if (!hasVerifiedFirebaseClientSession()) return id;
   const path = `subscriptions/${id}`;
+  const expiry = params.expiryDate || params.renewalDate;
   try {
     if (params.existingId) {
       await updateDoc(doc(db, 'subscriptions', id), {
@@ -451,9 +506,16 @@ export async function upsertUserSubscriptionAdmin(params: {
         planName: trunc(params.planName, 64),
         billingCycle: params.billingCycle,
         status: params.status,
+        ...(params.source ? { source: params.source } : {}),
         startDate: params.startDate,
+        expiryDate: expiry,
         renewalDate: params.renewalDate,
         autoRenew: params.autoRenew,
+        ...(params.assignedByAdminUid ? { assignedByAdminUid: trunc(params.assignedByAdminUid, 128) } : {}),
+        ...(params.assignedByAdminEmail ? { assignedByAdminEmail: trunc(params.assignedByAdminEmail, 320) } : {}),
+        ...(params.assignmentDate ? { assignmentDate: trunc(params.assignmentDate, 64) } : {}),
+        ...(params.assignmentReason !== undefined ? { assignmentReason: trunc(params.assignmentReason, 500) } : {}),
+        ...(params.adminNotes !== undefined ? { adminNotes: trunc(params.adminNotes, 1000) } : {}),
         ...(params.notes !== undefined ? { notes: trunc(params.notes, 1000) } : {}),
         updatedByEmail: trunc(params.updatedByEmail, 320),
         updatedAt: serverTimestamp(),
@@ -467,9 +529,16 @@ export async function upsertUserSubscriptionAdmin(params: {
         planName: trunc(params.planName, 64),
         billingCycle: params.billingCycle,
         status: params.status,
+        source: params.source || 'admin_assigned',
         startDate: params.startDate,
+        expiryDate: expiry,
         renewalDate: params.renewalDate,
         autoRenew: params.autoRenew,
+        ...(params.assignedByAdminUid ? { assignedByAdminUid: trunc(params.assignedByAdminUid, 128) } : {}),
+        ...(params.assignedByAdminEmail ? { assignedByAdminEmail: trunc(params.assignedByAdminEmail, 320) } : {}),
+        ...(params.assignmentDate ? { assignmentDate: trunc(params.assignmentDate, 64) } : {}),
+        ...(params.assignmentReason ? { assignmentReason: trunc(params.assignmentReason, 500) } : {}),
+        ...(params.adminNotes ? { adminNotes: trunc(params.adminNotes, 1000) } : {}),
         ...(params.notes ? { notes: trunc(params.notes, 1000) } : {}),
         updatedByEmail: trunc(params.updatedByEmail, 320),
         createdAt: serverTimestamp(),
@@ -487,6 +556,10 @@ export function subscribeMySubscription(
   onData: (sub: UserSubscriptionRecord | null) => void,
   onError: (err: Error) => void
 ): Unsubscribe {
+  if (!auth.currentUser) {
+    onData(null);
+    return () => {};
+  }
   const q = query(collection(db, 'subscriptions'), where('userId', '==', uid), limit(5));
   return onSnapshot(
     q,
@@ -512,6 +585,7 @@ export function subscribeMySubscription(
 
 // --- Payment Transactions (Super Admin Read + Refund Metadata Only) ---
 export async function fetchAllPaymentsAdmin(): Promise<PaymentTransactionRecord[]> {
+  if (!hasVerifiedFirebaseClientSession()) return [];
   const path = 'paymentTransactions';
   try {
     const snap = await getDocs(query(collection(db, path), limit(500)));
@@ -529,6 +603,7 @@ export async function recordRefundOnPaymentAdmin(params: {
   refundAmountInr: number;
   refundReason: string;
 }): Promise<void> {
+  if (!hasVerifiedFirebaseClientSession()) return;
   const path = `paymentTransactions/${params.txId}`;
   const isFull = params.refundAmountInr >= params.originalAmountInr;
   try {
@@ -545,6 +620,7 @@ export async function recordRefundOnPaymentAdmin(params: {
 
 // --- Monitored Websites ---
 export async function fetchAllMonitoredWebsitesAdmin(): Promise<MonitoredWebsiteRecord[]> {
+  if (!hasVerifiedFirebaseClientSession()) return [];
   const path = 'monitoredWebsites';
   try {
     const snap = await getDocs(query(collection(db, path), limit(500)));
@@ -565,6 +641,7 @@ export async function updateMonitoredWebsiteAdmin(
     >
   >
 ): Promise<void> {
+  if (!hasVerifiedFirebaseClientSession()) return;
   const path = `monitoredWebsites/${siteId}`;
   try {
     await updateDoc(doc(db, 'monitoredWebsites', siteId), {
@@ -585,6 +662,7 @@ export async function createMonitoredWebsiteRecord(params: {
   associatedTools: ScanToolId[];
 }): Promise<string> {
   const id = genId('site');
+  if (!auth.currentUser) return id;
   const path = `monitoredWebsites/${id}`;
   try {
     await setDoc(doc(db, 'monitoredWebsites', id), {
@@ -607,6 +685,7 @@ export async function createMonitoredWebsiteRecord(params: {
 }
 
 export async function deleteMonitoredWebsiteRecord(siteId: string): Promise<void> {
+  if (!auth.currentUser) return;
   const path = `monitoredWebsites/${siteId}`;
   try {
     await deleteDoc(doc(db, 'monitoredWebsites', siteId));
@@ -620,6 +699,10 @@ export function subscribeMyMonitoredWebsites(
   onData: (sites: MonitoredWebsiteRecord[]) => void,
   onError: (err: Error) => void
 ): Unsubscribe {
+  if (!auth.currentUser) {
+    onData([]);
+    return () => {};
+  }
   const q = query(collection(db, 'monitoredWebsites'), where('userId', '==', uid), limit(100));
   return onSnapshot(
     q,
@@ -641,6 +724,7 @@ export function subscribeMyMonitoredWebsites(
 
 // --- Notification Logs ---
 export async function fetchAllNotificationLogsAdmin(): Promise<NotificationLogRecord[]> {
+  if (!hasVerifiedFirebaseClientSession()) return [];
   const path = 'notificationLogs';
   try {
     const snap = await getDocs(query(collection(db, path), limit(300)));
@@ -655,6 +739,7 @@ export async function fetchAllNotificationLogsAdmin(): Promise<NotificationLogRe
 export async function createNotificationLogAdmin(
   entry: Omit<NotificationLogRecord, 'id' | 'createdAt'>
 ): Promise<void> {
+  if (!hasVerifiedFirebaseClientSession()) return;
   const id = genId('notif');
   const path = `notificationLogs/${id}`;
   try {
@@ -679,6 +764,7 @@ export async function createSupportTicket(params: {
   description: string;
 }): Promise<string> {
   const id = genId('tkt');
+  if (!auth.currentUser) return id;
   const path = `supportTickets/${id}`;
   try {
     await setDoc(doc(db, 'supportTickets', id), {
@@ -705,6 +791,10 @@ export function subscribeMySupportTickets(
   onData: (tickets: SupportTicketRecord[]) => void,
   onError: (err: Error) => void
 ): Unsubscribe {
+  if (!auth.currentUser) {
+    onData([]);
+    return () => {};
+  }
   const q = query(collection(db, 'supportTickets'), where('userId', '==', uid), limit(100));
   return onSnapshot(
     q,
@@ -725,6 +815,7 @@ export function subscribeMySupportTickets(
 }
 
 export async function fetchAllSupportTicketsAdmin(): Promise<SupportTicketRecord[]> {
+  if (!hasVerifiedFirebaseClientSession()) return [];
   const path = 'supportTickets';
   try {
     const snap = await getDocs(query(collection(db, path), limit(300)));
@@ -745,6 +836,7 @@ export async function updateSupportTicketAdmin(
     >
   >
 ): Promise<void> {
+  if (!hasVerifiedFirebaseClientSession()) return;
   const path = `supportTickets/${ticketId}`;
   try {
     await updateDoc(doc(db, 'supportTickets', ticketId), {
@@ -760,6 +852,7 @@ export async function fetchTicketReplies(
   ticketId: string,
   publicOnly: boolean
 ): Promise<SupportTicketReplyRecord[]> {
+  if (!auth.currentUser) return [];
   const path = `supportTickets/${ticketId}/replies`;
   try {
     const colRef = collection(db, 'supportTickets', ticketId, 'replies');
@@ -783,6 +876,7 @@ export async function addTicketReply(params: {
   isInternal: boolean;
   nextStatus?: TicketStatus;
 }): Promise<void> {
+  if (!auth.currentUser) return;
   const replyId = genId('rep');
   const path = `supportTickets/${params.ticketId}/replies/${replyId}`;
   try {
@@ -814,6 +908,7 @@ export async function addTicketReply(params: {
 
 // --- Coupons ---
 export async function fetchAllCouponsAdmin(): Promise<CouponCodeRecord[]> {
+  if (!hasVerifiedFirebaseClientSession()) return [];
   const path = 'coupons';
   try {
     const snap = await getDocs(collection(db, path));
@@ -828,6 +923,7 @@ export async function fetchAllCouponsAdmin(): Promise<CouponCodeRecord[]> {
 export async function saveCouponAdmin(
   coupon: Omit<CouponCodeRecord, 'createdAt' | 'updatedAt'> & { isNew?: boolean }
 ): Promise<void> {
+  if (!hasVerifiedFirebaseClientSession()) return;
   const path = `coupons/${coupon.id}`;
   try {
     if (coupon.isNew) {
@@ -864,6 +960,7 @@ export async function saveCouponAdmin(
 }
 
 export async function deleteCouponAdmin(couponId: string): Promise<void> {
+  if (!hasVerifiedFirebaseClientSession()) return;
   const path = `coupons/${couponId}`;
   try {
     await deleteDoc(doc(db, 'coupons', couponId));
@@ -873,6 +970,7 @@ export async function deleteCouponAdmin(couponId: string): Promise<void> {
 }
 
 export async function fetchCouponRedemptionsAdmin(): Promise<CouponRedemptionRecord[]> {
+  if (!hasVerifiedFirebaseClientSession()) return [];
   const path = 'couponRedemptions';
   try {
     const snap = await getDocs(query(collection(db, path), limit(200)));
@@ -886,6 +984,7 @@ export async function fetchCouponRedemptionsAdmin(): Promise<CouponRedemptionRec
 
 // --- Announcements ---
 export async function fetchAllAnnouncementsAdmin(): Promise<AnnouncementRecord[]> {
+  if (!hasVerifiedFirebaseClientSession()) return [];
   const path = 'announcements';
   try {
     const snap = await getDocs(collection(db, path));
@@ -900,6 +999,7 @@ export async function fetchAllAnnouncementsAdmin(): Promise<AnnouncementRecord[]
 export async function saveAnnouncementAdmin(
   ann: Omit<AnnouncementRecord, 'createdAt' | 'updatedAt'> & { isNew?: boolean }
 ): Promise<void> {
+  if (!hasVerifiedFirebaseClientSession()) return;
   const path = `announcements/${ann.id}`;
   try {
     if (ann.isNew) {
@@ -939,6 +1039,7 @@ export async function saveAnnouncementAdmin(
 }
 
 export async function deleteAnnouncementAdmin(id: string): Promise<void> {
+  if (!hasVerifiedFirebaseClientSession()) return;
   const path = `announcements/${id}`;
   try {
     await deleteDoc(doc(db, 'announcements', id));
@@ -951,6 +1052,10 @@ export function subscribePublishedAnnouncements(
   onData: (items: AnnouncementRecord[]) => void,
   onError: (err: Error) => void
 ): Unsubscribe {
+  if (!auth.currentUser) {
+    onData([]);
+    return () => {};
+  }
   const q = query(collection(db, 'announcements'), where('status', '==', 'published'), limit(20));
   return onSnapshot(
     q,
@@ -974,6 +1079,7 @@ export function subscribePublishedAnnouncements(
 
 // --- Global System Settings in Firestore (Super Admin only) ---
 export async function fetchSystemSettingsFirestore(): Promise<SystemSettingsConfig | null> {
+  if (!hasVerifiedFirebaseClientSession()) return null;
   const path = 'systemSettings/global';
   try {
     const snap = await getDoc(doc(db, 'systemSettings', 'global'));
@@ -986,10 +1092,13 @@ export async function fetchSystemSettingsFirestore(): Promise<SystemSettingsConf
 export async function saveSystemSettingsFirestore(
   config: SystemSettingsConfig
 ): Promise<void> {
+  if (!hasVerifiedFirebaseClientSession()) return;
   const path = 'systemSettings/global';
+  const cleanedEntries = Object.entries(config).filter(([, value]) => value !== undefined);
+  const payload = Object.fromEntries(cleanedEntries);
   try {
     await setDoc(doc(db, 'systemSettings', 'global'), {
-      ...config,
+      ...payload,
       id: 'global',
       updatedAt: serverTimestamp(),
     });
@@ -1000,6 +1109,7 @@ export async function saveSystemSettingsFirestore(
 
 // --- Contact Submissions ---
 export async function fetchAllContactSubmissionsAdmin(): Promise<ContactSubmission[]> {
+  if (!hasVerifiedFirebaseClientSession()) return [];
   const path = 'contactSubmissions';
   try {
     const snap = await getDocs(collection(db, path));
@@ -1015,6 +1125,7 @@ export async function updateContactSubmissionStatusAdmin(
   id: string,
   status: 'new' | 'reviewed'
 ): Promise<void> {
+  if (!hasVerifiedFirebaseClientSession()) return;
   const path = `contactSubmissions/${id}`;
   try {
     await updateDoc(doc(db, 'contactSubmissions', id), { status });

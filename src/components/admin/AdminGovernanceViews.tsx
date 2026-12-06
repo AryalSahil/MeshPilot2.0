@@ -1,11 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
-  AlertTriangle,
   Bell,
   CheckCircle2,
   KeyRound,
-  Loader2,
   Lock,
   RefreshCw,
   Search,
@@ -14,6 +12,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import {
+  appendAuditLogApi,
   enrollAdminTotp,
   fetchGlobalSettingsFromServer,
   fetchSystemHealthSnapshot,
@@ -31,11 +30,21 @@ import type {
   AdminSessionInfo,
   AuditLogRecord,
   LoginActivityLogEntry,
+  MaintenanceServiceKey,
+  MaintenanceServiceState,
   NotificationLogRecord,
   ReportFormat,
   SystemHealthSnapshot,
   SystemSettingsConfig,
 } from '../../shared/types.ts';
+import {
+  MP_INPUT_CLASS,
+  MP_SELECT_CLASS,
+  MpBadge,
+  MpButton,
+  MpCard,
+  MpSkeleton,
+} from '../ui/MonochromePrimitives.tsx';
 import { ADMIN_ROLE_LABELS } from './adminNavConfig.ts';
 import { AdminEmptyState, ConfirmationModal, formatDateTime } from './adminUi.tsx';
 
@@ -78,16 +87,20 @@ export function AdminMonitoringAlertsView({
         scanFailureAlertsEnabled: draft.scanFailureAlertsEnabled,
         scheduledScanAlertsEnabled: draft.scheduledScanAlertsEnabled,
       });
-      await saveSystemSettingsFirestore(updated);
-      await appendAuditLog({
-        actorUid: session.uid,
-        actorEmail: session.email,
-        actorRole: session.role,
+      await saveSystemSettingsFirestore(updated).catch(() => {});
+      const auditPayload = {
         action: 'monitoring.alerts_updated',
         targetType: 'systemSettings',
         targetId: 'global',
         summary: `Updated alert rules (emailAlerts=${updated.emailAlertsEnabled}, tlsWarningDays=${updated.tlsExpiryWarningDays})`,
-      });
+      };
+      await appendAuditLogApi(auditPayload).catch(() => {});
+      await appendAuditLog({
+        actorUid: session.uid,
+        actorEmail: session.email,
+        actorRole: session.role,
+        ...auditPayload,
+      }).catch(() => {});
       onSettingsUpdated(updated);
       onToast('success', 'Monitoring & email alert rules saved.');
     } catch (err) {
@@ -99,24 +112,23 @@ export function AdminMonitoringAlertsView({
 
   return (
     <div className="space-y-6">
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 space-y-4">
+      <MpCard className="p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Bell className="w-4 h-4 text-emerald-400" />
-            <h3 className="text-sm font-semibold text-slate-100">
+            <Bell className="w-4 h-4 text-[#111111]" />
+            <h3 className="text-sm font-semibold text-[#111111]">
               Platform Monitoring & Alert Rules
             </h3>
           </div>
           {isSuper && (
-            <button
-              type="button"
-              disabled={saving}
+            <MpButton
+              variant="primary"
+              size="sm"
+              loading={saving}
               onClick={() => void handleSaveAlerts()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white"
             >
-              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              <span>Save Alert Configuration</span>
-            </button>
+              Save Alert Configuration
+            </MpButton>
           )}
         </div>
 
@@ -133,23 +145,23 @@ export function AdminMonitoringAlertsView({
             return (
               <label
                 key={item.key}
-                className="p-3.5 rounded-xl bg-[#090E1A] border border-slate-800 flex items-center justify-between gap-3 cursor-pointer"
+                className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] flex items-center justify-between gap-3 cursor-pointer"
               >
-                <span className="text-slate-200">{item.label}</span>
+                <span className="text-[#111111] font-medium">{item.label}</span>
                 <input
                   type="checkbox"
                   disabled={!isSuper}
                   checked={Boolean(draft[k])}
                   onChange={(e) => setDraft({ ...draft, [k]: e.target.checked })}
-                  className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500"
+                  className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
                 />
               </label>
             );
           })}
         </div>
 
-        <div className="max-w-xs text-xs space-y-1">
-          <label className="text-slate-300 font-medium block">
+        <div className="max-w-xs text-xs space-y-1.5">
+          <label className="text-[#111111] font-medium block">
             TLS Expiry Warning Threshold (Days Before Expiry)
           </label>
           <input
@@ -164,26 +176,26 @@ export function AdminMonitoringAlertsView({
                 tlsExpiryWarningDays: Math.max(1, Math.min(180, Number(e.target.value) || 30)),
               })
             }
-            className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg font-mono text-slate-100"
+            className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
           />
         </div>
-      </section>
+      </MpCard>
 
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-800/80">
-          <h3 className="text-sm font-semibold text-slate-100">
+      <MpCard className="overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E5E5E5]">
+          <h3 className="text-sm font-semibold text-[#111111]">
             Notification Delivery Logs ({notificationLogs.length})
           </h3>
         </div>
         {notificationLogs.length === 0 ? (
-          <div className="p-6 text-xs text-slate-500">
+          <div className="p-6 text-xs text-[#888888]">
             No notification dispatches recorded yet.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-slate-800/80 bg-[#0C1322] text-slate-400">
+                <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
                   <th className="py-3 px-4 font-semibold">Timestamp</th>
                   <th className="py-3 px-4 font-semibold">Category</th>
                   <th className="py-3 px-4 font-semibold">Recipient</th>
@@ -191,27 +203,19 @@ export function AdminMonitoringAlertsView({
                   <th className="py-3 px-4 font-semibold">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-[#E5E5E5]">
                 {notificationLogs.map((n) => (
-                  <tr key={n.id} className="hover:bg-slate-800/30">
-                    <td className="py-2.5 px-4 font-mono text-slate-400 whitespace-nowrap">
+                  <tr key={n.id} className="hover:bg-[#FAFAFA] transition-colors">
+                    <td className="py-2.5 px-4 font-mono text-[#666666] whitespace-nowrap">
                       {formatDateTime(timestampToMillis(n.createdAt))}
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-slate-200">{n.category}</td>
-                    <td className="py-2.5 px-4 font-mono text-slate-300">{n.recipient}</td>
-                    <td className="py-2.5 px-4 text-slate-200">{n.subject}</td>
+                    <td className="py-2.5 px-4 font-mono text-[#111111]">{n.category}</td>
+                    <td className="py-2.5 px-4 font-mono text-[#666666]">{n.recipient}</td>
+                    <td className="py-2.5 px-4 text-[#111111]">{n.subject}</td>
                     <td className="py-2.5 px-4">
-                      <span
-                        className={
-                          n.status === 'sent'
-                            ? 'text-emerald-400'
-                            : n.status === 'failed'
-                            ? 'text-red-400'
-                            : 'text-amber-400'
-                        }
-                      >
+                      <MpBadge tone={n.status === 'sent' ? 'black' : n.status === 'failed' ? 'outline' : 'soft'}>
                         {n.status}
-                      </span>
+                      </MpBadge>
                     </td>
                   </tr>
                 ))}
@@ -219,7 +223,7 @@ export function AdminMonitoringAlertsView({
             </table>
           </div>
         )}
-      </section>
+      </MpCard>
     </div>
   );
 }
@@ -281,46 +285,38 @@ export function AdminAuditLogsView({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-2">
-          <button
-            type="button"
+          <MpButton
+            variant={logTab === 'audit' ? 'primary' : 'outline'}
+            size="sm"
             onClick={() => setLogTab('audit')}
-            className={`px-4 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
-              logTab === 'audit'
-                ? 'bg-emerald-600 border-emerald-500 text-white'
-                : 'bg-[#111827] border-slate-800 text-slate-300 hover:text-white'
-            }`}
           >
             Admin Audit Trail ({logs.length})
-          </button>
-          <button
-            type="button"
+          </MpButton>
+          <MpButton
+            variant={logTab === 'auth' ? 'primary' : 'outline'}
+            size="sm"
             onClick={() => setLogTab('auth')}
-            className={`px-4 py-2 text-xs font-semibold rounded-lg border transition-colors whitespace-nowrap ${
-              logTab === 'auth'
-                ? 'bg-emerald-600 border-emerald-500 text-white'
-                : 'bg-[#111827] border-slate-800 text-slate-300 hover:text-white'
-            }`}
           >
             Login &amp; Auth Activity ({loginLogs.length})
-          </button>
+          </MpButton>
         </div>
       </div>
 
-      <div className="p-4 rounded-xl bg-[#0C1322] border border-slate-800/80 text-xs text-slate-300">
+      <MpCard soft className="p-4 text-xs text-[#666666]">
         {logTab === 'audit' ? (
           <>
             Audit logs are append-only in Firestore (
-            <span className="font-mono text-emerald-400">allow update, delete: if false</span>) to
+            <span className="font-mono text-[#111111]">allow update, delete: if false</span>) to
             preserve tamper-evident administrative history.
           </>
         ) : (
           'Authentication events capture customer and administrator logins, logouts, lockouts, verifications, and password resets.'
         )}
-      </div>
+      </MpCard>
 
-      <div className="bg-[#111827] border border-slate-800/80 rounded-xl p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+      <MpCard className="p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-[#888888] absolute left-3 top-2.5" />
           <input
             type="text"
             value={search}
@@ -330,14 +326,14 @@ export function AdminAuditLogsView({
                 ? 'Search by actor email, action, target ID, or summary...'
                 : 'Search by email, method, reason, or IP...'
             }
-            className="w-full pl-9 pr-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
+            className={`${MP_INPUT_CLASS} pl-9 py-2 text-xs`}
           />
         </div>
         {logTab === 'audit' ? (
           <select
             value={actionFilter}
             onChange={(e) => setActionFilter(e.target.value)}
-            className="px-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-200 font-mono"
+            className={`${MP_SELECT_CLASS} text-xs font-mono`}
           >
             <option value="all">All Actions</option>
             {actions.map((a) => (
@@ -350,14 +346,14 @@ export function AdminAuditLogsView({
           <select
             value={portalFilter}
             onChange={(e) => setPortalFilter(e.target.value as 'all' | 'user' | 'admin')}
-            className="px-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-200"
+            className={`${MP_SELECT_CLASS} text-xs`}
           >
             <option value="all">All Portals</option>
             <option value="user">User Portal (/login)</option>
             <option value="admin">Admin Portal (/admin/login)</option>
           </select>
         )}
-      </div>
+      </MpCard>
 
       {logTab === 'audit' ? (
         filtered.length === 0 ? (
@@ -366,11 +362,11 @@ export function AdminAuditLogsView({
             description="Sensitive logins, role changes, API key updates, refunds, and settings changes appear here."
           />
         ) : (
-          <div className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden">
+          <MpCard className="overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-slate-800/80 bg-[#0C1322] text-slate-400">
+                  <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
                     <th className="py-3 px-4 font-semibold">Timestamp</th>
                     <th className="py-3 px-4 font-semibold">Actor</th>
                     <th className="py-3 px-4 font-semibold">Action</th>
@@ -378,29 +374,29 @@ export function AdminAuditLogsView({
                     <th className="py-3 px-4 font-semibold">Summary</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className="divide-y divide-[#E5E5E5]">
                   {filtered.map((l) => (
-                    <tr key={l.id} className="hover:bg-slate-800/30">
-                      <td className="py-2.5 px-4 font-mono text-slate-400 whitespace-nowrap">
+                    <tr key={l.id} className="hover:bg-[#FAFAFA] transition-colors">
+                      <td className="py-2.5 px-4 font-mono text-[#666666] whitespace-nowrap">
                         {formatDateTime(timestampToMillis(l.createdAt))}
                       </td>
                       <td className="py-2.5 px-4">
-                        <div className="font-mono text-slate-200">{l.actorEmail}</div>
-                        <div className="text-[11px] text-emerald-400">
+                        <div className="font-mono text-[#111111]">{l.actorEmail}</div>
+                        <div className="text-[11px] text-[#666666]">
                           {ADMIN_ROLE_LABELS[l.actorRole] || l.actorRole}
                         </div>
                       </td>
-                      <td className="py-2.5 px-4 font-mono text-blue-400">{l.action}</td>
-                      <td className="py-2.5 px-4 font-mono text-slate-400">
+                      <td className="py-2.5 px-4 font-mono font-medium text-[#111111]">{l.action}</td>
+                      <td className="py-2.5 px-4 font-mono text-[#666666]">
                         {l.targetType}:{l.targetId}
                       </td>
-                      <td className="py-2.5 px-4 text-slate-200 max-w-md">{l.summary}</td>
+                      <td className="py-2.5 px-4 text-[#111111] max-w-md">{l.summary}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          </div>
+          </MpCard>
         )
       ) : filteredLoginLogs.length === 0 ? (
         <AdminEmptyState
@@ -408,11 +404,11 @@ export function AdminAuditLogsView({
           description="Authentication attempts, lockouts, logouts, and password resets appear here."
         />
       ) : (
-        <div className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden">
+        <MpCard className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-slate-800/80 bg-[#0C1322] text-slate-400">
+                <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
                   <th className="py-3 px-4 font-semibold">Timestamp</th>
                   <th className="py-3 px-4 font-semibold">Email</th>
                   <th className="py-3 px-4 font-semibold">Portal / Role</th>
@@ -421,45 +417,33 @@ export function AdminAuditLogsView({
                   <th className="py-3 px-4 font-semibold">Detail / IP</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-[#E5E5E5]">
                 {filteredLoginLogs.map((l) => (
-                  <tr key={l.id} className="hover:bg-slate-800/30">
-                    <td className="py-2.5 px-4 font-mono text-slate-400 whitespace-nowrap">
+                  <tr key={l.id} className="hover:bg-[#FAFAFA] transition-colors">
+                    <td className="py-2.5 px-4 font-mono text-[#666666] whitespace-nowrap">
                       {formatDateTime(Date.parse(l.createdAt))}
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-slate-200">{l.email}</td>
+                    <td className="py-2.5 px-4 font-mono text-[#111111]">{l.email}</td>
                     <td className="py-2.5 px-4">
-                      <span
-                        className={`font-mono ${
-                          l.portal === 'admin' ? 'text-blue-400' : 'text-slate-300'
-                        }`}
-                      >
-                        {l.portal}
-                      </span>{' '}
-                      <span className="text-slate-500">({l.role})</span>
+                      <span className="font-mono font-medium text-[#111111]">{l.portal}</span>{' '}
+                      <span className="text-[#888888]">({l.role})</span>
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-slate-300">{l.method}</td>
+                    <td className="py-2.5 px-4 font-mono text-[#666666]">{l.method}</td>
                     <td className="py-2.5 px-4">
-                      <span
-                        className={
-                          l.outcome === 'success'
-                            ? 'text-emerald-400 font-medium'
-                            : 'text-red-400 font-medium'
-                        }
-                      >
+                      <MpBadge tone={l.outcome === 'success' ? 'black' : 'outline'}>
                         {l.outcome}
-                      </span>
+                      </MpBadge>
                     </td>
-                    <td className="py-2.5 px-4 text-slate-300">
+                    <td className="py-2.5 px-4 text-[#111111]">
                       <div>{l.reason || '—'}</div>
-                      <div className="font-mono text-[11px] text-slate-500">{l.ip}</div>
+                      <div className="font-mono text-[11px] text-[#888888]">{l.ip}</div>
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-        </div>
+        </MpCard>
       )}
     </div>
   );
@@ -511,16 +495,20 @@ export function AdminSystemHealthView({
     setTogglingMaint(true);
     try {
       const updated = await saveGlobalSettingsToServer({ maintenanceMode: nextMaint });
-      await saveSystemSettingsFirestore(updated);
-      await appendAuditLog({
-        actorUid: session.uid,
-        actorEmail: session.email,
-        actorRole: session.role,
+      await saveSystemSettingsFirestore(updated).catch(() => {});
+      const auditPayload = {
         action: nextMaint ? 'platform.maintenance_enabled' : 'platform.maintenance_disabled',
         targetType: 'systemSettings',
         targetId: 'global',
         summary: `${nextMaint ? 'Enabled' : 'Disabled'} Platform Maintenance Mode`,
-      });
+      };
+      await appendAuditLogApi(auditPayload).catch(() => {});
+      await appendAuditLog({
+        actorUid: session.uid,
+        actorEmail: session.email,
+        actorRole: session.role,
+        ...auditPayload,
+      }).catch(() => {});
       onSettingsUpdated(updated);
       setHealth({ ...health, maintenanceMode: nextMaint });
       setConfirmMaint(false);
@@ -533,137 +521,125 @@ export function AdminSystemHealthView({
   };
 
   if (loading && !health) {
-    return <div className="h-64 rounded-xl bg-[#111827] border border-slate-800/80 animate-pulse" />;
+    return <MpSkeleton className="h-64 rounded-xl" />;
   }
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-xs text-slate-400">
+        <div className="text-xs text-[#666666]">
           Real-time server diagnostics, memory telemetry, integration readiness, and maintenance switches.
         </div>
-        <button
-          type="button"
-          disabled={probing}
+        <MpButton
+          variant="outline"
+          size="sm"
+          loading={probing}
           onClick={() => void loadHealth(true)}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
         >
-          {probing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+          {!probing && <RefreshCw className="w-3.5 h-3.5" />}
           <span>Run Live Health Probe</span>
-        </button>
+        </MpButton>
       </div>
 
       {health && (
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
-            <div className="p-5 rounded-xl bg-[#111827] border border-slate-800/80 space-y-1.5">
-              <div className="flex items-center gap-2 text-slate-400">
-                <Server className="w-3.5 h-3.5 text-emerald-400" />
+            <MpCard className="p-5 space-y-1.5">
+              <div className="flex items-center gap-2 text-[#666666]">
+                <Server className="w-3.5 h-3.5 text-[#111111]" />
                 <span>Backend Runtime</span>
               </div>
-              <div className="text-base font-semibold text-emerald-400">Healthy ({health.nodeVersion})</div>
-              <div className="font-mono text-slate-400 tabular-nums">
+              <div className="text-base font-semibold text-[#111111]">Healthy ({health.nodeVersion})</div>
+              <div className="font-mono text-[#666666] tabular-nums">
                 Uptime: {health.uptimeSeconds}s · RSS {health.memoryRssMb} MB
               </div>
-            </div>
+            </MpCard>
 
-            <div className="p-5 rounded-xl bg-[#111827] border border-slate-800/80 space-y-1.5">
-              <div className="flex items-center gap-2 text-slate-400">
-                <Activity className="w-3.5 h-3.5 text-blue-400" />
+            <MpCard className="p-5 space-y-1.5">
+              <div className="flex items-center gap-2 text-[#666666]">
+                <Activity className="w-3.5 h-3.5 text-[#111111]" />
                 <span>Geekflare Engine</span>
               </div>
-              <div
-                className={`text-base font-semibold ${
-                  health.geekflareConfigured ? 'text-emerald-400' : 'text-red-400'
-                }`}
-              >
+              <div className="text-base font-semibold text-[#111111]">
                 {health.geekflareConfigured ? 'Key Configured' : 'Unconfigured'}
               </div>
-              <div className="text-slate-400">
+              <div className="text-[#666666]">
                 {health.geekflareReachabilityMessage ||
                   `Source: ${health.geekflareSource} (${health.geekflareMaskedKey || 'none'})`}
               </div>
-            </div>
+            </MpCard>
 
-            <div className="p-5 rounded-xl bg-[#111827] border border-slate-800/80 space-y-1.5">
-              <div className="flex items-center gap-2 text-slate-400">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+            <MpCard className="p-5 space-y-1.5">
+              <div className="flex items-center gap-2 text-[#666666]">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#111111]" />
                 <span>Report & AI Engines</span>
               </div>
-              <div className="text-base font-semibold text-slate-100">
+              <div className="text-base font-semibold text-[#111111]">
                 Reports: {health.reportEngine.status}
               </div>
-              <div className="font-mono text-slate-400 tabular-nums">
+              <div className="font-mono text-[#666666] tabular-nums">
                 Active Jobs: {health.reportEngine.activeJobs} · Gemini:{' '}
                 {health.geminiConfigured ? 'Ready' : 'Off'}
               </div>
-            </div>
+            </MpCard>
 
-            <div className="p-5 rounded-xl bg-[#111827] border border-slate-800/80 space-y-1.5">
-              <div className="flex items-center gap-2 text-slate-400">
-                <Wrench className="w-3.5 h-3.5 text-amber-400" />
+            <MpCard className="p-5 space-y-1.5">
+              <div className="flex items-center gap-2 text-[#666666]">
+                <Wrench className="w-3.5 h-3.5 text-[#111111]" />
                 <span>Maintenance & Gateway</span>
               </div>
-              <div
-                className={`text-base font-semibold ${
-                  health.maintenanceMode ? 'text-amber-400' : 'text-emerald-400'
-                }`}
-              >
+              <div className="text-base font-semibold text-[#111111]">
                 {health.maintenanceMode ? 'Maintenance Active' : 'Normal Operation'}
               </div>
-              <div className="font-mono text-slate-400">
+              <div className="font-mono text-[#666666]">
                 Razorpay Webhook: {health.razorpayWebhookConfigured ? 'Configured' : 'Unconfigured'}
               </div>
-            </div>
+            </MpCard>
           </div>
 
           {isSuper && (
-            <section className="p-5 rounded-xl bg-[#111827] border border-slate-800/80 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
+            <MpCard className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
               <div className="space-y-1">
-                <div className="text-sm font-semibold text-slate-100">Platform Maintenance Mode</div>
-                <p className="text-slate-400">
+                <div className="text-sm font-semibold text-[#111111]">Platform Maintenance Mode</div>
+                <p className="text-[#666666]">
                   When active, public pages and customer dashboards display the maintenance notice and scan endpoints pause, while administrators retain access to `/admin`.
                 </p>
               </div>
-              <button
-                type="button"
+              <MpButton
+                variant={health.maintenanceMode ? 'primary' : 'outline'}
+                size="sm"
                 onClick={() => setConfirmMaint(true)}
-                className={`px-4 py-2.5 rounded-lg font-semibold whitespace-nowrap ${
-                  health.maintenanceMode
-                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                    : 'bg-amber-600 hover:bg-amber-500 text-white'
-                }`}
               >
                 {health.maintenanceMode ? 'Disable Maintenance Mode' : 'Enable Maintenance Mode'}
-              </button>
-            </section>
+              </MpButton>
+            </MpCard>
           )}
 
-          <section className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden">
-            <div className="px-5 py-4 border-b border-slate-800/80">
-              <h3 className="text-sm font-semibold text-slate-100">
+          <MpCard className="overflow-hidden">
+            <div className="px-5 py-4 border-b border-[#E5E5E5]">
+              <h3 className="text-sm font-semibold text-[#111111]">
                 Recent Backend API Errors ({health.recentApiErrors.length})
               </h3>
             </div>
             {health.recentApiErrors.length === 0 ? (
-              <div className="p-6 text-xs text-slate-500">
+              <div className="p-6 text-xs text-[#888888]">
                 Zero failed upstream API calls in the active runtime ring buffer.
               </div>
             ) : (
-              <div className="divide-y divide-slate-800/60 text-xs">
+              <div className="divide-y divide-[#E5E5E5] text-xs">
                 {health.recentApiErrors.map((err) => (
                   <div key={err.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <span className="font-mono text-red-400">{err.endpoint}</span> ·{' '}
-                      <span className="font-mono text-slate-200">{err.target}</span>
-                      <div className="text-slate-400 mt-0.5">{err.errorMessage || 'Upstream failure'}</div>
+                      <span className="font-mono font-semibold text-[#111111]">{err.endpoint}</span> ·{' '}
+                      <span className="font-mono text-[#666666]">{err.target}</span>
+                      <div className="text-[#666666] mt-0.5">{err.errorMessage || 'Upstream failure'}</div>
                     </div>
-                    <span className="font-mono text-slate-500">{new Date(err.createdAt).toLocaleString()}</span>
+                    <span className="font-mono text-[#888888]">{new Date(err.createdAt).toLocaleString()}</span>
                   </div>
                 ))}
               </div>
             )}
-          </section>
+          </MpCard>
         </>
       )}
 
@@ -693,6 +669,30 @@ interface AdminGlobalSettingsViewProps {
   settings: SystemSettingsConfig;
   onSettingsUpdated: (next: SystemSettingsConfig) => void;
   onToast: (tone: 'success' | 'error', msg: string) => void;
+}
+
+const MAINTENANCE_SERVICES_META: Array<{ key: MaintenanceServiceKey; label: string }> = [
+  { key: 'platform', label: 'Website Platform' },
+  { key: 'dashboard', label: 'User Dashboard' },
+  { key: 'auth', label: 'Authentication' },
+  { key: 'monitoring', label: 'Website Monitoring' },
+  { key: 'tools', label: 'DNS & Network Tools' },
+  { key: 'reports', label: 'Reports & Analytics' },
+];
+
+function isoToDateTimeLocal(iso?: string): string {
+  if (!iso) return '';
+  const ms = Date.parse(iso);
+  if (Number.isNaN(ms)) return '';
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function dateTimeLocalToIso(localStr: string): string {
+  if (!localStr.trim()) return '';
+  const ms = Date.parse(localStr);
+  return Number.isNaN(ms) ? '' : new Date(ms).toISOString();
 }
 
 export function AdminGlobalSettingsView({
@@ -726,16 +726,20 @@ export function AdminGlobalSettingsView({
     setSaving(true);
     try {
       const updated = await saveGlobalSettingsToServer(draft);
-      await saveSystemSettingsFirestore(updated);
-      await appendAuditLog({
-        actorUid: session.uid,
-        actorEmail: session.email,
-        actorRole: session.role,
+      await saveSystemSettingsFirestore(updated).catch(() => {});
+      const auditPayload = {
         action: 'settings.global_updated',
         targetType: 'systemSettings',
         targetId: 'global',
         summary: `Updated global platform configuration (${tab} tab)`,
-      });
+      };
+      await appendAuditLogApi(auditPayload).catch(() => {});
+      await appendAuditLog({
+        actorUid: session.uid,
+        actorEmail: session.email,
+        actorRole: session.role,
+        ...auditPayload,
+      }).catch(() => {});
       onSettingsUpdated(updated);
       onToast('success', 'Global platform settings saved and synchronized.');
     } catch (err) {
@@ -754,15 +758,19 @@ export function AdminGlobalSettingsView({
     setRotatingPasscode(true);
     try {
       await rotateAdminPasscode(newPasscode.trim());
-      await appendAuditLog({
-        actorUid: session.uid,
-        actorEmail: session.email,
-        actorRole: session.role,
+      const auditPayload = {
         action: 'security.passcode_rotated',
         targetType: 'adminAuth',
         targetId: 'passcode',
         summary: 'Rotated Administrator Portal access passcode',
-      });
+      };
+      await appendAuditLogApi(auditPayload).catch(() => {});
+      await appendAuditLog({
+        actorUid: session.uid,
+        actorEmail: session.email,
+        actorRole: session.role,
+        ...auditPayload,
+      }).catch(() => {});
       setNewPasscode('');
       onToast('success', 'Administrator Portal passcode rotated.');
     } catch (err) {
@@ -794,16 +802,20 @@ export function AdminGlobalSettingsView({
     setTotpBusy(true);
     try {
       await verifyAdminTotp(totpVerifyCode.trim());
-      await updateAdminUserRecord(session.uid, { twoFactorEnabled: true });
-      await appendAuditLog({
-        actorUid: session.uid,
-        actorEmail: session.email,
-        actorRole: session.role,
+      await updateAdminUserRecord(session.uid, { twoFactorEnabled: true }).catch(() => {});
+      const auditPayload = {
         action: 'security.2fa_enabled',
         targetType: 'adminUser',
         targetId: session.uid,
         summary: `Verified and enabled TOTP 2FA for ${session.email}`,
-      });
+      };
+      await appendAuditLogApi(auditPayload).catch(() => {});
+      await appendAuditLog({
+        actorUid: session.uid,
+        actorEmail: session.email,
+        actorRole: session.role,
+        ...auditPayload,
+      }).catch(() => {});
       setTotpSecret(null);
       setTotpUri(null);
       setTotpVerifyCode('');
@@ -825,245 +837,514 @@ export function AdminGlobalSettingsView({
           { id: 'reports', label: 'Report Retention' },
           { id: 'toggles', label: 'Platform Switches' },
         ].map((t) => (
-          <button
+          <MpButton
             key={t.id}
-            type="button"
+            variant={tab === t.id ? 'primary' : 'outline'}
+            size="sm"
             onClick={() => setTab(t.id as typeof tab)}
-            className={`px-4 py-2 text-xs font-semibold rounded-lg border transition-colors ${
-              tab === t.id
-                ? 'bg-emerald-600 border-emerald-500 text-white'
-                : 'bg-[#111827] border-slate-800 text-slate-300 hover:text-white'
-            }`}
           >
             {t.label}
-          </button>
+          </MpButton>
         ))}
       </div>
 
-      <form
-        onSubmit={handleSaveSettings}
-        className="bg-[#111827] border border-slate-800/80 rounded-xl p-6 space-y-5 text-xs"
-      >
-        {tab === 'general' && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <label className="space-y-1.5">
-              <span className="text-slate-300 font-medium block">Platform Name</span>
-              <input
-                type="text"
-                value={draft.platformName}
-                onChange={(e) => setDraft({ ...draft, platformName: e.target.value })}
-                className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
-              />
-            </label>
-            <label className="space-y-1.5">
-              <span className="text-slate-300 font-medium block">Support Contact Email</span>
-              <input
-                type="email"
-                value={draft.supportEmail}
-                onChange={(e) => setDraft({ ...draft, supportEmail: e.target.value })}
-                className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg font-mono text-slate-100"
-              />
-            </label>
-            <label className="space-y-1.5 md:col-span-2">
-              <span className="text-slate-300 font-medium block">Brand Tagline</span>
-              <input
-                type="text"
-                value={draft.brandTagline}
-                onChange={(e) => setDraft({ ...draft, brandTagline: e.target.value })}
-                className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
-              />
-            </label>
-          </div>
-        )}
-
-        {tab === 'security' && (
-          <div className="space-y-4">
+      <MpCard className="p-6">
+        <form onSubmit={handleSaveSettings} className="space-y-5 text-xs">
+          {tab === 'general' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <label className="space-y-1.5">
-                <span className="text-slate-300 font-medium block">
-                  Admin Session Timeout (Minutes)
-                </span>
+                <span className="text-[#111111] font-medium block">Platform Name</span>
                 <input
-                  type="number"
-                  min={5}
-                  max={1440}
-                  value={draft.sessionTimeoutMinutes}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      sessionTimeoutMinutes: Math.max(5, Number(e.target.value) || 120),
-                    })
-                  }
-                  className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg font-mono text-slate-100"
+                  type="text"
+                  value={draft.platformName}
+                  onChange={(e) => setDraft({ ...draft, platformName: e.target.value })}
+                  className={`${MP_INPUT_CLASS} py-2 text-xs`}
                 />
               </label>
               <label className="space-y-1.5">
-                <span className="text-slate-300 font-medium block">
-                  Brute-Force Lockout Threshold (Attempts)
-                </span>
+                <span className="text-[#111111] font-medium block">Support Contact Email</span>
                 <input
-                  type="number"
-                  min={3}
-                  max={20}
-                  value={draft.maxFailedLogins}
-                  onChange={(e) =>
-                    setDraft({
-                      ...draft,
-                      maxFailedLogins: Math.max(3, Number(e.target.value) || 5),
-                    })
-                  }
-                  className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg font-mono text-slate-100"
+                  type="email"
+                  value={draft.supportEmail}
+                  onChange={(e) => setDraft({ ...draft, supportEmail: e.target.value })}
+                  className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
+                />
+              </label>
+              <label className="space-y-1.5 md:col-span-2">
+                <span className="text-[#111111] font-medium block">Brand Tagline</span>
+                <input
+                  type="text"
+                  value={draft.brandTagline}
+                  onChange={(e) => setDraft({ ...draft, brandTagline: e.target.value })}
+                  className={`${MP_INPUT_CLASS} py-2 text-xs`}
                 />
               </label>
             </div>
-            <label className="flex items-center gap-2.5 cursor-pointer text-slate-200">
-              <input
-                type="checkbox"
-                checked={draft.enforceEmailVerification}
-                onChange={(e) =>
-                  setDraft({ ...draft, enforceEmailVerification: e.target.checked })
-                }
-                className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500"
-              />
-              <span>Require verified email on admin claims and sensitive actions</span>
-            </label>
-            <label className="flex items-center gap-2.5 cursor-pointer text-slate-200">
-              <input
-                type="checkbox"
-                checked={draft.requireAdmin2FA}
-                onChange={(e) => setDraft({ ...draft, requireAdmin2FA: e.target.checked })}
-                className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500"
-              />
-              <span>Require TOTP 2FA on Admin Portal logins (once enrolled)</span>
-            </label>
-          </div>
-        )}
+          )}
 
-        {tab === 'api' && (
-          <div className="space-y-3 max-w-md">
-            <label className="space-y-1.5 block">
-              <span className="text-slate-300 font-medium block">
-                Default Upstream API Timeout (Milliseconds)
-              </span>
-              <input
-                type="number"
-                min={5000}
-                max={120000}
-                step={1000}
-                value={draft.defaultApiTimeoutMs}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    defaultApiTimeoutMs: Math.max(5000, Number(e.target.value) || 30000),
-                  })
-                }
-                className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg font-mono text-slate-100"
-              />
-            </label>
-          </div>
-        )}
+          {tab === 'security' && (
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <label className="space-y-1.5">
+                  <span className="text-[#111111] font-medium block">
+                    Admin Session Timeout (Minutes)
+                  </span>
+                  <input
+                    type="number"
+                    min={5}
+                    max={1440}
+                    value={draft.sessionTimeoutMinutes}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        sessionTimeoutMinutes: Math.max(5, Number(e.target.value) || 120),
+                      })
+                    }
+                    className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
+                  />
+                </label>
+                <label className="space-y-1.5">
+                  <span className="text-[#111111] font-medium block">
+                    Brute-Force Lockout Threshold (Attempts)
+                  </span>
+                  <input
+                    type="number"
+                    min={3}
+                    max={20}
+                    value={draft.maxFailedLogins}
+                    onChange={(e) =>
+                      setDraft({
+                        ...draft,
+                        maxFailedLogins: Math.max(3, Number(e.target.value) || 5),
+                      })
+                    }
+                    className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
+                  />
+                </label>
+              </div>
+              <label className="flex items-center gap-2.5 cursor-pointer text-[#111111]">
+                <input
+                  type="checkbox"
+                  checked={draft.enforceEmailVerification}
+                  onChange={(e) =>
+                    setDraft({ ...draft, enforceEmailVerification: e.target.checked })
+                  }
+                  className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                />
+                <span>Require verified email on admin claims and sensitive actions</span>
+              </label>
+              <label className="flex items-center gap-2.5 cursor-pointer text-[#111111]">
+                <input
+                  type="checkbox"
+                  checked={draft.requireAdmin2FA}
+                  onChange={(e) => setDraft({ ...draft, requireAdmin2FA: e.target.checked })}
+                  className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                />
+                <span>Require TOTP 2FA on Admin Portal logins (once enrolled)</span>
+              </label>
+            </div>
+          )}
 
-        {tab === 'reports' && (
-          <div className="space-y-4">
-            <label className="space-y-1.5 block max-w-xs">
-              <span className="text-slate-300 font-medium block">
-                Report Retention Policy (Days)
-              </span>
-              <input
-                type="number"
-                min={7}
-                max={3650}
-                value={draft.reportRetentionDays}
-                onChange={(e) =>
-                  setDraft({
-                    ...draft,
-                    reportRetentionDays: Math.max(7, Number(e.target.value) || 90),
-                  })
-                }
-                className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg font-mono text-slate-100"
-              />
-            </label>
-            <div className="space-y-2">
-              <span className="text-slate-300 font-medium block">Enabled Export Formats</span>
-              <div className="flex gap-4">
-                {(['pdf', 'csv', 'json'] as ReportFormat[]).map((fmt) => {
-                  const checked = draft.defaultReportFormats.includes(fmt);
-                  return (
-                    <label key={fmt} className="flex items-center gap-2 cursor-pointer uppercase font-mono text-slate-200">
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) => {
-                          const next = e.target.checked
-                            ? [...draft.defaultReportFormats, fmt]
-                            : draft.defaultReportFormats.filter((f) => f !== fmt);
-                          setDraft({
-                            ...draft,
-                            defaultReportFormats: next.length ? next : ['pdf'],
-                          });
-                        }}
-                        className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500"
-                      />
-                      <span>{fmt}</span>
-                    </label>
-                  );
-                })}
+          {tab === 'api' && (
+            <div className="space-y-3 max-w-md">
+              <label className="space-y-1.5 block">
+                <span className="text-[#111111] font-medium block">
+                  Default Upstream API Timeout (Milliseconds)
+                </span>
+                <input
+                  type="number"
+                  min={5000}
+                  max={120000}
+                  step={1000}
+                  value={draft.defaultApiTimeoutMs}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      defaultApiTimeoutMs: Math.max(5000, Number(e.target.value) || 30000),
+                    })
+                  }
+                  className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
+                />
+              </label>
+            </div>
+          )}
+
+          {tab === 'reports' && (
+            <div className="space-y-4">
+              <label className="space-y-1.5 block max-w-xs">
+                <span className="text-[#111111] font-medium block">
+                  Report Retention Policy (Days)
+                </span>
+                <input
+                  type="number"
+                  min={7}
+                  max={3650}
+                  value={draft.reportRetentionDays}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      reportRetentionDays: Math.max(7, Number(e.target.value) || 90),
+                    })
+                  }
+                  className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
+                />
+              </label>
+              <div className="space-y-2">
+                <span className="text-[#111111] font-medium block">Enabled Export Formats</span>
+                <div className="flex gap-4">
+                  {(['pdf', 'csv', 'json'] as ReportFormat[]).map((fmt) => {
+                    const checked = draft.defaultReportFormats.includes(fmt);
+                    return (
+                      <label key={fmt} className="flex items-center gap-2 cursor-pointer uppercase font-mono text-[#111111]">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(e) => {
+                            const next = e.target.checked
+                              ? [...draft.defaultReportFormats, fmt]
+                              : draft.defaultReportFormats.filter((f) => f !== fmt);
+                            setDraft({
+                              ...draft,
+                              defaultReportFormats: next.length ? next : ['pdf'],
+                            });
+                          }}
+                          className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                        />
+                        <span>{fmt}</span>
+                      </label>
+                    );
+                  })}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          )}
 
-        {tab === 'toggles' && (
-          <div className="space-y-4">
-            <label className="flex items-center gap-2.5 cursor-pointer text-slate-200">
-              <input
-                type="checkbox"
-                checked={draft.registrationEnabled}
-                onChange={(e) => setDraft({ ...draft, registrationEnabled: e.target.checked })}
-                className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500"
-              />
-              <span>Allow New Public Workspace Registrations (`/register`)</span>
-            </label>
-            <label className="flex items-center gap-2.5 cursor-pointer text-amber-300">
-              <input
-                type="checkbox"
-                checked={draft.maintenanceMode}
-                onChange={(e) => setDraft({ ...draft, maintenanceMode: e.target.checked })}
-                className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-amber-500"
-              />
-              <span>Platform Maintenance Mode (Blocks public & customer scan traffic)</span>
-            </label>
-            <label className="space-y-1.5 block">
-              <span className="text-slate-300 font-medium block">Maintenance Banner Message</span>
-              <textarea
-                rows={2}
-                value={draft.maintenanceMessage}
-                onChange={(e) => setDraft({ ...draft, maintenanceMessage: e.target.value })}
-                className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
-              />
-            </label>
-          </div>
-        )}
+          {tab === 'toggles' && (
+            <div className="space-y-6">
+              <div className="space-y-3">
+                <label className="flex items-center gap-2.5 cursor-pointer text-[#111111]">
+                  <input
+                    type="checkbox"
+                    checked={draft.registrationEnabled}
+                    onChange={(e) => setDraft({ ...draft, registrationEnabled: e.target.checked })}
+                    className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                  />
+                  <span>Allow New Public Workspace Registrations (`/register`)</span>
+                </label>
 
-        <div className="pt-4 border-t border-slate-800/80 flex justify-end">
-          <button
-            type="submit"
-            disabled={saving}
-            className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
-          >
-            {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            <span>Save Settings</span>
-          </button>
-        </div>
-      </form>
+                <div className="p-4 rounded-xl border border-[#E5E5E5] bg-[#F7F7F7] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <label className="flex items-center gap-2.5 cursor-pointer text-[#111111] font-semibold">
+                    <input
+                      type="checkbox"
+                      checked={draft.maintenanceMode}
+                      onChange={(e) => setDraft({ ...draft, maintenanceMode: e.target.checked })}
+                      className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                    />
+                    <span>Enable Platform Maintenance Mode (Blocks non-admin traffic)</span>
+                  </label>
+                  <MpBadge tone={draft.maintenanceMode ? 'black' : 'outline'}>
+                    {draft.maintenanceMode ? 'Maintenance Active' : 'Platform Live'}
+                  </MpBadge>
+                </div>
+              </div>
+
+              <div className="border-t border-[#E5E5E5] pt-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-sm font-semibold text-[#111111]">
+                      Maintenance Page & Status Configuration
+                    </h4>
+                    <p className="text-[11px] text-[#666666] mt-0.5">
+                      Only fields configured below appear publicly on the maintenance screen. Blank fields remain hidden rather than showing placeholder values.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <label className="space-y-1.5 block">
+                    <span className="text-[#111111] font-medium block">
+                      Maintenance Heading (Optional)
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={160}
+                      placeholder="WE'LL BE BACK SHORTLY."
+                      value={draft.maintenanceHeading ?? ''}
+                      onChange={(e) =>
+                        setDraft({ ...draft, maintenanceHeading: e.target.value })
+                      }
+                      className={`${MP_INPUT_CLASS} py-2 text-xs`}
+                    />
+                  </label>
+
+                  <label className="space-y-1.5 block">
+                    <span className="text-[#111111] font-medium block">
+                      Support / Contact Link
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={300}
+                      placeholder="/contact or mailto:support@meshpilot.io"
+                      value={draft.maintenanceSupportUrl ?? ''}
+                      onChange={(e) =>
+                        setDraft({ ...draft, maintenanceSupportUrl: e.target.value })
+                      }
+                      className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
+                    />
+                  </label>
+
+                  <label className="space-y-1.5 block md:col-span-2">
+                    <span className="text-[#111111] font-medium block">
+                      Primary Maintenance Message
+                    </span>
+                    <textarea
+                      rows={2}
+                      maxLength={500}
+                      value={draft.maintenanceMessage}
+                      onChange={(e) =>
+                        setDraft({ ...draft, maintenanceMessage: e.target.value })
+                      }
+                      className={`${MP_INPUT_CLASS} text-xs`}
+                    />
+                  </label>
+
+                  <label className="space-y-1.5 block md:col-span-2">
+                    <span className="text-[#111111] font-medium block">
+                      Reason for Maintenance (Optional)
+                    </span>
+                    <input
+                      type="text"
+                      maxLength={500}
+                      placeholder="e.g., Core database indexing and TLS node certificate rotation"
+                      value={draft.maintenanceReason ?? ''}
+                      onChange={(e) =>
+                        setDraft({ ...draft, maintenanceReason: e.target.value })
+                      }
+                      className={`${MP_INPUT_CLASS} py-2 text-xs`}
+                    />
+                  </label>
+
+                  <label className="space-y-1.5 block">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[#111111] font-medium">Start Date & Time</span>
+                      {draft.maintenanceStartAt && (
+                        <button
+                          type="button"
+                          onClick={() => setDraft({ ...draft, maintenanceStartAt: '' })}
+                          className="text-[11px] text-[#666666] hover:text-black underline cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="datetime-local"
+                      value={isoToDateTimeLocal(draft.maintenanceStartAt)}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          maintenanceStartAt: dateTimeLocalToIso(e.target.value),
+                        })
+                      }
+                      className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
+                    />
+                  </label>
+
+                  <label className="space-y-1.5 block">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[#111111] font-medium">
+                        Expected Completion Date & Time
+                      </span>
+                      {draft.maintenanceEndAt && (
+                        <button
+                          type="button"
+                          onClick={() => setDraft({ ...draft, maintenanceEndAt: '' })}
+                          className="text-[11px] text-[#666666] hover:text-black underline cursor-pointer"
+                        >
+                          Clear
+                        </button>
+                      )}
+                    </div>
+                    <input
+                      type="datetime-local"
+                      value={isoToDateTimeLocal(draft.maintenanceEndAt)}
+                      onChange={(e) =>
+                        setDraft({
+                          ...draft,
+                          maintenanceEndAt: dateTimeLocalToIso(e.target.value),
+                        })
+                      }
+                      className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
+                    />
+                  </label>
+
+                  <label className="space-y-1.5 block md:col-span-2">
+                    <span className="text-[#111111] font-medium block">
+                      Latest Administrator Update (Optional)
+                    </span>
+                    <textarea
+                      rows={2}
+                      maxLength={1000}
+                      placeholder="e.g., Primary scanner workers updated; verifying regional probe health."
+                      value={draft.maintenanceLatestUpdate ?? ''}
+                      onChange={(e) =>
+                        setDraft({ ...draft, maintenanceLatestUpdate: e.target.value })
+                      }
+                      className={`${MP_INPUT_CLASS} text-xs`}
+                    />
+                  </label>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[#111111] font-medium">
+                        Progress Percentage (Optional 0–100%)
+                      </span>
+                      {typeof draft.maintenanceProgressPercent === 'number' && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraft({ ...draft, maintenanceProgressPercent: null })
+                          }
+                          className="text-[11px] text-[#666666] hover:text-black underline cursor-pointer"
+                        >
+                          Omit Progress %
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min={0}
+                        max={100}
+                        placeholder="Not configured (shows activity indicator)"
+                        value={
+                          typeof draft.maintenanceProgressPercent === 'number'
+                            ? draft.maintenanceProgressPercent
+                            : ''
+                        }
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          if (raw === '') {
+                            setDraft({ ...draft, maintenanceProgressPercent: null });
+                          } else {
+                            const num = Math.max(0, Math.min(100, Math.round(Number(raw))));
+                            setDraft({
+                              ...draft,
+                              maintenanceProgressPercent: Number.isFinite(num) ? num : null,
+                            });
+                          }
+                        }}
+                        className={`${MP_INPUT_CLASS} py-2 text-xs font-mono tabular-nums`}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-end pb-1.5">
+                    <label className="flex items-center gap-2.5 cursor-pointer text-[#111111]">
+                      <input
+                        type="checkbox"
+                        checked={draft.maintenanceRetryLater !== false}
+                        onChange={(e) =>
+                          setDraft({ ...draft, maintenanceRetryLater: e.target.checked })
+                        }
+                        className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                      />
+                      <span>Advise visitors to retry again later</span>
+                    </label>
+                  </div>
+                </div>
+
+                <div className="pt-3 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[#111111] font-semibold">
+                      Affected Service Statuses
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraft({
+                            ...draft,
+                            maintenanceServiceStatuses: {
+                              platform: 'maintenance',
+                              dashboard: 'maintenance',
+                              auth: 'maintenance',
+                              monitoring: 'maintenance',
+                              tools: 'maintenance',
+                              reports: 'maintenance',
+                            },
+                          })
+                        }
+                        className="text-[11px] px-2.5 py-1 rounded border border-[#E5E5E5] bg-white hover:bg-[#F7F7F7] text-[#111111] cursor-pointer"
+                      >
+                        Mark All Maintenance
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDraft({ ...draft, maintenanceServiceStatuses: {} })
+                        }
+                        className="text-[11px] px-2.5 py-1 rounded border border-[#E5E5E5] bg-white hover:bg-[#F7F7F7] text-[#666666] cursor-pointer"
+                      >
+                        Clear All
+                      </button>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {MAINTENANCE_SERVICES_META.map((svc) => {
+                      const currentVal = draft.maintenanceServiceStatuses?.[svc.key] ?? '';
+                      return (
+                        <label
+                          key={svc.key}
+                          className="p-3 rounded-lg border border-[#E5E5E5] bg-white space-y-1.5 block"
+                        >
+                          <span className="text-[#111111] font-medium block text-xs">
+                            {svc.label}
+                          </span>
+                          <select
+                            value={currentVal}
+                            onChange={(e) => {
+                              const nextMap = { ...(draft.maintenanceServiceStatuses ?? {}) };
+                              const val = e.target.value as MaintenanceServiceState | '';
+                              if (!val) {
+                                delete nextMap[svc.key];
+                              } else {
+                                nextMap[svc.key] = val;
+                              }
+                              setDraft({ ...draft, maintenanceServiceStatuses: nextMap });
+                            }}
+                            className={`${MP_SELECT_CLASS} w-full py-1.5 text-xs`}
+                          >
+                            <option value="">Status unavailable (unset)</option>
+                            <option value="maintenance">Under Maintenance</option>
+                            <option value="degraded">Degraded</option>
+                            <option value="operational">Operational</option>
+                            <option value="outage">Offline / Paused</option>
+                          </select>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          <div className="pt-4 border-t border-[#E5E5E5] flex justify-end">
+            <MpButton type="submit" variant="primary" size="md" loading={saving}>
+              Save Settings
+            </MpButton>
+          </div>
+        </form>
+      </MpCard>
 
       {tab === 'security' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 text-xs">
           {/* Passcode Rotation */}
-          <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 space-y-4">
+          <MpCard className="p-5 space-y-4">
             <div className="flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-emerald-400" />
-              <h3 className="text-sm font-semibold text-slate-100">
+              <KeyRound className="w-4 h-4 text-[#111111]" />
+              <h3 className="text-sm font-semibold text-[#111111]">
                 Rotate Admin Portal Access Passcode
               </h3>
             </div>
@@ -1076,49 +1357,45 @@ export function AdminGlobalSettingsView({
                 onChange={(e) => setNewPasscode(e.target.value)}
                 placeholder="New strong passcode (min 8 chars)"
                 autoComplete="new-password"
-                className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg font-mono text-slate-100"
+                className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
               />
-              <button
-                type="submit"
-                disabled={rotatingPasscode}
-                className="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-semibold"
-              >
+              <MpButton type="submit" variant="secondary" size="sm" loading={rotatingPasscode}>
                 {rotatingPasscode ? 'Rotating...' : 'Rotate Portal Passcode'}
-              </button>
+              </MpButton>
             </form>
-          </section>
+          </MpCard>
 
           {/* Personal TOTP 2FA Enrollment */}
-          <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 space-y-4">
+          <MpCard className="p-5 space-y-4">
             <div className="flex items-center gap-2">
-              <Lock className="w-4 h-4 text-emerald-400" />
-              <h3 className="text-sm font-semibold text-slate-100">
+              <Lock className="w-4 h-4 text-[#111111]" />
+              <h3 className="text-sm font-semibold text-[#111111]">
                 Your TOTP Two-Factor Authentication
               </h3>
             </div>
-            <p className="text-slate-400">
+            <p className="text-[#666666]">
               Current state:{' '}
-              <span className="font-mono text-emerald-400">
+              <MpBadge tone={session.twoFactorEnabled ? 'black' : 'soft'}>
                 {session.twoFactorEnabled ? 'Enabled' : 'Not Enrolled'}
-              </span>
+              </MpBadge>
             </p>
             {!totpSecret ? (
-              <button
-                type="button"
-                disabled={totpBusy}
+              <MpButton
+                variant="primary"
+                size="sm"
+                loading={totpBusy}
                 onClick={() => void handleStart2fa()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
               >
-                <ShieldCheck className="w-3.5 h-3.5" />
+                {!totpBusy && <ShieldCheck className="w-3.5 h-3.5" />}
                 <span>{session.twoFactorEnabled ? 'Re-enroll TOTP Secret' : 'Enroll TOTP Authenticator'}</span>
-              </button>
+              </MpButton>
             ) : (
               <form onSubmit={handleVerify2fa} className="space-y-3">
-                <div className="p-3 rounded-lg bg-[#090E1A] border border-slate-800 space-y-1.5">
-                  <div className="text-slate-400">Manual Secret Key (Base32):</div>
-                  <div className="font-mono text-emerald-400 break-all">{totpSecret}</div>
+                <div className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] space-y-1.5">
+                  <div className="text-[#666666]">Manual Secret Key (Base32):</div>
+                  <div className="font-mono font-semibold text-[#111111] break-all">{totpSecret}</div>
                   {totpUri && (
-                    <div className="text-[11px] font-mono text-slate-500 break-all">{totpUri}</div>
+                    <div className="text-[11px] font-mono text-[#888888] break-all">{totpUri}</div>
                   )}
                 </div>
                 <div className="flex gap-2">
@@ -1129,19 +1406,15 @@ export function AdminGlobalSettingsView({
                     value={totpVerifyCode}
                     onChange={(e) => setTotpVerifyCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
                     placeholder="Enter 6-digit code"
-                    className="flex-1 px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg font-mono text-slate-100"
+                    className={`${MP_INPUT_CLASS} flex-1 py-2 text-xs font-mono`}
                   />
-                  <button
-                    type="submit"
-                    disabled={totpBusy}
-                    className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
-                  >
+                  <MpButton type="submit" variant="primary" size="sm" loading={totpBusy}>
                     Verify & Enable
-                  </button>
+                  </MpButton>
                 </div>
               </form>
             )}
-          </section>
+          </MpCard>
         </div>
       )}
     </div>

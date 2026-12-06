@@ -6,6 +6,7 @@ import type {
   LoginActivityLogEntry,
   ReportRecord,
   ScanRecord,
+  UserProfileDetails,
 } from '../shared/types.ts';
 
 export function getCsrfTokenFromCookie(): string {
@@ -157,6 +158,52 @@ export async function syncGoogleSessionWithBackend(
 
 export async function logoutUserSession(): Promise<void> {
   await authFetch('/api/auth/logout', { method: 'POST', body: '{}' }).catch(() => {});
+}
+
+export async function logoutAllSessionsApi(): Promise<{ ok: boolean; message?: string }> {
+  return authFetch('/api/auth/logout-all', { method: 'POST', body: '{}' });
+}
+
+export async function fetchUserProfile(): Promise<{
+  ok: boolean;
+  profile: UserProfileDetails;
+  user: AuthSessionUser;
+}> {
+  return authFetch('/api/user/profile', { method: 'GET' });
+}
+
+export async function updateUserProfileApi(patch: {
+  displayName?: string;
+  photoURL?: string;
+  phone?: string;
+  companyName?: string;
+  jobTitle?: string;
+  country?: string;
+  timezone?: string;
+}): Promise<{
+  ok: boolean;
+  profile: UserProfileDetails;
+  user: AuthSessionUser;
+}> {
+  return authFetch('/api/user/profile', {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function changeUserPasswordApi(params: {
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}): Promise<{
+  ok: boolean;
+  message: string;
+  user: AuthSessionUser;
+}> {
+  return authFetch('/api/user/change-password', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
 }
 
 export async function verifyEmailToken(

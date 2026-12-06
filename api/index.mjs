@@ -37,11 +37,12 @@ var init_logger = __esm({
 });
 
 // src/server/lib/firebaseAdmin.ts
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 function resolveFirebaseProjectId() {
-  const envProjectId = process.env.FIREBASE_PROJECT_ID?.trim() || process.env.GOOGLE_CLOUD_PROJECT?.trim() || process.env.GCLOUD_PROJECT?.trim();
+  const envProjectId = process.env.FIREBASE_PROJECT_ID?.trim() || process.env.GOOGLE_CLOUD_PROJECT?.trim() || process.env.GCLOUD_PROJECT?.trim() || process.env.VITE_FIREBASE_PROJECT_ID?.trim();
   if (envProjectId) return envProjectId;
   const __dirname = path.dirname(fileURLToPath(import.meta.url));
   const candidates = [
@@ -61,7 +62,7 @@ function resolveFirebaseProjectId() {
     } catch {
     }
   }
-  return void 0;
+  return DEFAULT_FIREBASE_PROJECT_ID;
 }
 async function getFirebaseAdminAuth() {
   if (cachedAuth) return cachedAuth;
@@ -70,29 +71,1265 @@ async function getFirebaseAdminAuth() {
     import("firebase-admin/auth")
   ]);
   const projectId = resolveFirebaseProjectId();
-  const app = getApps().length ? getApp2() : projectId ? initializeApp({ projectId }) : initializeApp();
+  const app = getApps().length ? getApp2() : initializeApp({ projectId });
   cachedAuth = getAuth(app);
   return cachedAuth;
 }
+function createAuthError(code, message) {
+  const err = new Error(message);
+  err.code = code;
+  return err;
+}
+async function fetchGoogleSecureTokenCerts() {
+  if (cachedCerts && Date.now() < cachedCerts.expiresAtMs) {
+    return cachedCerts.keys;
+  }
+  let response;
+  try {
+    response = await fetch(GOOGLE_SECURE_TOKEN_CERTS_URL);
+  } catch (err) {
+    throw createAuthError(
+      "auth/network-request-failed",
+      err instanceof Error ? `Failed to fetch Google signing certificates: ${err.message}` : "Failed to fetch Google signing certificates."
+    );
+  }
+  if (!response.ok) {
+    throw createAuthError(
+      "auth/network-request-failed",
+      `Google signing certificate endpoint returned HTTP ${response.status}.`
+    );
+  }
+  const keys = await response.json();
+  const cacheControl = response.headers.get("cache-control") || "";
+  const maxAgeMatch = cacheControl.match(/max-age=(\d+)/i);
+  const maxAgeSec = maxAgeMatch ? Math.max(60, Math.min(86400, Number(maxAgeMatch[1]))) : 3600;
+  cachedCerts = {
+    keys,
+    expiresAtMs: Date.now() + maxAgeSec * 1e3
+  };
+  return keys;
+}
+async function verifyIdTokenViaGoogleCerts(token, projectId) {
+  const parts = token.split(".");
+  if (parts.length !== 3) {
+    throw createAuthError("auth/argument-error", "Decoding Firebase ID token failed.");
+  }
+  const [headerB64, payloadB64, sigB64] = parts;
+  let header;
+  let payload;
+  try {
+    header = JSON.parse(Buffer.from(headerB64, "base64url").toString("utf8"));
+    payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"));
+  } catch {
+    throw createAuthError("auth/argument-error", "Decoding Firebase ID token payload failed.");
+  }
+  if (header.alg !== "RS256" || typeof header.kid !== "string" || !header.kid) {
+    throw createAuthError("auth/invalid-id-token", "Unsupported or unsigned Firebase ID token.");
+  }
+  const certs = await fetchGoogleSecureTokenCerts();
+  const certPem = certs[header.kid];
+  if (!certPem) {
+    throw createAuthError("auth/invalid-id-token", "Firebase ID token signing key not recognized.");
+  }
+  const verifier = crypto.createVerify("RSA-SHA256");
+  verifier.update(`${headerB64}.${payloadB64}`);
+  verifier.end();
+  const sigBuf = Buffer.from(sigB64, "base64url");
+  const signatureValid = verifier.verify(certPem, sigBuf);
+  if (!signatureValid) {
+    throw createAuthError("auth/invalid-id-token", "Firebase ID token signature verification failed.");
+  }
+  const nowSec = Math.floor(Date.now() / 1e3);
+  const exp = typeof payload.exp === "number" ? payload.exp : 0;
+  const iat = typeof payload.iat === "number" ? payload.iat : 0;
+  const authTime = typeof payload.auth_time === "number" ? payload.auth_time : iat;
+  const aud = typeof payload.aud === "string" ? payload.aud : "";
+  const iss = typeof payload.iss === "string" ? payload.iss : "";
+  const sub = typeof payload.sub === "string" ? payload.sub : "";
+  if (!exp || exp <= nowSec) {
+    throw createAuthError("auth/id-token-expired", "Firebase ID token has expired.");
+  }
+  if (iat > nowSec + 300 || authTime > nowSec + 300) {
+    throw createAuthError("auth/invalid-id-token", "Firebase ID token issued-at timestamp is invalid.");
+  }
+  if (aud !== projectId || iss !== `https://securetoken.google.com/${projectId}`) {
+    throw createAuthError("auth/invalid-id-token", "Firebase ID token audience or issuer mismatch.");
+  }
+  if (!sub || sub.length > 128) {
+    throw createAuthError("auth/invalid-id-token", "Firebase ID token subject is missing.");
+  }
+  return {
+    ...payload,
+    uid: sub,
+    sub,
+    aud,
+    iss,
+    exp,
+    iat,
+    auth_time: authTime
+  };
+}
 async function verifyFirebaseIdToken(token) {
+  const cleanToken = typeof token === "string" ? token.trim() : "";
+  if (!cleanToken || cleanToken.split(".").length !== 3) {
+    throw createAuthError("auth/argument-error", "Invalid Firebase ID token format.");
+  }
+  const projectId = resolveFirebaseProjectId();
   try {
     const auth = await getFirebaseAdminAuth();
-    return await auth.verifyIdToken(token);
+    return await auth.verifyIdToken(cleanToken);
   } catch (err) {
-    const code = err?.code || "";
-    logger.warn("Firebase ID token verification failed", {
+    const code = typeof err?.code === "string" ? err.code : "";
+    if (code.startsWith("auth/")) {
+      logger.warn("Firebase ID token verification rejected", {
+        errorCode: code,
+        errorType: err instanceof Error ? err.name : typeof err
+      });
+      throw err;
+    }
+    logger.warn("firebase-admin verifyIdToken failed with non-auth error; trying X.509 fallback", {
       errorCode: code || "unknown",
       errorType: err instanceof Error ? err.name : typeof err,
       errorMessage: err instanceof Error ? err.message : String(err)
     });
-    throw err;
+    return await verifyIdTokenViaGoogleCerts(cleanToken, projectId);
   }
 }
-var cachedAuth;
+var DEFAULT_FIREBASE_PROJECT_ID, GOOGLE_SECURE_TOKEN_CERTS_URL, cachedCerts, cachedAuth;
 var init_firebaseAdmin = __esm({
   "src/server/lib/firebaseAdmin.ts"() {
     init_logger();
+    DEFAULT_FIREBASE_PROJECT_ID = "buoyant-sol-mmvz5";
+    GOOGLE_SECURE_TOKEN_CERTS_URL = "https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com";
+    cachedCerts = null;
     cachedAuth = null;
+  }
+});
+
+// src/shared/subscriptionPlans.ts
+function normalizeSubscriptionStatus(raw, planId) {
+  const val = String(raw || "").trim().toLowerCase();
+  if (val === "free") return "free";
+  if (val === "active") return "active";
+  if (val === "pending_payment" || val === "pending") return "pending_payment";
+  if (val === "expired") return "expired";
+  if (val === "cancelled" || val === "canceled") return "cancelled";
+  if (val === "suspended") return "suspended";
+  if (val === "payment_failed" || val === "failed") return "payment_failed";
+  if (val === "trial") return planId && planId !== "plan_free" ? "active" : "free";
+  return planId && planId !== "plan_free" ? "active" : "free";
+}
+function normalizeSubscriptionSource(raw, planId) {
+  const val = String(raw || "").trim().toLowerCase();
+  if (val === "admin_assigned" || val === "manual") return "admin_assigned";
+  if (val === "payment" || val === "razorpay") return "payment";
+  if (val === "free_default") return "free_default";
+  return planId && planId !== "plan_free" ? "admin_assigned" : "free_default";
+}
+function resolvePlanDefaults(plan) {
+  const base = DEFAULT_PRICING_PLANS.find((p) => p.id === plan.id) ?? DEFAULT_PRICING_PLANS[0];
+  const isFree = plan.id === "plan_free" || (plan.monthlyPriceInr ?? base.monthlyPriceInr) === 0;
+  const normalizedFormats = Array.isArray(plan.allowedReportFormats) ? plan.allowedReportFormats.filter(
+    (f) => f === "pdf" || f === "csv" || f === "json"
+  ) : base.allowedReportFormats ?? [];
+  return {
+    ...base,
+    ...plan,
+    planDurationDays: typeof plan.planDurationDays === "number" && plan.planDurationDays > 0 ? Math.round(plan.planDurationDays) : base.planDurationDays,
+    perToolScanLimits: {
+      ...base.perToolScanLimits,
+      ...plan.perToolScanLimits ?? {}
+    },
+    reportGenerationLimit: typeof plan.reportGenerationLimit === "number" ? Math.max(0, Math.round(plan.reportGenerationLimit)) : base.reportGenerationLimit,
+    allowedReportFormats: normalizedFormats,
+    reportRetentionDays: typeof plan.reportRetentionDays === "number" ? Math.max(0, Math.round(plan.reportRetentionDays)) : base.reportRetentionDays,
+    teamMembersLimit: typeof plan.teamMembersLimit === "number" ? Math.max(1, Math.round(plan.teamMembersLimit)) : base.teamMembersLimit,
+    advancedAnalysisEnabled: typeof plan.advancedAnalysisEnabled === "boolean" ? plan.advancedAnalysisEnabled : base.advancedAnalysisEnabled,
+    historicalComparisonEnabled: typeof plan.historicalComparisonEnabled === "boolean" ? plan.historicalComparisonEnabled : base.historicalComparisonEnabled,
+    reportsCenterEnabled: typeof plan.reportsCenterEnabled === "boolean" ? plan.reportsCenterEnabled : base.reportsCenterEnabled,
+    monitoringEnabled: typeof plan.monitoringEnabled === "boolean" ? plan.monitoringEnabled : base.monitoringEnabled,
+    apiAccessEnabled: typeof plan.apiAccessEnabled === "boolean" ? plan.apiAccessEnabled : base.apiAccessEnabled,
+    apiRequestLimit: typeof plan.apiRequestLimit === "number" ? Math.max(0, Math.round(plan.apiRequestLimit)) : base.apiRequestLimit,
+    badgeLabel: plan.badgeLabel !== void 0 ? plan.badgeLabel : isFree ? null : base.badgeLabel ?? `${plan.name || base.name} Member`
+  };
+}
+function getAllowedToolIdsForPlan(plan) {
+  const included = Array.isArray(plan.toolsIncluded) ? plan.toolsIncluded : [];
+  const allowed = /* @__PURE__ */ new Set();
+  for (const item of included) {
+    const id = NAME_TO_TOOL_ID[item] ?? NAME_TO_TOOL_ID[item.trim()];
+    if (id) {
+      allowed.add(id);
+    }
+  }
+  return Array.from(allowed);
+}
+function resolvePlanTierFromIdOrName(planId, planName) {
+  const lower = `${planId} ${planName}`.toLowerCase();
+  if (lower.includes("agency")) return "agency";
+  if (lower.includes("business")) return "business";
+  if (lower.includes("pro")) return "pro";
+  return "starter";
+}
+function getPremiumBadgeInfo(params) {
+  const { subscription, plan, accountStatus = "active", nowMs = Date.now() } = params;
+  if (accountStatus !== "active") return null;
+  if (!subscription) return null;
+  const status = normalizeSubscriptionStatus(subscription.status, subscription.planId);
+  if (status !== "active") return null;
+  const expiryRaw = subscription.expiryDate || subscription.renewalDate;
+  if (expiryRaw) {
+    const expMs = Date.parse(expiryRaw);
+    if (!Number.isFinite(expMs) || expMs <= nowMs) {
+      return null;
+    }
+  }
+  const resolvedPlan = plan ? resolvePlanDefaults(plan) : resolvePlanDefaults({ id: subscription.planId || "plan_free" });
+  const isPaidPlan = subscription.planId !== "plan_free" && (resolvedPlan.monthlyPriceInr > 0 || resolvedPlan.annualPriceInr > 0 || Boolean(resolvedPlan.badgeLabel));
+  if (!isPaidPlan) return null;
+  const label = resolvedPlan.badgeLabel || `${resolvedPlan.name} Member`;
+  return {
+    label,
+    tier: resolvePlanTierFromIdOrName(resolvedPlan.id, resolvedPlan.name),
+    planId: resolvedPlan.id,
+    planName: resolvedPlan.name,
+    verified: true
+  };
+}
+var ALL_SCAN_TOOLS, TOOL_ID_TO_NAME, NAME_TO_TOOL_ID, DEFAULT_PRICING_PLANS;
+var init_subscriptionPlans = __esm({
+  "src/shared/subscriptionPlans.ts"() {
+    ALL_SCAN_TOOLS = [
+      "dns",
+      "status",
+      "redirect",
+      "brokenlink",
+      "openport",
+      "tls",
+      "ping",
+      "loadtime"
+    ];
+    TOOL_ID_TO_NAME = {
+      dns: "DNS Records",
+      status: "Site Status",
+      redirect: "Redirect Check",
+      brokenlink: "Broken Link Check",
+      openport: "Open Port Scanner",
+      tls: "TLS Scan",
+      ping: "Ping",
+      loadtime: "Load Time"
+    };
+    NAME_TO_TOOL_ID = {
+      "DNS Records": "dns",
+      dns: "dns",
+      "Site Status": "status",
+      status: "status",
+      "Redirect Check": "redirect",
+      redirect: "redirect",
+      "Broken Link Check": "brokenlink",
+      brokenlink: "brokenlink",
+      "Open Port Scanner": "openport",
+      openport: "openport",
+      "TLS Scan": "tls",
+      tls: "tls",
+      Ping: "ping",
+      ping: "ping",
+      "Load Time": "loadtime",
+      loadtime: "loadtime"
+    };
+    DEFAULT_PRICING_PLANS = [
+      {
+        id: "plan_free",
+        name: "Free",
+        audience: "For individual developers & testing",
+        description: "Essential DNS, uptime, TLS, redirect, and ping checks with strict monthly limits.",
+        monthlyPriceInr: 0,
+        annualPriceInr: 0,
+        planDurationDays: 30,
+        toolsIncluded: ["DNS Records", "Site Status", "Redirect Check", "TLS Scan", "Ping"],
+        monthlyScanLimit: 25,
+        perToolScanLimits: {
+          dns: 10,
+          status: 10,
+          redirect: 5,
+          brokenlink: 0,
+          openport: 0,
+          tls: 10,
+          ping: 10,
+          loadtime: 0
+        },
+        monitoredWebsitesLimit: 0,
+        scanHistoryDays: 7,
+        reportGenerationLimit: 0,
+        allowedReportFormats: [],
+        reportRetentionDays: 0,
+        teamMembersLimit: 1,
+        advancedAnalysisEnabled: false,
+        historicalComparisonEnabled: false,
+        reportsCenterEnabled: false,
+        monitoringEnabled: false,
+        apiAccessEnabled: false,
+        apiRequestLimit: 0,
+        badgeLabel: null,
+        reportAvailability: "On-screen diagnostic views",
+        supportLevel: "Documentation & Community",
+        highlighted: false,
+        sortOrder: 1,
+        active: true,
+        status: "active"
+      },
+      {
+        id: "plan_starter",
+        name: "Starter",
+        audience: "For solo website owners & makers",
+        description: "Expanded diagnostics including Broken Link & Load Time with CSV/JSON exports.",
+        monthlyPriceInr: 299,
+        annualPriceInr: 249,
+        planDurationDays: 30,
+        toolsIncluded: [
+          "DNS Records",
+          "Site Status",
+          "Redirect Check",
+          "Broken Link Check",
+          "TLS Scan",
+          "Ping",
+          "Load Time"
+        ],
+        monthlyScanLimit: 300,
+        perToolScanLimits: {
+          dns: 100,
+          status: 100,
+          redirect: 80,
+          brokenlink: 50,
+          openport: 0,
+          tls: 100,
+          ping: 100,
+          loadtime: 60
+        },
+        monitoredWebsitesLimit: 5,
+        scanHistoryDays: 30,
+        reportGenerationLimit: 40,
+        allowedReportFormats: ["pdf", "csv", "json"],
+        reportRetentionDays: 30,
+        teamMembersLimit: 1,
+        advancedAnalysisEnabled: false,
+        historicalComparisonEnabled: true,
+        reportsCenterEnabled: true,
+        monitoringEnabled: true,
+        apiAccessEnabled: false,
+        apiRequestLimit: 0,
+        badgeLabel: "Starter Member",
+        reportAvailability: "PDF, CSV, JSON exports & history comparison",
+        supportLevel: "Email support (48h response)",
+        highlighted: false,
+        sortOrder: 2,
+        active: true,
+        status: "active"
+      },
+      {
+        id: "plan_pro",
+        name: "Pro",
+        audience: "For IT professionals & growing teams",
+        description: "Full access to all 8 security tools, AI security analysis, and priority exports.",
+        monthlyPriceInr: 699,
+        annualPriceInr: 579,
+        planDurationDays: 30,
+        toolsIncluded: [
+          "DNS Records",
+          "Site Status",
+          "Redirect Check",
+          "Broken Link Check",
+          "Open Port Scanner",
+          "TLS Scan",
+          "Ping",
+          "Load Time"
+        ],
+        monthlyScanLimit: 1200,
+        perToolScanLimits: {
+          dns: 400,
+          status: 400,
+          redirect: 300,
+          brokenlink: 200,
+          openport: 150,
+          tls: 400,
+          ping: 400,
+          loadtime: 300
+        },
+        monitoredWebsitesLimit: 20,
+        scanHistoryDays: 90,
+        reportGenerationLimit: 250,
+        allowedReportFormats: ["pdf", "csv", "json"],
+        reportRetentionDays: 90,
+        teamMembersLimit: 3,
+        advancedAnalysisEnabled: true,
+        historicalComparisonEnabled: true,
+        reportsCenterEnabled: true,
+        monitoringEnabled: true,
+        apiAccessEnabled: true,
+        apiRequestLimit: 1e3,
+        badgeLabel: "Pro Member",
+        reportAvailability: "Full PDF/CSV/JSON suite, comparison & AI posture notes",
+        supportLevel: "Priority email support (24h)",
+        highlighted: true,
+        sortOrder: 3,
+        active: true,
+        status: "active"
+      },
+      {
+        id: "plan_business",
+        name: "Business",
+        audience: "For high-uptime commercial operations",
+        description: "High-volume security telemetry, executive PDF briefs, and multi-target monitoring.",
+        monthlyPriceInr: 1499,
+        annualPriceInr: 1249,
+        planDurationDays: 30,
+        toolsIncluded: [
+          "DNS Records",
+          "Site Status",
+          "Redirect Check",
+          "Broken Link Check",
+          "Open Port Scanner",
+          "TLS Scan",
+          "Ping",
+          "Load Time"
+        ],
+        monthlyScanLimit: 4e3,
+        perToolScanLimits: {
+          dns: 1500,
+          status: 1500,
+          redirect: 1200,
+          brokenlink: 800,
+          openport: 600,
+          tls: 1500,
+          ping: 1500,
+          loadtime: 1200
+        },
+        monitoredWebsitesLimit: 60,
+        scanHistoryDays: 180,
+        reportGenerationLimit: 1e3,
+        allowedReportFormats: ["pdf", "csv", "json"],
+        reportRetentionDays: 180,
+        teamMembersLimit: 10,
+        advancedAnalysisEnabled: true,
+        historicalComparisonEnabled: true,
+        reportsCenterEnabled: true,
+        monitoringEnabled: true,
+        apiAccessEnabled: true,
+        apiRequestLimit: 5e3,
+        badgeLabel: "Business Member",
+        reportAvailability: "Full audit trail, executive reports & AI analysis",
+        supportLevel: "Priority engineering support",
+        highlighted: false,
+        sortOrder: 4,
+        active: true,
+        status: "active"
+      },
+      {
+        id: "plan_agency",
+        name: "Agency",
+        audience: "For digital agencies & MSPs",
+        description: "Enterprise-scale scanning, multi-client monitoring, full archive, and dedicated channel.",
+        monthlyPriceInr: 2999,
+        annualPriceInr: 2499,
+        planDurationDays: 30,
+        toolsIncluded: [
+          "DNS Records",
+          "Site Status",
+          "Redirect Check",
+          "Broken Link Check",
+          "Open Port Scanner",
+          "TLS Scan",
+          "Ping",
+          "Load Time"
+        ],
+        monthlyScanLimit: 12e3,
+        perToolScanLimits: {
+          dns: 5e3,
+          status: 5e3,
+          redirect: 4e3,
+          brokenlink: 3e3,
+          openport: 2500,
+          tls: 5e3,
+          ping: 5e3,
+          loadtime: 4e3
+        },
+        monitoredWebsitesLimit: 200,
+        scanHistoryDays: 365,
+        reportGenerationLimit: 5e3,
+        allowedReportFormats: ["pdf", "csv", "json"],
+        reportRetentionDays: 365,
+        teamMembersLimit: 25,
+        advancedAnalysisEnabled: true,
+        historicalComparisonEnabled: true,
+        reportsCenterEnabled: true,
+        monitoringEnabled: true,
+        apiAccessEnabled: true,
+        apiRequestLimit: 25e3,
+        badgeLabel: "Agency Member",
+        reportAvailability: "Multi-target audit archive, executive reports & AI analysis",
+        supportLevel: "Dedicated support channel",
+        highlighted: false,
+        sortOrder: 5,
+        active: true,
+        status: "active"
+      }
+    ];
+  }
+});
+
+// src/shared/cmsDefaults.ts
+var BLOG_CATEGORIES, FAQ_TOPICS, PARTNER_CATEGORIES, CONTACT_INQUIRY_CATEGORIES, SECURITY_REPORT_CATEGORIES, ALL_CMS_PERMISSIONS, SUPPORT_ADMIN_DEFAULT_CMS_PERMISSIONS, STANDARD_ADMIN_DEFAULT_CMS_PERMISSIONS, SEED_ISO, DEFAULT_BLOG_POSTS, DEFAULT_GUIDE_ARTICLES, DEFAULT_FAQ_ITEMS, DEFAULT_CHANGELOG_ENTRIES, DEFAULT_LEGAL_DOCUMENTS;
+var init_cmsDefaults = __esm({
+  "src/shared/cmsDefaults.ts"() {
+    BLOG_CATEGORIES = [
+      "Website Security",
+      "DNS & Networking",
+      "Website Monitoring",
+      "Performance Optimization",
+      "Developer Guides",
+      "Product Updates",
+      "Tutorials",
+      "Industry Insights"
+    ];
+    FAQ_TOPICS = [
+      "Getting Started",
+      "Account Management",
+      "Subscriptions and Billing",
+      "Reports",
+      "DNS Tools",
+      "Website Monitoring",
+      "Security",
+      "Troubleshooting"
+    ];
+    PARTNER_CATEGORIES = [
+      "Agency Partner",
+      "Technology Partner",
+      "Reseller Partner",
+      "Referral Partner",
+      "Integration Partner"
+    ];
+    CONTACT_INQUIRY_CATEGORIES = [
+      "General Inquiry",
+      "Technical Support",
+      "Billing",
+      "Partnerships",
+      "Careers",
+      "Security Disclosure"
+    ];
+    SECURITY_REPORT_CATEGORIES = [
+      "Authentication / Authorization",
+      "SSRF / Network Boundary",
+      "Injection / XSS / CSRF",
+      "Data Exposure",
+      "API / Rate Limiting",
+      "Other"
+    ];
+    ALL_CMS_PERMISSIONS = [
+      { key: "blog", label: "Blog & Articles" },
+      { key: "guides", label: "Guides & Tutorials" },
+      { key: "help", label: "Help Centre / FAQs" },
+      { key: "changelog", label: "Changelog" },
+      { key: "legal", label: "Legal Policies" },
+      { key: "careers", label: "Careers & Job Applications" },
+      { key: "partners", label: "Partners & Applications" },
+      { key: "security", label: "Security Disclosures" },
+      { key: "contact", label: "Contact Inquiries" },
+      { key: "newsletter", label: "Newsletter Subscribers" }
+    ];
+    SUPPORT_ADMIN_DEFAULT_CMS_PERMISSIONS = ["contact", "help"];
+    STANDARD_ADMIN_DEFAULT_CMS_PERMISSIONS = [
+      "blog",
+      "guides",
+      "help",
+      "changelog",
+      "contact"
+    ];
+    SEED_ISO = "2026-04-01T09:00:00.000Z";
+    DEFAULT_BLOG_POSTS = [
+      {
+        id: "blog_tls_certificate_hygiene",
+        title: "Preventing Outages Before They Happen: A Practical TLS Certificate Checklist",
+        slug: "practical-tls-certificate-checklist",
+        excerpt: "Learn how SAN mismatches, missing intermediate chains, and silent certificate expirations cause production downtime\u2014and how to audit them continuously.",
+        category: "Website Security",
+        tags: ["TLS", "Certificates", "HTTPS", "Security Hygiene"],
+        authorName: "MeshPilot Editorial Team",
+        status: "published",
+        featured: true,
+        readMinutes: 5,
+        publishedAt: "2026-03-18T10:00:00.000Z",
+        seoTitle: "Practical TLS Certificate Checklist | MeshPilot Blog",
+        seoDescription: "Audit certificate validity, SAN hostname coverage, intermediate chains, and cipher suites with MeshPilot.",
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO,
+        content: `## Why TLS Failures Still Take Down Modern Applications
+
+TLS issues rarely fail gracefully. A single expired certificate or missing intermediate chain immediately blocks API clients, triggers full-screen browser warnings, and breaks webhook deliveries across payment gateways and identity providers.
+
+## 1. Verify Subject Alternative Name (SAN) Coverage
+
+Modern browsers validate hostnames against the SAN extension rather than the legacy Common Name field. Whenever you launch a regional subdomain or apex-to-www redirect:
+
+- Confirm both apex (\`example.com\`) and \`www\` hostnames appear in the SAN list.
+- Test wildcard boundaries carefully\u2014\`*.example.com\` covers one subdomain label, not nested hosts like \`api.v2.example.com\`.
+
+## 2. Inspect the Complete Certificate Chain
+
+Origin servers sometimes serve the leaf certificate without its intermediate Certificate Authority bundle. While desktop browsers may mask this with cached intermediates, mobile clients, curl jobs, and webhook consumers frequently reject the handshake.
+
+## 3. Retire Deprecated TLS Protocols
+
+TLS 1.0 and TLS 1.1 have known cryptographic weaknesses and are deprecated across modern compliance baselines. Configure your reverse proxy or CDN edge to negotiate TLS 1.2 and TLS 1.3 only, favoring AEAD ciphers such as \`TLS_AES_256_GCM_SHA384\`.
+
+## 4. Establish Expiration Thresholds Early
+
+Relying on manual calendar reminders is brittle. Run scheduled or pre-release checks with MeshPilot's **TLS Scan** tool to inspect days remaining, SAN entries, negotiated cipher suites, and certificate chain status in a single report.`
+      },
+      {
+        id: "blog_dns_spf_dmarc_diagnostics",
+        title: "Understanding DNS Records, SPF, and DMARC During Domain Cutovers",
+        slug: "dns-records-spf-dmarc-cutover-guide",
+        excerpt: "A step-by-step reference for lowering TTLs, verifying multi-resolver propagation, and validating email authentication records during DNS changes.",
+        category: "DNS & Networking",
+        tags: ["DNS", "SPF", "DMARC", "Email Security"],
+        authorName: "MeshPilot Editorial Team",
+        status: "published",
+        featured: false,
+        readMinutes: 6,
+        publishedAt: "2026-03-24T10:00:00.000Z",
+        seoTitle: "DNS Cutover, SPF & DMARC Guide | MeshPilot Blog",
+        seoDescription: "Prepare clean domain migrations by inspecting A, AAAA, CNAME, MX, SPF, and DMARC records across public resolvers.",
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO,
+        content: `## Treating DNS as Critical Infrastructure
+
+Every web request begins with DNS resolution. Yet DNS records are frequently changed ad-hoc during hosting migrations without verifying TTLs, IPv6 AAAA targets, or email authentication rules.
+
+## Lowering TTL Before Migration
+
+If your active \`A\` or \`CNAME\` record carries a 3600-second (1-hour) or 86400-second (24-hour) TTL, resolvers worldwide will cache the old IP address long after you switch servers. Lower the TTL to 300 seconds at least 24 hours prior to your cutover window.
+
+## Comparing Multiple Public Resolvers
+
+Propagation does not happen instantaneously across the internet. Using MeshPilot's **DNS Records** scanner with multi-resolver propagation enabled lets you compare responses from Cloudflare, Google Public DNS, and Quad9 side by side.
+
+## Protecting Transactional Email with SPF and DMARC
+
+When adding a new SaaS mailer or moving domains, keep your TXT records clean:
+
+- Maintain a single \`v=spf1\` TXT record per domain to avoid \`PermError\` failures.
+- Publish a \`_dmarc\` TXT record specifying an enforcement policy (\`p=quarantine\` or \`p=reject\`) and reporting address.
+- Verify custom DKIM selector records after activating new email infrastructure.`
+      },
+      {
+        id: "blog_http_redirects_load_waterfall",
+        title: "Diagnosing Slow First-Byte Loads and Multi-Hop Redirect Chains",
+        slug: "diagnosing-slow-ttfb-and-redirect-chains",
+        excerpt: "Discover how unoptimized HTTP-to-HTTPS and www canonical rules add unnecessary network round trips before HTML even begins downloading.",
+        category: "Performance Optimization",
+        tags: ["TTFB", "Redirects", "Load Time", "Performance"],
+        authorName: "MeshPilot Editorial Team",
+        status: "published",
+        featured: false,
+        readMinutes: 4,
+        publishedAt: "2026-03-29T10:00:00.000Z",
+        seoTitle: "Diagnosing TTFB & Redirect Chains | MeshPilot Blog",
+        seoDescription: "Use HTTP redirect hop tracing and load-time waterfalls to isolate latency bottlenecks in DNS, TLS, and TTFB.",
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO,
+        content: `## Hidden Latency Before Content Download
+
+Users rarely notice a difference in origin CPU when DNS lookup, TLS negotiation, and unnecessary redirect hops consume hundreds of milliseconds before the browser receives the first byte of HTML.
+
+## Eliminate Multi-Hop Canonical Chains
+
+A common configuration mistake sends \`http://www.example.com\` to \`https://www.example.com\` (Hop 1), and then redirects \`https://www.example.com\` to \`https://example.com\` (Hop 2). Each extra hop forces a fresh HTTP request\u2014and when hopping across hostnames, additional DNS and TLS overhead.
+
+Collapse legacy rules so every variant resolves to the final canonical HTTPS URL in a single permanent \`301\` or \`308\` redirect.
+
+## Isolate the Slowest Waterfall Stage
+
+MeshPilot's **Load Time** analyzer splits total duration into DNS resolution, TCP connect, TLS handshake, server response (TTFB), and payload download. When TTFB dominates total duration, investigate database queries, upstream API calls, or CDN origin caching headers before tuning static assets.`
+      }
+    ];
+    DEFAULT_GUIDE_ARTICLES = [
+      {
+        id: "guide_dns_records",
+        title: "How to Check DNS Records",
+        slug: "how-to-check-dns-records",
+        category: "DNS & Email Authentication",
+        summary: "Inspect A, AAAA, CNAME, MX, TXT, NS, SOA, SPF, and DMARC records to confirm domain routing and email posture.",
+        diagramKey: "dns-records",
+        relatedToolId: "dns",
+        relatedBlogSlugs: ["dns-records-spf-dmarc-cutover-guide"],
+        published: true,
+        sortOrder: 1,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO,
+        sections: [
+          {
+            heading: "What DNS Records Reveal",
+            body: "DNS records map human-readable hostnames to IP addresses, mail exchangers, authoritative nameservers, and TXT verification policies such as SPF and DMARC."
+          },
+          {
+            heading: "Step-by-Step Inspection Workflow",
+            body: "Follow these steps using MeshPilot DNS Records:",
+            steps: [
+              "Open DNS Records inside the MeshPilot dashboard and enter the bare domain (for example, example.com).",
+              "Enable optional PTR lookup or enter your active DKIM selector in Advanced Options if auditing email authentication.",
+              "Verify that A and AAAA records resolve to your intended edge or origin IPs with reasonable TTL values.",
+              "Inspect TXT records for a single valid SPF policy and check the _dmarc summary for policy enforcement."
+            ]
+          }
+        ]
+      },
+      {
+        id: "guide_dns_propagation",
+        title: "How to Check DNS Propagation",
+        slug: "how-to-check-dns-propagation",
+        category: "DNS & Email Authentication",
+        summary: "Compare DNS answers across independent public recursive resolvers after updating nameservers or A/CNAME records.",
+        diagramKey: "dns-propagation",
+        relatedToolId: "dns",
+        relatedBlogSlugs: ["dns-records-spf-dmarc-cutover-guide"],
+        published: true,
+        sortOrder: 2,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO,
+        sections: [
+          {
+            heading: "Why Resolvers Show Different Answers",
+            body: "Recursive resolvers cache DNS records for up to the record TTL duration. Immediately after a record update, one resolver may return the updated IP while another serves cached records until its TTL expires."
+          },
+          {
+            heading: "Verifying Multi-Resolver Convergence",
+            body: "Use MeshPilot to compare live recursive resolvers:",
+            steps: [
+              "Open DNS Records and enable the Multi-Resolver Propagation option.",
+              "Run the scan and inspect returned IP sets and latency across Cloudflare (1.1.1.1), Google (8.8.8.8), and Quad9 (9.9.9.9).",
+              "Wait for cached TTL windows to clear if any resolver still returns the prior destination before completing cutover checks."
+            ]
+          }
+        ]
+      },
+      {
+        id: "guide_http_status_codes",
+        title: "How to Analyze HTTP Status Codes",
+        slug: "how-to-analyze-http-status-codes",
+        category: "Availability & HTTP",
+        summary: "Interpret 2xx, 3xx, 4xx, and 5xx HTTP responses alongside protocol comparison and security header telemetry.",
+        diagramKey: "http-status",
+        relatedToolId: "status",
+        relatedBlogSlugs: ["diagnosing-slow-ttfb-and-redirect-chains"],
+        published: true,
+        sortOrder: 3,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO,
+        sections: [
+          {
+            heading: "Reading Status Classes Accurately",
+            body: "2xx indicates successful responses; 3xx indicates redirection to another URL; 4xx identifies client/request issues such as 404 Not Found or 403 Forbidden; 5xx indicates upstream server or gateway failures such as 502 Bad Gateway or 504 Timeout."
+          },
+          {
+            heading: "Protocol & Header Verification Steps",
+            body: "Use Site Status to diagnose availability cleanly:",
+            steps: [
+              "Submit your full https:// URL inside Site Status.",
+              "Enable HTTP vs HTTPS comparison to confirm HTTP upgrades cleanly or responds as expected.",
+              "Enable header capture to inspect Server, Content-Type, Strict-Transport-Security, and CSP headers."
+            ]
+          }
+        ]
+      },
+      {
+        id: "guide_301_vs_302",
+        title: "Understanding 301 vs 302 Redirects",
+        slug: "understanding-301-vs-302-redirects",
+        category: "Availability & HTTP",
+        summary: "Learn when to use permanent vs temporary HTTP redirects, avoid redirect loops, and align apex/www canonical variants.",
+        diagramKey: "redirects",
+        relatedToolId: "redirect",
+        relatedBlogSlugs: ["diagnosing-slow-ttfb-and-redirect-chains"],
+        published: true,
+        sortOrder: 4,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO,
+        sections: [
+          {
+            heading: "Permanent (301/308) vs Temporary (302/307)",
+            body: "Search engines transfer canonical ranking signals across permanent 301/308 redirects and index the destination URL. Temporary 302/307 redirects are meant for short-term maintenance or region routing where the original URL remains canonical."
+          },
+          {
+            heading: "Auditing Redirect Chains",
+            body: "Check every hop with Redirect Check:",
+            steps: [
+              "Enter an incoming HTTP or subdomain URL (e.g. http://www.example.com).",
+              "Review the hop-by-hop table for excessive hop counts (more than 2 hops) or circular loops.",
+              "Enable canonical variant comparison to verify HTTP/HTTPS and www/apex variants converge to one URL."
+            ]
+          }
+        ]
+      },
+      {
+        id: "guide_broken_links",
+        title: "How to Find and Fix Broken Links",
+        slug: "how-to-find-and-fix-broken-links",
+        category: "Content & Site Quality",
+        summary: "Identify dead internal routes, broken outbound citations, and server errors across key landing and documentation pages.",
+        diagramKey: "broken-links",
+        relatedToolId: "brokenlink",
+        relatedBlogSlugs: [],
+        published: true,
+        sortOrder: 5,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO,
+        sections: [
+          {
+            heading: "Internal vs External Link Failures",
+            body: "Broken internal links damage navigation and crawlability directly within your site. External failures may reflect removed partner pages (404) or automated bot-mitigation rules (403) on third-party sites."
+          },
+          {
+            heading: "Systematic Remediation Steps",
+            body: "Audit and export failing links:",
+            steps: [
+              "Run Broken Link Check against your homepage, documentation index, or release landing page.",
+              "Filter by error category (404, 5xx, timeout, 403) and inspect internal vs external scope.",
+              "Fix broken internal paths or add 301 redirects, and export CSV/PDF reports for team triage."
+            ]
+          }
+        ]
+      },
+      {
+        id: "guide_open_ports",
+        title: "Understanding Open Ports and Network Exposure",
+        slug: "understanding-open-ports-and-network-exposure",
+        category: "Network Security",
+        summary: "Audit reachable TCP services responsibly on authorized infrastructure and reduce unintended administrative exposure.",
+        diagramKey: "open-ports",
+        relatedToolId: "openport",
+        relatedBlogSlugs: ["practical-tls-certificate-checklist"],
+        published: true,
+        sortOrder: 6,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO,
+        sections: [
+          {
+            heading: "Reachability vs Confirmed Vulnerability",
+            body: "An open TCP port shows that a firewall or host listener accepts TCP handshakes on that port. While ports 80 and 443 are normal for public websites, exposed database or remote administration ports (22, 3389, 3306, 5432) deserve strict firewall review."
+          },
+          {
+            heading: "Running Authorized Port Audits",
+            body: "Always verify authorization before scanning:",
+            steps: [
+              "Confirm ownership or explicit written authorization for the hostname or public IP.",
+              "Add approved hosts to your Authorized Target Registry inside Workspace Settings.",
+              "Review MeshPilot\u2019s categorized exposure inventory (Web, Remote Admin, Database, Mail) and restrict non-public services to VPNs or allowlisted IPs."
+            ]
+          }
+        ]
+      },
+      {
+        id: "guide_tls_certificates",
+        title: "How to Inspect TLS Certificates",
+        slug: "how-to-inspect-tls-certificates",
+        category: "Network Security",
+        summary: "Verify SSL/TLS certificate expiry, SAN hostname matching, intermediate chains, and TLS 1.3 support.",
+        diagramKey: "tls-handshake",
+        relatedToolId: "tls",
+        relatedBlogSlugs: ["practical-tls-certificate-checklist"],
+        published: true,
+        sortOrder: 7,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO,
+        sections: [
+          {
+            heading: "Core Certificate Health Signals",
+            body: "A reliable HTTPS endpoint requires a non-expired leaf certificate, matching Subject Alternative Name entries, a complete intermediate chain signed by a trusted root CA, and modern TLS 1.2/1.3 protocol negotiation."
+          },
+          {
+            heading: "Inspecting Your Domain",
+            body: "Check live TLS telemetry in seconds:",
+            steps: [
+              "Run TLS Scan with your domain name.",
+              "Confirm SAN Hostname Match reports verified and check days remaining before expiration.",
+              "Review supported protocol lists to verify deprecated SSLv3, TLS 1.0, and TLS 1.1 are disabled."
+            ]
+          }
+        ]
+      },
+      {
+        id: "guide_website_ping",
+        title: "How to Interpret Website Ping and Latency",
+        slug: "how-to-interpret-website-ping-and-latency",
+        category: "Network Performance",
+        summary: "Evaluate min/avg/max RTT latency, jitter spread, packet loss, and cloud ICMP filtering behavior.",
+        diagramKey: "network-ping",
+        relatedToolId: "ping",
+        relatedBlogSlugs: ["diagnosing-slow-ttfb-and-redirect-chains"],
+        published: true,
+        sortOrder: 8,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO,
+        sections: [
+          {
+            heading: "Latency, Jitter, and Packet Loss",
+            body: "Average RTT captures round-trip travel time in milliseconds, while jitter spread (max minus min RTT) reveals connection stability. Packet loss above 0% indicates dropped probes along the route\u2014unless ICMP is intentionally blocked by a firewall."
+          },
+          {
+            heading: "Establishing Baselines",
+            body: "Combine Ping with Site Status:",
+            steps: [
+              "Run Ping against your origin hostname or public IP.",
+              "If ICMP reports unreachable while your website serves traffic normally, confirm HTTP availability via Site Status (many CDNs filter ICMP echo packets).",
+              "Use Scan History comparison to spot latency spikes after routing or region changes."
+            ]
+          }
+        ]
+      },
+      {
+        id: "guide_load_time",
+        title: "How to Improve Website Load Time",
+        slug: "how-to-improve-website-load-time",
+        category: "Network Performance",
+        summary: "Analyze DNS lookup, TCP connect, TLS handshake, TTFB, and payload transfer phases to pinpoint bottlenecks.",
+        diagramKey: "load-waterfall",
+        relatedToolId: "loadtime",
+        relatedBlogSlugs: ["diagnosing-slow-ttfb-and-redirect-chains"],
+        published: true,
+        sortOrder: 9,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO,
+        sections: [
+          {
+            heading: "Reading the Five Timing Phases",
+            body: "Slow pages happen for different reasons: high DNS time points to nameserver latency; high TLS time suggests missing session resumption or extra hops; high TTFB indicates slow origin application code or uncached queries; high download time signals oversized payloads."
+          },
+          {
+            heading: "Targeted Optimization Checklist",
+            body: "Fix the primary bottleneck stage identified by Load Time:",
+            steps: [
+              "Run Load Time and inspect the primary bottleneck indicator.",
+              "For high TTFB, enable edge/CDN caching or optimize slow backend database queries.",
+              "For high Download phase durations, enable Brotli/Gzip compression and trim unoptimized document sizes."
+            ]
+          }
+        ]
+      },
+      {
+        id: "guide_security_mistakes",
+        title: "Common Website Security Mistakes and How to Avoid Them",
+        slug: "common-website-security-mistakes",
+        category: "Security Best Practices",
+        summary: "Prevent common operational pitfalls including expired TLS certs, missing email auth policies, leaked admin ports, and open redirect chains.",
+        diagramKey: "security-hygiene",
+        relatedToolId: "tls",
+        relatedBlogSlugs: [
+          "practical-tls-certificate-checklist",
+          "dns-records-spf-dmarc-cutover-guide"
+        ],
+        published: true,
+        sortOrder: 10,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO,
+        sections: [
+          {
+            heading: "Avoiding Preventable Misconfigurations",
+            body: "Many production security incidents begin as configuration drift: a forgotten staging port left open to 0.0.0.0/0, an unmonitored subdomain certificate expiring overnight, or missing SPF/DMARC policies permitting domain spoofing."
+          },
+          {
+            heading: "Routine Multi-Tool Pre-Release Hygiene",
+            body: "Run a structured check across MeshPilot tools:",
+            steps: [
+              "Verify DNS Records for accurate A/AAAA/MX entries and active SPF + DMARC policies.",
+              "Run TLS Scan and Site Status to confirm valid HTTPS, security headers, and clean redirect upgrades.",
+              "Run Open Port Scanner on authorized servers to ensure only intended ports remain publicly reachable."
+            ]
+          }
+        ]
+      }
+    ];
+    DEFAULT_FAQ_ITEMS = [
+      {
+        id: "faq_gs_1",
+        topic: "Getting Started",
+        question: "Do public visitors consume scan credits or run live probes without an account?",
+        answer: "No. All live diagnostic executions require an authenticated MeshPilot account. Public pages only illustrate sample telemetry and technical documentation.",
+        sortOrder: 1,
+        published: true,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO
+      },
+      {
+        id: "faq_gs_2",
+        topic: "Getting Started",
+        question: "Which eight diagnostic scanners are included inside the dashboard?",
+        answer: "MeshPilot provides DNS Records, Site Status, Redirect Check, Broken Link Check, Open Port Scanner, TLS Scan, Ping, and Load Time diagnostics.",
+        sortOrder: 2,
+        published: true,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO
+      },
+      {
+        id: "faq_acc_1",
+        topic: "Account Management",
+        question: "How do I update my display name, company details, or password?",
+        answer: "Open Profile from the user dashboard sidebar or /dashboard/profile to update your name, phone, company, job title, country, timezone, or rotate your account password.",
+        sortOrder: 3,
+        published: true,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO
+      },
+      {
+        id: "faq_acc_2",
+        topic: "Account Management",
+        question: "Can I sign out of all active sessions at once?",
+        answer: 'Yes. In Profile -> Security Settings, use "Logout from all sessions" to invalidate all server-issued session cookies and tokens for your account.',
+        sortOrder: 4,
+        published: true,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO
+      },
+      {
+        id: "faq_bill_1",
+        topic: "Subscriptions and Billing",
+        question: "What plan do newly registered users receive?",
+        answer: "Every newly registered user starts strictly on the Free plan. Paid plan entitlements require either a verified Razorpay checkout payment or an authorized administrator assignment.",
+        sortOrder: 5,
+        published: true,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO
+      },
+      {
+        id: "faq_bill_2",
+        topic: "Subscriptions and Billing",
+        question: "Where can I view invoices and manage my active subscription?",
+        answer: "Visit /dashboard/billing (or Subscription & Billing in the dashboard sidebar) to inspect plan limits, monthly usage quotas, payment history, and downloadable invoices.",
+        sortOrder: 6,
+        published: true,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO
+      },
+      {
+        id: "faq_rep_1",
+        topic: "Reports",
+        question: "What export formats does the Report Engine support?",
+        answer: "Reports can be generated on the server as PDF, CSV, or JSON artifacts depending on your active subscription plan limits.",
+        sortOrder: 7,
+        published: true,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO
+      },
+      {
+        id: "faq_dns_1",
+        topic: "DNS Tools",
+        question: "What input format should I use for DNS Records?",
+        answer: "Enter a bare public domain name without protocol prefixes\u2014for example, example.com rather than https://example.com/path.",
+        sortOrder: 8,
+        published: true,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO
+      },
+      {
+        id: "faq_mon_1",
+        topic: "Website Monitoring",
+        question: "How does the Monitored Websites registry work?",
+        answer: "Within your plan\u2019s monitored website quota, you can register public domains in Settings/Monitoring, configure scan frequency, and review latest health status.",
+        sortOrder: 9,
+        published: true,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO
+      },
+      {
+        id: "faq_sec_1",
+        topic: "Security",
+        question: "Why does MeshPilot reject localhost or private IP addresses?",
+        answer: "To enforce strict SSRF protection, MeshPilot blocks loopback, private RFC 1918, link-local, and cloud metadata IPs both before and after DNS resolution.",
+        sortOrder: 10,
+        published: true,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO
+      },
+      {
+        id: "faq_trb_1",
+        topic: "Troubleshooting",
+        question: "Why does Ping report unreachable when my website loads in a browser?",
+        answer: "Many cloud firewalls and CDNs drop ICMP echo requests intentionally. Use Site Status to verify HTTPS origin and edge availability accurately.",
+        sortOrder: 11,
+        published: true,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO
+      }
+    ];
+    DEFAULT_CHANGELOG_ENTRIES = [
+      {
+        id: "chg_v1_4_0",
+        version: "v1.4.0",
+        title: "Public Company Platform, Learning Centre & CMS Expansion",
+        category: "Feature",
+        releaseDate: "2026-04-01",
+        summary: "Expanded the MeshPilot public site with full SaaS company, learning, security disclosure, partner, and operational transparency pages backed by admin CMS controls.",
+        items: [
+          "Added Resources and Company dropdown navigation plus comprehensive legal policy routes.",
+          "Launched Blog & Insights, Learning Centre Guides with SVG technical diagrams, Searchable Help Centre, Changelog, and live System Status page.",
+          "Added Careers, Partner Program, and Responsible Security Disclosure workflows with server-side validation, rate limiting, and safe file storage.",
+          "Added RBAC-scoped Content Management inside the Admin Console."
+        ],
+        published: true,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO
+      },
+      {
+        id: "chg_v1_3_0",
+        version: "v1.3.0",
+        title: "User Profile Console, Subscription Sync & Billing Workspace",
+        category: "Improvement",
+        releaseDate: "2026-03-20",
+        summary: "Introduced dedicated /dashboard/profile and /dashboard/billing routes alongside authoritative server-side subscription synchronization.",
+        items: [
+          "Unified profile management with password rotation and logout-all-sessions enforcement.",
+          "Synchronized admin-assigned plans and Razorpay checkout entitlements directly to customer dashboards.",
+          "Added downloadable HTML/JSON billing invoices and full subscription status history."
+        ],
+        published: true,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO
+      },
+      {
+        id: "chg_v1_2_0",
+        version: "v1.2.0",
+        title: "Strict Backend Subscription Enforcement & Eight Diagnostic Scanners",
+        category: "Security Fix",
+        releaseDate: "2026-03-05",
+        summary: "Enforced server-side plan limits, atomic quota reservations, SSRF private-IP guards, and RBAC administrator separation.",
+        items: [
+          "Enforced Free-tier default on signup and backend quota verification on all 8 diagnostic scan endpoints.",
+          "Added separate /login and /admin/login portals with HttpOnly signed sessions, CSRF protection, and optional TOTP 2FA.",
+          "Implemented background PDF, CSV, and JSON report generation jobs."
+        ],
+        published: true,
+        createdAt: SEED_ISO,
+        updatedAt: SEED_ISO
+      }
+    ];
+    DEFAULT_LEGAL_DOCUMENTS = {
+      privacy: {
+        slug: "privacy",
+        title: "Privacy Policy",
+        subtitle: "How MeshPilot collects, stores, and protects account information, diagnostic telemetry, and inquiry submissions.",
+        draftNotice: "Draft Policy \xB7 Pending Formal Legal Review",
+        lastUpdated: "2026-04-01",
+        sections: [
+          {
+            heading: "1. Account & Profile Information",
+            body: "When you register or sign in using email/password or Google Authentication, MeshPilot stores your user identifier, email address, display name, optional organization profile fields, and authentication activity logs solely to operate and secure your account."
+          },
+          {
+            heading: "2. Diagnostic Scans, Authorized Targets & Reports",
+            body: "Targets submitted to our eight diagnostic tools, normalized scan outputs, generated PDF/CSV/JSON reports, and attested authorized target lists are scoped strictly to your authenticated workspace."
+          },
+          {
+            heading: "3. Public Forms, Career Applications & Attachments",
+            body: "Information and files submitted through Contact Us, Careers, Partner Program, Security Disclosure, or Newsletter forms are validated on the server and retained for administrative review. File attachments are stored outside public web roots and accessible only to authorized administrators."
+          },
+          {
+            heading: "4. Third-Party Infrastructure & API Providers",
+            body: "Live diagnostic checks route through configured backend diagnostic APIs (such as Geekflare), payment checkout integrates with Razorpay, and optional posture analysis uses server-side Gemini integration. Upstream API keys remain isolated on the backend server."
+          },
+          {
+            heading: "5. Data Retention & Access Requests",
+            body: "Report and workspace retention follow your active plan and platform settings. You may request account review or deletion through the Contact Us page."
+          }
+        ]
+      },
+      terms: {
+        slug: "terms",
+        title: "Terms & Conditions",
+        subtitle: "Rules governing account registration, diagnostic tool usage, billing cycles, and acceptable platform conduct.",
+        draftNotice: "Draft Terms \xB7 Pending Formal Legal Review",
+        lastUpdated: "2026-04-01",
+        sections: [
+          {
+            heading: "1. Account Eligibility & Security",
+            body: "You are responsible for maintaining the confidentiality of your account credentials and for all diagnostic scans executed within your workspace. Administrator portals are restricted strictly to explicitly authorized staff."
+          },
+          {
+            heading: "2. Authorized Testing Requirement",
+            body: "You may only scan domains, URLs, and public IP addresses that you own or have explicit authorization to test. Executing Open Port Scanner requires active ownership attestation and compliance with all applicable network security laws."
+          },
+          {
+            heading: "3. Subscription Plans, Billing & Cancellation",
+            body: "New accounts start on the Free tier. Paid subscriptions become active upon verified payment completion or authorized administrative assignment. Cancellations disable future automatic renewals while preserving access through the current paid period unless terminated for abuse."
+          },
+          {
+            heading: "4. Service Boundaries & Disclaimers",
+            body: "Diagnostic results reflect point-in-time network telemetry observed by upstream probes and do not constitute formal legal compliance certification or comprehensive penetration testing."
+          }
+        ]
+      },
+      cookies: {
+        slug: "cookies",
+        title: "Cookie Policy",
+        subtitle: "Details on essential session cookies, CSRF tokens, and browser storage used by MeshPilot.",
+        draftNotice: "Draft Policy \xB7 Pending Formal Legal Review",
+        lastUpdated: "2026-04-01",
+        sections: [
+          {
+            heading: "1. Essential Authentication & Security Cookies",
+            body: "MeshPilot uses HttpOnly signed cookies for user and administrator authentication sessions along with CSRF protection tokens required to secure state-changing API requests."
+          },
+          {
+            heading: "2. Client Identity Storage",
+            body: "If you sign in using Google Authentication via Firebase, Firebase stores session tokens locally in your browser so your workspace stays authenticated across page loads."
+          },
+          {
+            heading: "3. Absence of Cross-Site Ad Tracking",
+            body: "MeshPilot does not deploy third-party advertising cookies or cross-site behavioral ad trackers."
+          }
+        ]
+      },
+      "acceptable-use": {
+        slug: "acceptable-use",
+        title: "Acceptable Use Policy",
+        subtitle: "Permitted and prohibited uses of MeshPilot network diagnostics, API endpoints, and public forms.",
+        draftNotice: "Draft Policy \xB7 Pending Formal Legal Review",
+        lastUpdated: "2026-04-01",
+        sections: [
+          {
+            heading: "1. Authorized Infrastructure Only",
+            body: "Never target systems, servers, or domains without authorization. Attempting to scan private networks, loopback addresses, link-local addresses, or cloud metadata endpoints by circumventing SSRF protections is strictly prohibited."
+          },
+          {
+            heading: "2. Rate Limit Respect & Non-Abuse",
+            body: "Automated scraping, credential stuffing, denial-of-service attempts, bypassing subscription quota limits, or flooding public submission forms with spam is prohibited and may result in immediate account suspension."
+          },
+          {
+            heading: "3. Safe Security Disclosure Conduct",
+            body: "Security researchers reporting potential MeshPilot vulnerabilities via our Responsible Disclosure form must avoid accessing other users\u2019 data, degrading availability, or exfiltrating records beyond minimal proof of concept."
+          }
+        ]
+      },
+      "data-processing": {
+        slug: "data-processing",
+        title: "Data Processing Policy",
+        subtitle: "Overview of operational data handling boundaries, third-party sub-processors, and workspace data lifecycle.",
+        draftNotice: "Draft Policy \xB7 Pending Formal Legal Review",
+        lastUpdated: "2026-04-01",
+        sections: [
+          {
+            heading: "1. Scope of Processed Operational Data",
+            body: "MeshPilot processes target hostnames/URLs submitted by authenticated users, resulting network telemetry, account identifiers, subscription records, and support/contact communications necessary to deliver the service."
+          },
+          {
+            heading: "2. Sub-Processor Categories",
+            body: "Depending on configured deployment integrations, data processing may involve cloud hosting infrastructure, Firebase Authentication/Firestore, Geekflare diagnostic APIs, Razorpay payment processing, transactional email delivery, and optional server-side AI scan analysis."
+          },
+          {
+            heading: "3. Security Controls & Isolation",
+            body: "Backend API routes validate authentication tokens and enforce role-based access control and ownership checks so customer scans, reports, and billing records remain isolated per account."
+          }
+        ]
+      }
+    };
   }
 });
 
@@ -100,6 +1337,140 @@ var init_firebaseAdmin = __esm({
 import fs2 from "node:fs";
 import os from "node:os";
 import path2 from "node:path";
+function sanitizeCmsPermissions(raw) {
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (const item of raw) {
+    if (typeof item === "string" && VALID_CMS_KEY_SET.has(item)) {
+      if (!out.includes(item)) {
+        out.push(item);
+      }
+    }
+  }
+  return out;
+}
+function resolveEffectiveCmsPermissions(role, explicitPermissions) {
+  if (role === "super_admin") {
+    return [...ALL_CMS_KEYS];
+  }
+  if (role === "support_admin") {
+    return [...SUPPORT_ADMIN_DEFAULT_CMS_PERMISSIONS];
+  }
+  const cleaned = sanitizeCmsPermissions(explicitPermissions);
+  return cleaned.length > 0 ? cleaned : [...STANDARD_ADMIN_DEFAULT_CMS_PERMISSIONS];
+}
+function buildDefaultPlansMap() {
+  const map = {};
+  for (const p of DEFAULT_PRICING_PLANS) {
+    map[p.id] = resolvePlanDefaults(p);
+  }
+  return map;
+}
+function normalizeLegacySubscriptionMap(raw) {
+  const out = {};
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  for (const [uid, entry] of Object.entries(raw)) {
+    if (!entry || typeof entry !== "object") continue;
+    const planId = typeof entry.planId === "string" && entry.planId ? entry.planId : "plan_free";
+    const expiryDate = typeof entry.expiryDate === "string" && entry.expiryDate ? entry.expiryDate : typeof entry.renewalDate === "string" && entry.renewalDate ? entry.renewalDate : "";
+    out[uid] = {
+      id: typeof entry.id === "string" && entry.id ? entry.id : `sub_${uid}`,
+      userId: typeof entry.userId === "string" && entry.userId ? entry.userId : uid,
+      userEmail: typeof entry.userEmail === "string" ? entry.userEmail : "",
+      planId,
+      planName: typeof entry.planName === "string" && entry.planName ? entry.planName : "Free",
+      billingCycle: entry.billingCycle === "monthly" || entry.billingCycle === "annual" || entry.billingCycle === "manual" ? entry.billingCycle : "manual",
+      status: normalizeSubscriptionStatus(entry.status, planId),
+      source: normalizeSubscriptionSource(entry.source, planId),
+      startDate: typeof entry.startDate === "string" && entry.startDate ? entry.startDate : nowIso,
+      expiryDate,
+      renewalDate: typeof entry.renewalDate === "string" && entry.renewalDate ? entry.renewalDate : expiryDate,
+      autoRenew: Boolean(entry.autoRenew),
+      ...entry.assignedByAdminUid ? { assignedByAdminUid: entry.assignedByAdminUid } : {},
+      ...entry.assignedByAdminEmail ? { assignedByAdminEmail: entry.assignedByAdminEmail } : {},
+      ...entry.assignmentDate ? { assignmentDate: entry.assignmentDate } : {},
+      ...entry.assignmentReason ? { assignmentReason: entry.assignmentReason } : {},
+      ...entry.adminNotes ? { adminNotes: entry.adminNotes } : {},
+      ...entry.notes ? { notes: entry.notes } : {},
+      ...entry.lastPaymentId ? { lastPaymentId: entry.lastPaymentId } : {},
+      ...entry.lastOrderId ? { lastOrderId: entry.lastOrderId } : {},
+      ...entry.updatedByEmail ? { updatedByEmail: entry.updatedByEmail } : {},
+      createdAt: entry.createdAt ?? nowIso,
+      updatedAt: entry.updatedAt ?? nowIso
+    };
+  }
+  return out;
+}
+function normalizePlansMap(raw) {
+  if (!raw || typeof raw !== "object" || Object.keys(raw).length === 0) {
+    return buildDefaultPlansMap();
+  }
+  const out = {};
+  for (const [id, p] of Object.entries(raw)) {
+    if (p && typeof p === "object") {
+      out[id] = resolvePlanDefaults({ ...p, id: p.id || id });
+    }
+  }
+  return Object.keys(out).length > 0 ? out : buildDefaultPlansMap();
+}
+function createDefaultCmsState() {
+  return {
+    blogPosts: DEFAULT_BLOG_POSTS.map((p) => ({ ...p, tags: [...p.tags] })),
+    jobListings: [],
+    jobApplications: [],
+    partnerApplications: [],
+    partners: [],
+    securityReports: [],
+    faqs: DEFAULT_FAQ_ITEMS.map((f) => ({ ...f })),
+    guides: DEFAULT_GUIDE_ARTICLES.map((g) => ({
+      ...g,
+      sections: g.sections.map((s) => ({ ...s, steps: s.steps ? [...s.steps] : void 0 })),
+      relatedBlogSlugs: [...g.relatedBlogSlugs]
+    })),
+    changelogEntries: DEFAULT_CHANGELOG_ENTRIES.map((c) => ({ ...c, items: [...c.items] })),
+    legalDocuments: {
+      privacy: { ...DEFAULT_LEGAL_DOCUMENTS.privacy, sections: DEFAULT_LEGAL_DOCUMENTS.privacy.sections.map((s) => ({ ...s })) },
+      terms: { ...DEFAULT_LEGAL_DOCUMENTS.terms, sections: DEFAULT_LEGAL_DOCUMENTS.terms.sections.map((s) => ({ ...s })) },
+      cookies: { ...DEFAULT_LEGAL_DOCUMENTS.cookies, sections: DEFAULT_LEGAL_DOCUMENTS.cookies.sections.map((s) => ({ ...s })) },
+      "acceptable-use": {
+        ...DEFAULT_LEGAL_DOCUMENTS["acceptable-use"],
+        sections: DEFAULT_LEGAL_DOCUMENTS["acceptable-use"].sections.map((s) => ({ ...s }))
+      },
+      "data-processing": {
+        ...DEFAULT_LEGAL_DOCUMENTS["data-processing"],
+        sections: DEFAULT_LEGAL_DOCUMENTS["data-processing"].sections.map((s) => ({ ...s }))
+      }
+    },
+    newsletterSubscribers: [],
+    uploadedFiles: {}
+  };
+}
+function normalizeCmsState(raw) {
+  const base = createDefaultCmsState();
+  if (!raw || typeof raw !== "object") {
+    return base;
+  }
+  return {
+    blogPosts: Array.isArray(raw.blogPosts) && raw.blogPosts.length > 0 ? raw.blogPosts : base.blogPosts,
+    jobListings: Array.isArray(raw.jobListings) ? raw.jobListings : [],
+    jobApplications: Array.isArray(raw.jobApplications) ? raw.jobApplications : [],
+    partnerApplications: Array.isArray(raw.partnerApplications) ? raw.partnerApplications : [],
+    partners: Array.isArray(raw.partners) ? raw.partners : [],
+    securityReports: Array.isArray(raw.securityReports) ? raw.securityReports : [],
+    faqs: Array.isArray(raw.faqs) && raw.faqs.length > 0 ? raw.faqs : base.faqs,
+    guides: Array.isArray(raw.guides) && raw.guides.length > 0 ? raw.guides : base.guides,
+    changelogEntries: Array.isArray(raw.changelogEntries) && raw.changelogEntries.length > 0 ? raw.changelogEntries : base.changelogEntries,
+    legalDocuments: {
+      privacy: raw.legalDocuments?.privacy ?? base.legalDocuments.privacy,
+      terms: raw.legalDocuments?.terms ?? base.legalDocuments.terms,
+      cookies: raw.legalDocuments?.cookies ?? base.legalDocuments.cookies,
+      "acceptable-use": raw.legalDocuments?.["acceptable-use"] ?? base.legalDocuments["acceptable-use"],
+      "data-processing": raw.legalDocuments?.["data-processing"] ?? base.legalDocuments["data-processing"]
+    },
+    newsletterSubscribers: Array.isArray(raw.newsletterSubscribers) ? raw.newsletterSubscribers : [],
+    uploadedFiles: raw.uploadedFiles && typeof raw.uploadedFiles === "object" ? raw.uploadedFiles : {}
+  };
+}
 function createInitialState() {
   return {
     settings: { ...DEFAULT_SYSTEM_SETTINGS },
@@ -109,10 +1480,27 @@ function createInitialState() {
     suspendedUserIds: [],
     disabledUserIds: [],
     userSubscriptions: {},
-    plans: {},
+    plans: buildDefaultPlansMap(),
     coupons: {},
     apiUsageLogs: [],
-    processedWebhookEventIds: []
+    processedWebhookEventIds: [],
+    usageRecords: {},
+    monitoredWebsites: {},
+    paymentOrders: {},
+    paymentTransactions: [],
+    invoices: {},
+    assignmentHistory: [],
+    statusHistory: [],
+    adminAuditLogs: [],
+    adminInvites: [],
+    contactSubmissions: [],
+    supportTickets: [],
+    ticketReplies: {},
+    announcements: [],
+    notificationLogs: [],
+    couponRedemptions: [],
+    customerMetadata: {},
+    cms: createDefaultCmsState()
   };
 }
 function loadStateFromDisk() {
@@ -131,11 +1519,28 @@ function loadStateFromDisk() {
       adminDirectory: parsed.adminDirectory && typeof parsed.adminDirectory === "object" ? parsed.adminDirectory : {},
       suspendedUserIds: Array.isArray(parsed.suspendedUserIds) ? parsed.suspendedUserIds : [],
       disabledUserIds: Array.isArray(parsed.disabledUserIds) ? parsed.disabledUserIds : [],
-      userSubscriptions: parsed.userSubscriptions && typeof parsed.userSubscriptions === "object" ? parsed.userSubscriptions : {},
-      plans: parsed.plans && typeof parsed.plans === "object" ? parsed.plans : {},
+      userSubscriptions: parsed.userSubscriptions && typeof parsed.userSubscriptions === "object" ? normalizeLegacySubscriptionMap(parsed.userSubscriptions) : {},
+      plans: normalizePlansMap(parsed.plans),
       coupons: parsed.coupons && typeof parsed.coupons === "object" ? parsed.coupons : {},
       apiUsageLogs: Array.isArray(parsed.apiUsageLogs) ? parsed.apiUsageLogs.slice(0, 500) : [],
-      processedWebhookEventIds: Array.isArray(parsed.processedWebhookEventIds) ? parsed.processedWebhookEventIds.slice(-1e3) : []
+      processedWebhookEventIds: Array.isArray(parsed.processedWebhookEventIds) ? parsed.processedWebhookEventIds.slice(-1e3) : [],
+      usageRecords: parsed.usageRecords && typeof parsed.usageRecords === "object" ? parsed.usageRecords : {},
+      monitoredWebsites: parsed.monitoredWebsites && typeof parsed.monitoredWebsites === "object" ? parsed.monitoredWebsites : {},
+      paymentOrders: parsed.paymentOrders && typeof parsed.paymentOrders === "object" ? parsed.paymentOrders : {},
+      paymentTransactions: Array.isArray(parsed.paymentTransactions) ? parsed.paymentTransactions.slice(0, 1e3) : [],
+      invoices: parsed.invoices && typeof parsed.invoices === "object" ? parsed.invoices : {},
+      assignmentHistory: Array.isArray(parsed.assignmentHistory) ? parsed.assignmentHistory.slice(0, 1e3) : [],
+      statusHistory: Array.isArray(parsed.statusHistory) ? parsed.statusHistory.slice(0, 1e3) : [],
+      adminAuditLogs: Array.isArray(parsed.adminAuditLogs) ? parsed.adminAuditLogs.slice(0, 1e3) : [],
+      adminInvites: Array.isArray(parsed.adminInvites) ? parsed.adminInvites.slice(0, 200) : [],
+      contactSubmissions: Array.isArray(parsed.contactSubmissions) ? parsed.contactSubmissions.slice(0, 500) : [],
+      supportTickets: Array.isArray(parsed.supportTickets) ? parsed.supportTickets.slice(0, 500) : [],
+      ticketReplies: parsed.ticketReplies && typeof parsed.ticketReplies === "object" ? parsed.ticketReplies : {},
+      announcements: Array.isArray(parsed.announcements) ? parsed.announcements.slice(0, 200) : [],
+      notificationLogs: Array.isArray(parsed.notificationLogs) ? parsed.notificationLogs.slice(0, 500) : [],
+      couponRedemptions: Array.isArray(parsed.couponRedemptions) ? parsed.couponRedemptions.slice(0, 500) : [],
+      customerMetadata: parsed.customerMetadata && typeof parsed.customerMetadata === "object" ? parsed.customerMetadata : {},
+      cms: normalizeCmsState(parsed.cms)
     };
   } catch {
     return fallback;
@@ -155,23 +1560,83 @@ function persistRuntimeState() {
 function getRuntimeState() {
   return runtimeState;
 }
+function sanitizeMaintenanceSupportUrl(raw) {
+  if (typeof raw !== "string") return void 0;
+  const trimmed = raw.trim().slice(0, 300);
+  if (!trimmed) return void 0;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) {
+    return trimmed;
+  }
+  if (/^mailto:[^\s@]+@[^\s@]+\.[^\s@]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return parsed.toString();
+    }
+  } catch {
+    return void 0;
+  }
+  return void 0;
+}
+function sanitizeMaintenanceServiceStatuses(raw) {
+  const clean = {};
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    return clean;
+  }
+  for (const [key, val] of Object.entries(raw)) {
+    if (!VALID_MAINTENANCE_SERVICE_KEYS.has(key)) continue;
+    if (typeof val === "string" && VALID_MAINTENANCE_SERVICE_STATES.has(val)) {
+      clean[key] = val;
+    }
+  }
+  return clean;
+}
+function cleanOptionalText(raw) {
+  if (typeof raw !== "string") return void 0;
+  const trimmed = raw.trim();
+  return trimmed.length > 0 ? trimmed : void 0;
+}
 function getPublicSystemStatus() {
   const s = runtimeState.settings;
+  const progress = typeof s.maintenanceProgressPercent === "number" && Number.isFinite(s.maintenanceProgressPercent) ? Math.max(0, Math.min(100, Math.round(s.maintenanceProgressPercent))) : null;
+  const heading = cleanOptionalText(s.maintenanceHeading);
+  const reason = cleanOptionalText(s.maintenanceReason);
+  const startAt = cleanOptionalText(s.maintenanceStartAt);
+  const endAt = cleanOptionalText(s.maintenanceEndAt);
+  const latestUpdate = cleanOptionalText(s.maintenanceLatestUpdate);
+  const updatedAt = cleanOptionalText(s.maintenanceUpdatedAt);
+  const supportUrl = sanitizeMaintenanceSupportUrl(s.maintenanceSupportUrl);
+  const serviceStatuses = sanitizeMaintenanceServiceStatuses(s.maintenanceServiceStatuses);
   return {
     maintenanceMode: Boolean(s.maintenanceMode),
+    ...heading ? { maintenanceHeading: heading } : {},
     maintenanceMessage: s.maintenanceMessage,
+    ...reason ? { maintenanceReason: reason } : {},
+    ...startAt ? { maintenanceStartAt: startAt } : {},
+    ...endAt ? { maintenanceEndAt: endAt } : {},
+    ...latestUpdate ? { maintenanceLatestUpdate: latestUpdate } : {},
+    maintenanceProgressPercent: progress,
+    maintenanceRetryLater: typeof s.maintenanceRetryLater === "boolean" ? s.maintenanceRetryLater : true,
+    ...supportUrl ? { maintenanceSupportUrl: supportUrl } : {},
+    maintenanceServiceStatuses: serviceStatuses,
+    ...updatedAt ? { maintenanceUpdatedAt: updatedAt } : {},
     registrationEnabled: Boolean(s.registrationEnabled),
     platformName: s.platformName,
     brandTagline: s.brandTagline
   };
 }
 function updateSystemSettingsRuntime(patch, updatedByEmail) {
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const touchedMaintenance = Object.keys(patch).some((k) => k.startsWith("maintenance"));
   runtimeState.settings = {
     ...runtimeState.settings,
     ...patch,
     id: "global",
+    ...touchedMaintenance ? { maintenanceUpdatedAt: nowIso } : {},
     updatedByEmail,
-    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+    updatedAt: nowIso
   };
   persistRuntimeState();
   return runtimeState.settings;
@@ -238,7 +1703,8 @@ function resolveAdminRoleRecord(uid, email) {
       displayName: existing?.displayName || "Root Super Admin",
       role: "super_admin",
       status: "active",
-      assignedUserIds: existing?.assignedUserIds || []
+      assignedUserIds: existing?.assignedUserIds || [],
+      cmsPermissions: resolveEffectiveCmsPermissions("super_admin")
     };
   }
   const byUid = runtimeState.adminDirectory[uid];
@@ -264,11 +1730,15 @@ function recordProcessedWebhookEvent(eventId) {
   persistRuntimeState();
   return true;
 }
-var ROOT_SUPER_ADMIN_EMAIL, STATE_FILE_PATH, DEFAULT_SYSTEM_SETTINGS, runtimeState;
+var ROOT_SUPER_ADMIN_EMAIL, STATE_FILE_PATH, ALL_CMS_KEYS, VALID_CMS_KEY_SET, DEFAULT_SYSTEM_SETTINGS, runtimeState, VALID_MAINTENANCE_SERVICE_KEYS, VALID_MAINTENANCE_SERVICE_STATES;
 var init_runtimeStore = __esm({
   "src/server/admin/runtimeStore.ts"() {
+    init_subscriptionPlans();
+    init_cmsDefaults();
     ROOT_SUPER_ADMIN_EMAIL = "sahil265064@gmail.com";
     STATE_FILE_PATH = process.env.VERCEL ? path2.join(os.tmpdir(), ".meshpilot-admin-state.json") : path2.resolve(process.cwd(), ".meshpilot-admin-state.json");
+    ALL_CMS_KEYS = ALL_CMS_PERMISSIONS.map((p) => p.key);
+    VALID_CMS_KEY_SET = new Set(ALL_CMS_KEYS);
     DEFAULT_SYSTEM_SETTINGS = {
       id: "global",
       platformName: "MeshPilot",
@@ -276,7 +1746,17 @@ var init_runtimeStore = __esm({
       brandTagline: "Monitor. Secure. Optimize.",
       registrationEnabled: true,
       maintenanceMode: false,
-      maintenanceMessage: "MeshPilot is currently undergoing scheduled platform maintenance. Operational diagnostics will resume shortly.",
+      maintenanceHeading: "",
+      maintenanceMessage: "MeshPilot is currently undergoing scheduled maintenance. We are improving our infrastructure and services to deliver a faster, more reliable experience.",
+      maintenanceReason: "",
+      maintenanceStartAt: "",
+      maintenanceEndAt: "",
+      maintenanceLatestUpdate: "",
+      maintenanceProgressPercent: null,
+      maintenanceRetryLater: true,
+      maintenanceSupportUrl: "/contact",
+      maintenanceServiceStatuses: {},
+      maintenanceUpdatedAt: "",
       enforceEmailVerification: true,
       requireAdmin2FA: false,
       sessionTimeoutMinutes: 120,
@@ -293,14 +1773,1458 @@ var init_runtimeStore = __esm({
       scheduledScanAlertsEnabled: true
     };
     runtimeState = loadStateFromDisk();
+    VALID_MAINTENANCE_SERVICE_KEYS = /* @__PURE__ */ new Set([
+      "platform",
+      "dashboard",
+      "auth",
+      "monitoring",
+      "tools",
+      "reports"
+    ]);
+    VALID_MAINTENANCE_SERVICE_STATES = /* @__PURE__ */ new Set([
+      "operational",
+      "degraded",
+      "maintenance",
+      "outage"
+    ]);
+  }
+});
+
+// src/server/subscriptions/subscriptionService.ts
+import crypto2 from "node:crypto";
+function getCurrentBillingPeriodKey(date = /* @__PURE__ */ new Date()) {
+  const y = date.getUTCFullYear();
+  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
+  return `${y}-${m}`;
+}
+function emptyPerToolScans() {
+  return {
+    dns: 0,
+    status: 0,
+    redirect: 0,
+    brokenlink: 0,
+    openport: 0,
+    tls: 0,
+    ping: 0,
+    loadtime: 0
+  };
+}
+function getOrCreateUsageRecord(uid, periodKey = getCurrentBillingPeriodKey()) {
+  const state = getRuntimeState();
+  const key = `${uid}:${periodKey}`;
+  const existing = state.usageRecords[key];
+  if (existing) {
+    return {
+      ...existing,
+      perToolScans: { ...emptyPerToolScans(), ...existing.perToolScans ?? {} }
+    };
+  }
+  const created = {
+    id: key,
+    userId: uid,
+    periodKey,
+    totalScans: 0,
+    perToolScans: emptyPerToolScans(),
+    reportsGenerated: 0,
+    apiRequests: 0,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  state.usageRecords[key] = created;
+  return created;
+}
+function getAllServerPlans() {
+  const state = getRuntimeState();
+  const values = Object.values(state.plans);
+  if (values.length === 0) {
+    for (const def of DEFAULT_PRICING_PLANS) {
+      state.plans[def.id] = resolvePlanDefaults(def);
+    }
+    persistRuntimeState();
+  }
+  return Object.values(state.plans).map((p) => resolvePlanDefaults(p)).sort((a, b) => (a.sortOrder ?? 99) - (b.sortOrder ?? 99));
+}
+function getActiveServerPlans() {
+  return getAllServerPlans().filter(
+    (p) => p.active !== false && p.status !== "disabled" && p.status !== "archived"
+  );
+}
+function getServerPlanById(planId) {
+  const state = getRuntimeState();
+  const found = state.plans[planId];
+  if (found) return resolvePlanDefaults(found);
+  const def = DEFAULT_PRICING_PLANS.find((p) => p.id === planId);
+  return def ? resolvePlanDefaults(def) : null;
+}
+function upsertServerPlan(input) {
+  const state = getRuntimeState();
+  const existing = state.plans[input.id];
+  const merged = resolvePlanDefaults({
+    ...existing ?? {},
+    ...input,
+    id: input.id.trim(),
+    active: input.status !== void 0 ? input.status === "active" : input.active !== void 0 ? Boolean(input.active) : existing?.active ?? true,
+    updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  state.plans[merged.id] = merged;
+  persistRuntimeState();
+  return merged;
+}
+function deleteServerPlan(planId) {
+  if (planId === "plan_free") {
+    throw new SubscriptionPolicyError("The default Free plan cannot be deleted.", 400, "PROTECTED_PLAN");
+  }
+  const state = getRuntimeState();
+  if (!state.plans[planId]) return false;
+  delete state.plans[planId];
+  persistRuntimeState();
+  return true;
+}
+function appendStatusHistory(entry) {
+  const state = getRuntimeState();
+  state.statusHistory.unshift({
+    id: `sth_${Date.now()}_${crypto2.randomBytes(4).toString("hex")}`,
+    ...entry,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  if (state.statusHistory.length > 1e3) {
+    state.statusHistory = state.statusHistory.slice(0, 1e3);
+  }
+}
+function appendServerAuditLog(entry) {
+  const state = getRuntimeState();
+  state.adminAuditLogs.unshift({
+    id: `audit_${Date.now()}_${crypto2.randomBytes(4).toString("hex")}`,
+    ...entry,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  });
+  if (state.adminAuditLogs.length > 1e3) {
+    state.adminAuditLogs = state.adminAuditLogs.slice(0, 1e3);
+  }
+}
+function migrateUserBillingAndSubscriptionRecords(fromUid, toUid, userEmail = "") {
+  const cleanFrom = fromUid.trim();
+  const cleanTo = toUid.trim();
+  if (!cleanFrom || !cleanTo || cleanFrom === cleanTo) return false;
+  const state = getRuntimeState();
+  const cleanEmail = userEmail.trim().toLowerCase();
+  let mutated = false;
+  const oldSub = state.userSubscriptions[cleanFrom];
+  const newSub = state.userSubscriptions[cleanTo];
+  if (oldSub) {
+    const oldIsNonDefault = oldSub.planId !== "plan_free" || oldSub.source !== "free_default";
+    const newIsDefault = !newSub || newSub.planId === "plan_free" && newSub.source === "free_default";
+    if (oldIsNonDefault && newIsDefault) {
+      state.userSubscriptions[cleanTo] = {
+        ...oldSub,
+        id: `sub_${cleanTo}`,
+        userId: cleanTo,
+        userEmail: cleanEmail || oldSub.userEmail,
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+      mutated = true;
+    } else if (newSub && !newSub.userEmail && (cleanEmail || oldSub.userEmail)) {
+      newSub.userEmail = cleanEmail || oldSub.userEmail;
+      mutated = true;
+    }
+    delete state.userSubscriptions[cleanFrom];
+    mutated = true;
+  }
+  for (const [key, usage] of Object.entries(state.usageRecords)) {
+    if (usage.userId !== cleanFrom && !key.startsWith(`${cleanFrom}:`)) continue;
+    const targetKey = `${cleanTo}:${usage.periodKey}`;
+    const existingUsage = state.usageRecords[targetKey];
+    if (!existingUsage) {
+      state.usageRecords[targetKey] = {
+        ...usage,
+        id: targetKey,
+        userId: cleanTo
+      };
+    } else {
+      const mergedTools = emptyPerToolScans();
+      for (const tool of ALL_SCAN_TOOLS) {
+        mergedTools[tool] = (existingUsage.perToolScans?.[tool] ?? 0) + (usage.perToolScans?.[tool] ?? 0);
+      }
+      state.usageRecords[targetKey] = {
+        ...existingUsage,
+        totalScans: existingUsage.totalScans + usage.totalScans,
+        reportsGenerated: existingUsage.reportsGenerated + usage.reportsGenerated,
+        apiRequests: existingUsage.apiRequests + usage.apiRequests,
+        perToolScans: mergedTools,
+        updatedAt: (/* @__PURE__ */ new Date()).toISOString()
+      };
+    }
+    delete state.usageRecords[key];
+    mutated = true;
+  }
+  const oldSites = state.monitoredWebsites[cleanFrom];
+  if (oldSites && oldSites.length > 0) {
+    const currentSites = state.monitoredWebsites[cleanTo] ?? [];
+    const seenDomains = new Set(currentSites.map((s) => s.domain.toLowerCase()));
+    const merged = [...currentSites];
+    for (const s of oldSites) {
+      if (!seenDomains.has(s.domain.toLowerCase())) {
+        merged.push({ ...s, userId: cleanTo, userEmail: cleanEmail || s.userEmail });
+      }
+    }
+    state.monitoredWebsites[cleanTo] = merged;
+    delete state.monitoredWebsites[cleanFrom];
+    mutated = true;
+  }
+  for (const order of Object.values(state.paymentOrders)) {
+    if (order.userId === cleanFrom) {
+      order.userId = cleanTo;
+      if (cleanEmail) order.userEmail = cleanEmail;
+      mutated = true;
+    }
+  }
+  for (const tx of state.paymentTransactions) {
+    if (tx.userId === cleanFrom) {
+      tx.userId = cleanTo;
+      if (cleanEmail) tx.userEmail = cleanEmail;
+      mutated = true;
+    }
+  }
+  for (const inv of Object.values(state.invoices)) {
+    if (inv.userId === cleanFrom) {
+      inv.userId = cleanTo;
+      if (cleanEmail) inv.userEmail = cleanEmail;
+      mutated = true;
+    }
+  }
+  for (const entry of state.assignmentHistory) {
+    if (entry.userId === cleanFrom) {
+      entry.userId = cleanTo;
+      if (cleanEmail) entry.userEmail = cleanEmail;
+      mutated = true;
+    }
+  }
+  for (const entry of state.statusHistory) {
+    if (entry.userId === cleanFrom) {
+      entry.userId = cleanTo;
+      if (cleanEmail) entry.userEmail = cleanEmail;
+      mutated = true;
+    }
+  }
+  for (const ticket of state.supportTickets) {
+    if (ticket.userId === cleanFrom) {
+      ticket.userId = cleanTo;
+      if (cleanEmail) ticket.userEmail = cleanEmail;
+      mutated = true;
+    }
+  }
+  if (state.customerMetadata[cleanFrom]) {
+    if (!state.customerMetadata[cleanTo]) {
+      state.customerMetadata[cleanTo] = state.customerMetadata[cleanFrom];
+    }
+    delete state.customerMetadata[cleanFrom];
+    mutated = true;
+  }
+  if (state.suspendedUserIds.includes(cleanFrom)) {
+    state.suspendedUserIds = Array.from(
+      /* @__PURE__ */ new Set([...state.suspendedUserIds.filter((id) => id !== cleanFrom), cleanTo])
+    );
+    mutated = true;
+  }
+  if (state.disabledUserIds.includes(cleanFrom)) {
+    state.disabledUserIds = Array.from(
+      /* @__PURE__ */ new Set([...state.disabledUserIds.filter((id) => id !== cleanFrom), cleanTo])
+    );
+    mutated = true;
+  }
+  if (mutated) {
+    persistRuntimeState();
+  }
+  return mutated;
+}
+function ensureUserSubscription(uid, userEmail = "") {
+  const state = getRuntimeState();
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const cleanEmail = userEmail.trim().toLowerCase();
+  let sub = state.userSubscriptions[uid];
+  if (cleanEmail) {
+    const emailMatchEntry = Object.entries(state.userSubscriptions).find(
+      ([otherUid, rec]) => otherUid !== uid && rec.userEmail.trim().toLowerCase() === cleanEmail && (!sub || sub.planId === "plan_free" && sub.source === "free_default" && (rec.planId !== "plan_free" || rec.source !== "free_default"))
+    );
+    if (emailMatchEntry) {
+      migrateUserBillingAndSubscriptionRecords(emailMatchEntry[0], uid, cleanEmail);
+      sub = state.userSubscriptions[uid];
+    }
+  }
+  if (!sub) {
+    const freePlan = getServerPlanById("plan_free") ?? resolvePlanDefaults(DEFAULT_PRICING_PLANS[0]);
+    sub = {
+      id: `sub_${uid}`,
+      userId: uid,
+      userEmail: cleanEmail,
+      planId: freePlan.id,
+      planName: freePlan.name,
+      billingCycle: "manual",
+      status: "free",
+      source: "free_default",
+      startDate: nowIso,
+      expiryDate: "",
+      renewalDate: "",
+      autoRenew: false,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+    state.userSubscriptions[uid] = sub;
+    appendStatusHistory({
+      userId: uid,
+      userEmail: cleanEmail,
+      fromStatus: null,
+      toStatus: "free",
+      planId: freePlan.id,
+      planName: freePlan.name,
+      source: "free_default",
+      actorType: "system",
+      reason: "Default Free plan provisioned on account creation."
+    });
+    persistRuntimeState();
+    return sub;
+  }
+  let mutated = false;
+  if (cleanEmail && sub.userEmail !== cleanEmail) {
+    sub.userEmail = cleanEmail;
+    mutated = true;
+  }
+  sub.status = normalizeSubscriptionStatus(sub.status, sub.planId);
+  sub.source = normalizeSubscriptionSource(sub.source, sub.planId);
+  if (!sub.expiryDate && sub.renewalDate) {
+    sub.expiryDate = sub.renewalDate;
+    mutated = true;
+  }
+  if (!sub.renewalDate && sub.expiryDate) {
+    sub.renewalDate = sub.expiryDate;
+    mutated = true;
+  }
+  const expiryRaw = sub.expiryDate || sub.renewalDate;
+  if (sub.status === "active" && expiryRaw) {
+    const expMs = Date.parse(expiryRaw);
+    if (Number.isFinite(expMs) && expMs <= nowMs) {
+      const prevStatus = sub.status;
+      sub.status = "expired";
+      sub.autoRenew = false;
+      sub.updatedAt = nowIso;
+      appendStatusHistory({
+        userId: uid,
+        userEmail: sub.userEmail || cleanEmail,
+        fromStatus: prevStatus,
+        toStatus: "expired",
+        planId: sub.planId,
+        planName: sub.planName,
+        source: sub.source ?? "free_default",
+        actorType: "system",
+        reason: `Subscription expired automatically at ${expiryRaw}.`
+      });
+      mutated = true;
+    }
+  }
+  if (mutated) {
+    persistRuntimeState();
+  }
+  return sub;
+}
+function getRazorpayPublicConfig() {
+  const keyId = process.env.RAZORPAY_KEY_ID?.trim() || null;
+  const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim() || null;
+  return {
+    configured: Boolean(keyId && keySecret),
+    keyId
+  };
+}
+function resolveEntitlementSnapshot(uid, userEmail = "") {
+  const sub = ensureUserSubscription(uid, userEmail);
+  const state = getRuntimeState();
+  const accountStatus = getUserOperationalStatus(uid);
+  const rawPlan = getServerPlanById(sub.planId) ?? getServerPlanById("plan_free") ?? resolvePlanDefaults(DEFAULT_PRICING_PLANS[0]);
+  const plan = resolvePlanDefaults(rawPlan);
+  const usage = getOrCreateUsageRecord(uid);
+  const badge = getPremiumBadgeInfo({
+    subscription: sub,
+    plan,
+    accountStatus
+  });
+  const isStatusOperational = accountStatus === "active" && (sub.status === "active" || sub.status === "free");
+  const isPremiumActive = Boolean(badge);
+  const expiryRaw = sub.expiryDate || sub.renewalDate;
+  let daysRemaining = null;
+  if (expiryRaw && Number.isFinite(Date.parse(expiryRaw))) {
+    const diffMs = Date.parse(expiryRaw) - Date.now();
+    daysRemaining = Math.max(0, Math.ceil(diffMs / (24 * 60 * 60 * 1e3)));
+  }
+  const toolsAllowed = isStatusOperational ? getAllowedToolIdsForPlan(plan) : [];
+  const perToolLimits = {
+    dns: plan.perToolScanLimits?.dns ?? plan.monthlyScanLimit,
+    status: plan.perToolScanLimits?.status ?? plan.monthlyScanLimit,
+    redirect: plan.perToolScanLimits?.redirect ?? plan.monthlyScanLimit,
+    brokenlink: plan.perToolScanLimits?.brokenlink ?? plan.monthlyScanLimit,
+    openport: plan.perToolScanLimits?.openport ?? plan.monthlyScanLimit,
+    tls: plan.perToolScanLimits?.tls ?? plan.monthlyScanLimit,
+    ping: plan.perToolScanLimits?.ping ?? plan.monthlyScanLimit,
+    loadtime: plan.perToolScanLimits?.loadtime ?? plan.monthlyScanLimit
+  };
+  const monitoredSites = state.monitoredWebsites[uid] ?? [];
+  const rz = getRazorpayPublicConfig();
+  const recentPayments = state.paymentTransactions.filter((p) => p.userId === uid).slice(0, 50);
+  const invoices = Object.values(state.invoices).filter((inv) => inv.userId === uid).sort((a, b) => Date.parse(b.issuedAt) - Date.parse(a.issuedAt));
+  const statusHistory = state.statusHistory.filter((s) => s.userId === uid).slice(0, 50);
+  const assignmentHistory = state.assignmentHistory.filter((a) => a.userId === uid).slice(0, 50);
+  return {
+    subscription: sub,
+    plan,
+    badge,
+    accountStatus,
+    isPremiumActive,
+    daysRemaining,
+    usage,
+    monitoredWebsitesCount: monitoredSites.length,
+    toolsAllowed,
+    features: {
+      advancedAnalysisEnabled: isStatusOperational && Boolean(plan.advancedAnalysisEnabled),
+      historicalComparisonEnabled: isStatusOperational && Boolean(plan.historicalComparisonEnabled),
+      reportsCenterEnabled: isStatusOperational && Boolean(plan.reportsCenterEnabled),
+      monitoringEnabled: isStatusOperational && Boolean(plan.monitoringEnabled),
+      apiAccessEnabled: isStatusOperational && Boolean(plan.apiAccessEnabled),
+      allowedReportFormats: isStatusOperational ? plan.allowedReportFormats ?? [] : [],
+      scanHistoryDays: plan.scanHistoryDays,
+      reportRetentionDays: plan.reportRetentionDays ?? plan.scanHistoryDays,
+      reportGenerationLimit: plan.reportGenerationLimit ?? 0,
+      monthlyScanLimit: plan.monthlyScanLimit,
+      monitoredWebsitesLimit: plan.monitoredWebsitesLimit,
+      perToolScanLimits: perToolLimits,
+      apiRequestLimit: plan.apiRequestLimit ?? 0,
+      teamMembersLimit: plan.teamMembersLimit ?? 1
+    },
+    razorpayConfigured: rz.configured,
+    razorpayKeyId: rz.keyId,
+    recentPayments,
+    invoices,
+    statusHistory,
+    assignmentHistory
+  };
+}
+function assertAccountAndSubscriptionActive(uid, email = "") {
+  const accountStatus = getUserOperationalStatus(uid);
+  if (accountStatus === "suspended") {
+    throw new SubscriptionPolicyError("Account suspended.", 403, "ACCOUNT_SUSPENDED");
+  }
+  if (accountStatus === "disabled") {
+    throw new SubscriptionPolicyError("Account disabled.", 403, "ACCOUNT_DISABLED");
+  }
+  const sub = ensureUserSubscription(uid, email);
+  if (sub.status === "suspended") {
+    throw new SubscriptionPolicyError(
+      "Your subscription is suspended. Contact an administrator.",
+      403,
+      "SUBSCRIPTION_SUSPENDED"
+    );
+  }
+  if (sub.status === "expired") {
+    throw new SubscriptionPolicyError(
+      "Your subscription has expired. Renew or upgrade your plan to regain access.",
+      403,
+      "SUBSCRIPTION_EXPIRED"
+    );
+  }
+  if (sub.status === "cancelled") {
+    throw new SubscriptionPolicyError(
+      "Your subscription is cancelled. Reactivate or select a plan to continue.",
+      403,
+      "SUBSCRIPTION_CANCELLED"
+    );
+  }
+  if (sub.status === "pending_payment" || sub.status === "payment_failed") {
+    throw new SubscriptionPolicyError(
+      `Subscription is ${sub.status.replace("_", " ")}. Complete payment verification or switch back to Free plan.`,
+      403,
+      "PAYMENT_REQUIRED"
+    );
+  }
+  const plan = getServerPlanById(sub.planId);
+  if (!plan || plan.active === false || plan.status === "disabled" || plan.status === "archived") {
+    throw new SubscriptionPolicyError(
+      "Your assigned plan is currently inactive. Contact support or switch plans.",
+      403,
+      "PLAN_INACTIVE"
+    );
+  }
+  return { sub, plan };
+}
+function reserveScanQuota(uid, email, tool) {
+  const { plan } = assertAccountAndSubscriptionActive(uid, email || "");
+  const allowedTools = getAllowedToolIdsForPlan(plan);
+  const toolTitle = TOOL_ID_TO_NAME[tool];
+  if (!allowedTools.includes(tool)) {
+    throw new SubscriptionPolicyError(
+      `Your active "${plan.name}" plan does not include ${toolTitle}. Upgrade to unlock this scanner.`,
+      403,
+      "TOOL_LOCKED"
+    );
+  }
+  const periodKey = getCurrentBillingPeriodKey();
+  const usage = getOrCreateUsageRecord(uid, periodKey);
+  const userPeriodKey = `${uid}:${periodKey}`;
+  const toolPeriodKey = `${uid}:${periodKey}:${tool}`;
+  const inFlightTotal = inFlightTotalByUserPeriod.get(userPeriodKey) ?? 0;
+  const inFlightTool = inFlightToolByUserPeriod.get(toolPeriodKey) ?? 0;
+  if (usage.totalScans + inFlightTotal >= plan.monthlyScanLimit) {
+    throw new SubscriptionPolicyError(
+      `Monthly scan limit reached (${usage.totalScans}/${plan.monthlyScanLimit} on ${plan.name} plan). Upgrade to run additional scans.`,
+      403,
+      "MONTHLY_SCAN_LIMIT_REACHED"
+    );
+  }
+  const perToolLimit = plan.perToolScanLimits?.[tool];
+  if (typeof perToolLimit === "number") {
+    if (perToolLimit <= 0) {
+      throw new SubscriptionPolicyError(
+        `${toolTitle} is restricted on the "${plan.name}" plan. Upgrade to unlock.`,
+        403,
+        "TOOL_LIMIT_ZERO"
+      );
+    }
+    const usedForTool = usage.perToolScans[tool] ?? 0;
+    if (usedForTool + inFlightTool >= perToolLimit) {
+      throw new SubscriptionPolicyError(
+        `Monthly ${toolTitle} limit reached (${usedForTool}/${perToolLimit} on ${plan.name} plan).`,
+        403,
+        "TOOL_SCAN_LIMIT_REACHED"
+      );
+    }
+  }
+  inFlightTotalByUserPeriod.set(userPeriodKey, inFlightTotal + 1);
+  inFlightToolByUserPeriod.set(toolPeriodKey, inFlightTool + 1);
+  return {
+    uid,
+    tool,
+    periodKey,
+    released: false,
+    committed: false
+  };
+}
+function commitScanReservation(reservation) {
+  if (reservation.committed || reservation.released) return;
+  reservation.committed = true;
+  const userPeriodKey = `${reservation.uid}:${reservation.periodKey}`;
+  const toolPeriodKey = `${reservation.uid}:${reservation.periodKey}:${reservation.tool}`;
+  const totalInFlight = inFlightTotalByUserPeriod.get(userPeriodKey) ?? 0;
+  if (totalInFlight <= 1) inFlightTotalByUserPeriod.delete(userPeriodKey);
+  else inFlightTotalByUserPeriod.set(userPeriodKey, totalInFlight - 1);
+  const toolInFlight = inFlightToolByUserPeriod.get(toolPeriodKey) ?? 0;
+  if (toolInFlight <= 1) inFlightToolByUserPeriod.delete(toolPeriodKey);
+  else inFlightToolByUserPeriod.set(toolPeriodKey, toolInFlight - 1);
+  const usage = getOrCreateUsageRecord(reservation.uid, reservation.periodKey);
+  usage.totalScans += 1;
+  usage.perToolScans[reservation.tool] = (usage.perToolScans[reservation.tool] ?? 0) + 1;
+  usage.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  getRuntimeState().usageRecords[usage.id] = usage;
+  persistRuntimeState();
+}
+function releaseScanReservation(reservation) {
+  if (reservation.committed || reservation.released) return;
+  reservation.released = true;
+  const userPeriodKey = `${reservation.uid}:${reservation.periodKey}`;
+  const toolPeriodKey = `${reservation.uid}:${reservation.periodKey}:${reservation.tool}`;
+  const totalInFlight = inFlightTotalByUserPeriod.get(userPeriodKey) ?? 0;
+  if (totalInFlight <= 1) inFlightTotalByUserPeriod.delete(userPeriodKey);
+  else inFlightTotalByUserPeriod.set(userPeriodKey, totalInFlight - 1);
+  const toolInFlight = inFlightToolByUserPeriod.get(toolPeriodKey) ?? 0;
+  if (toolInFlight <= 1) inFlightToolByUserPeriod.delete(toolPeriodKey);
+  else inFlightToolByUserPeriod.set(toolPeriodKey, toolInFlight - 1);
+}
+function assertAndConsumeReportQuota(uid, email, format) {
+  const { plan } = assertAccountAndSubscriptionActive(uid, email || "");
+  if (!plan.reportsCenterEnabled) {
+    throw new SubscriptionPolicyError(
+      `Report exports are not included in the "${plan.name}" plan. Upgrade to Starter or higher.`,
+      403,
+      "REPORTS_LOCKED"
+    );
+  }
+  const allowedFormats = plan.allowedReportFormats ?? [];
+  if (!allowedFormats.includes(format)) {
+    throw new SubscriptionPolicyError(
+      `${format.toUpperCase()} report export is not permitted on the "${plan.name}" plan.`,
+      403,
+      "REPORT_FORMAT_LOCKED"
+    );
+  }
+  const limit = plan.reportGenerationLimit ?? 0;
+  const usage = getOrCreateUsageRecord(uid);
+  if (usage.reportsGenerated >= limit) {
+    throw new SubscriptionPolicyError(
+      `Monthly report generation limit reached (${usage.reportsGenerated}/${limit} on ${plan.name} plan).`,
+      403,
+      "REPORT_LIMIT_REACHED"
+    );
+  }
+  usage.reportsGenerated += 1;
+  usage.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  getRuntimeState().usageRecords[usage.id] = usage;
+  persistRuntimeState();
+  return usage;
+}
+function assertAiAnalysisAccess(uid, email) {
+  const { plan } = assertAccountAndSubscriptionActive(uid, email || "");
+  if (!plan.advancedAnalysisEnabled) {
+    throw new SubscriptionPolicyError(
+      `AI security posture analysis requires a Pro, Business, or Agency subscription (current: ${plan.name}).`,
+      403,
+      "AI_ANALYSIS_LOCKED"
+    );
+  }
+  return plan;
+}
+function assertHistoricalComparisonAccess(uid, email) {
+  const { plan } = assertAccountAndSubscriptionActive(uid, email || "");
+  if (!plan.historicalComparisonEnabled) {
+    throw new SubscriptionPolicyError(
+      `Historical scan comparison is not available on the "${plan.name}" plan. Upgrade to unlock comparison analytics.`,
+      403,
+      "COMPARISON_LOCKED"
+    );
+  }
+  return plan;
+}
+function listMonitoredWebsitesForUser(uid) {
+  const list = getRuntimeState().monitoredWebsites[uid] ?? [];
+  return [...list];
+}
+function addMonitoredWebsiteForUser(params) {
+  const { plan } = assertAccountAndSubscriptionActive(params.uid, params.userEmail || "");
+  if (!plan.monitoringEnabled || plan.monitoredWebsitesLimit <= 0) {
+    throw new SubscriptionPolicyError(
+      `Website monitoring is not included in the "${plan.name}" plan. Upgrade to add monitored targets.`,
+      403,
+      "MONITORING_LOCKED"
+    );
+  }
+  const state = getRuntimeState();
+  const current = state.monitoredWebsites[params.uid] ?? [];
+  if (current.length >= plan.monitoredWebsitesLimit) {
+    throw new SubscriptionPolicyError(
+      `Monitored websites limit reached (${current.length}/${plan.monitoredWebsitesLimit} on ${plan.name} plan).`,
+      403,
+      "MONITORING_LIMIT_REACHED"
+    );
+  }
+  const cleanDomain = params.domain.trim().replace(/^https?:\/\//i, "").split("/")[0].toLowerCase().slice(0, 255);
+  if (!cleanDomain || !/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(cleanDomain)) {
+    throw new SubscriptionPolicyError("Enter a valid domain name (e.g. example.com).", 400, "INVALID_DOMAIN");
+  }
+  if (current.some((w) => w.domain === cleanDomain)) {
+    throw new SubscriptionPolicyError(
+      `${cleanDomain} is already registered in your monitored websites list.`,
+      409,
+      "DUPLICATE_DOMAIN"
+    );
+  }
+  const allowed = new Set(getAllowedToolIdsForPlan(plan));
+  const requestedTools = (params.associatedTools ?? ["status", "tls", "dns"]).filter(
+    (t) => ALL_SCAN_TOOLS.includes(t) && allowed.has(t)
+  );
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const record = {
+    id: `site_${Date.now()}_${crypto2.randomBytes(4).toString("hex")}`,
+    userId: params.uid,
+    userEmail: params.userEmail,
+    domain: cleanDomain,
+    label: (params.label || cleanDomain).trim().slice(0, 120),
+    status: "active",
+    scheduleFrequency: params.scheduleFrequency,
+    associatedTools: requestedTools.length > 0 ? requestedTools : ["status"],
+    lastHealthStatus: "unknown",
+    createdAt: nowIso,
+    updatedAt: nowIso
+  };
+  state.monitoredWebsites[params.uid] = [record, ...current];
+  persistRuntimeState();
+  return record;
+}
+function removeMonitoredWebsiteForUser(uid, siteId) {
+  const state = getRuntimeState();
+  const current = state.monitoredWebsites[uid] ?? [];
+  const next = current.filter((w) => w.id !== siteId);
+  if (next.length === current.length) return false;
+  state.monitoredWebsites[uid] = next;
+  persistRuntimeState();
+  return true;
+}
+function assignSubscriptionByAdmin(params) {
+  if (params.actorRole === "admin") {
+    const adminRec = resolveAdminRoleRecord(params.actorUid, params.actorEmail);
+    if (!adminRec || !adminRec.assignedUserIds.includes(params.targetUserId)) {
+      throw new SubscriptionPolicyError(
+        "Admins may only assign or manage subscriptions for their assigned users.",
+        403,
+        "ADMIN_SCOPE_DENIED"
+      );
+    }
+  }
+  const plan = getServerPlanById(params.planId);
+  if (!plan) {
+    throw new SubscriptionPolicyError(`Plan "${params.planId}" does not exist.`, 400, "INVALID_PLAN");
+  }
+  const reason = params.reason.trim();
+  if (!reason) {
+    throw new SubscriptionPolicyError("Assignment reason is required.", 400, "REASON_REQUIRED");
+  }
+  const existing = ensureUserSubscription(params.targetUserId, params.targetUserEmail || "");
+  const prevPlanId = existing.planId;
+  const prevPlanName = existing.planName;
+  const prevStatus = existing.status;
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const durationDays = params.billingCycle === "annual" ? 365 : plan.planDurationDays || 30;
+  let nextStartDate = existing.startDate || nowIso;
+  if (params.startDate && Number.isFinite(Date.parse(params.startDate))) {
+    nextStartDate = new Date(Date.parse(params.startDate)).toISOString();
+  } else if (params.actionType === "assign" || params.actionType === "upgrade" || params.actionType === "downgrade" || params.actionType === "reactivate") {
+    nextStartDate = nowIso;
+  }
+  let nextExpiryDate = existing.expiryDate || existing.renewalDate || "";
+  if (params.actionType === "extend") {
+    const extraDays = Math.max(1, Math.min(3650, Math.round(params.extendDays || durationDays)));
+    const baseMs = nextExpiryDate && Number.isFinite(Date.parse(nextExpiryDate)) && Date.parse(nextExpiryDate) > nowMs ? Date.parse(nextExpiryDate) : nowMs;
+    nextExpiryDate = new Date(baseMs + extraDays * 24 * 60 * 60 * 1e3).toISOString();
+  } else if (params.expiryDate && Number.isFinite(Date.parse(params.expiryDate))) {
+    nextExpiryDate = new Date(Date.parse(params.expiryDate)).toISOString();
+  } else if (plan.id === "plan_free" && params.actionType === "downgrade") {
+    nextExpiryDate = "";
+  } else if (params.actionType === "assign" || params.actionType === "upgrade" || params.actionType === "downgrade" || params.actionType === "reactivate") {
+    const startMs = Date.parse(nextStartDate) || nowMs;
+    nextExpiryDate = new Date(startMs + durationDays * 24 * 60 * 60 * 1e3).toISOString();
+  }
+  let nextStatus;
+  if (params.status) {
+    nextStatus = normalizeSubscriptionStatus(params.status, plan.id);
+  } else if (params.actionType === "suspend") {
+    nextStatus = "suspended";
+  } else if (params.actionType === "cancel") {
+    nextStatus = "cancelled";
+  } else if (plan.id === "plan_free") {
+    nextStatus = "free";
+  } else {
+    nextStatus = "active";
+  }
+  if (nextStatus === "active" && nextExpiryDate && Date.parse(nextExpiryDate) <= nowMs) {
+    nextStatus = "expired";
+  }
+  const nextSource = plan.id === "plan_free" && nextStatus === "free" ? "free_default" : "admin_assigned";
+  const state = getRuntimeState();
+  const cleanTargetEmail = (params.targetUserEmail || existing.userEmail || "").trim().toLowerCase();
+  if (cleanTargetEmail) {
+    for (const [otherUid, rec] of Object.entries(state.userSubscriptions)) {
+      if (otherUid !== params.targetUserId && rec.userEmail.trim().toLowerCase() === cleanTargetEmail) {
+        delete state.userSubscriptions[otherUid];
+      }
+    }
+  }
+  const updated = {
+    ...existing,
+    userId: params.targetUserId,
+    userEmail: cleanTargetEmail,
+    planId: plan.id,
+    planName: plan.name,
+    billingCycle: params.billingCycle || existing.billingCycle || "manual",
+    status: nextStatus,
+    source: nextSource,
+    startDate: nextStartDate,
+    expiryDate: nextExpiryDate,
+    renewalDate: nextExpiryDate,
+    autoRenew: typeof params.autoRenew === "boolean" ? params.autoRenew : nextStatus === "cancelled" || nextStatus === "suspended" ? false : existing.autoRenew,
+    assignedByAdminUid: params.actorUid,
+    assignedByAdminEmail: params.actorEmail,
+    assignmentDate: nowIso,
+    assignmentReason: reason.slice(0, 500),
+    adminNotes: params.adminNotes !== void 0 ? params.adminNotes.trim().slice(0, 1e3) : existing.adminNotes,
+    notes: params.adminNotes !== void 0 ? params.adminNotes.trim().slice(0, 1e3) : existing.notes,
+    updatedByEmail: params.actorEmail,
+    updatedAt: nowIso
+  };
+  state.userSubscriptions[params.targetUserId] = updated;
+  const assignmentEntry = {
+    id: `asg_${Date.now()}_${crypto2.randomBytes(4).toString("hex")}`,
+    userId: params.targetUserId,
+    userEmail: updated.userEmail,
+    previousPlanId: prevPlanId,
+    previousPlanName: prevPlanName,
+    newPlanId: plan.id,
+    newPlanName: plan.name,
+    previousStatus: prevStatus,
+    newStatus: nextStatus,
+    actionType: params.actionType,
+    startDate: nextStartDate,
+    expiryDate: nextExpiryDate,
+    assignedByAdminUid: params.actorUid,
+    assignedByAdminEmail: params.actorEmail,
+    reason: reason.slice(0, 500),
+    adminNotes: params.adminNotes?.trim().slice(0, 1e3),
+    createdAt: nowIso
+  };
+  state.assignmentHistory.unshift(assignmentEntry);
+  if (state.assignmentHistory.length > 1e3) {
+    state.assignmentHistory = state.assignmentHistory.slice(0, 1e3);
+  }
+  appendStatusHistory({
+    userId: params.targetUserId,
+    userEmail: updated.userEmail,
+    fromStatus: prevStatus,
+    toStatus: nextStatus,
+    planId: plan.id,
+    planName: plan.name,
+    source: nextSource,
+    actorType: "admin",
+    actorEmail: params.actorEmail,
+    reason: `${params.actionType}: ${reason}`
+  });
+  appendServerAuditLog({
+    actorUid: params.actorUid,
+    actorEmail: params.actorEmail,
+    actorRole: params.actorRole,
+    action: `subscription.${params.actionType}`,
+    targetType: "subscription",
+    targetId: updated.id,
+    summary: `${params.actionType.toUpperCase()} ${updated.userEmail || params.targetUserId} -> ${plan.name} (${nextStatus}) by ${params.actorEmail}. Reason: ${reason}`,
+    metadata: {
+      targetUserId: params.targetUserId,
+      previousPlanId: prevPlanId,
+      newPlanId: plan.id,
+      previousStatus: prevStatus,
+      newStatus: nextStatus,
+      expiryDate: nextExpiryDate
+    }
+  });
+  persistRuntimeState();
+  return { subscription: updated, assignment: assignmentEntry };
+}
+function getRazorpayCredentials() {
+  const keyId = process.env.RAZORPAY_KEY_ID?.trim();
+  const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim();
+  if (!keyId || !keySecret) {
+    throw new SubscriptionPolicyError(
+      "Live Razorpay checkout is not configured on the server (RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET missing). Ask a Super Admin to configure payment credentials or assign a plan.",
+      503,
+      "RAZORPAY_UNCONFIGURED"
+    );
+  }
+  return { keyId, keySecret };
+}
+function calculateCouponDiscount(couponCode, planId, baseAmountInr) {
+  const code = (couponCode || "").trim().toUpperCase();
+  if (!code) return { discountInr: 0 };
+  const state = getRuntimeState();
+  const coupon = Object.values(state.coupons).find((c) => c.code.toUpperCase() === code);
+  if (!coupon) {
+    throw new SubscriptionPolicyError("Coupon code not found.", 400, "INVALID_COUPON");
+  }
+  if (!coupon.active) {
+    throw new SubscriptionPolicyError("Coupon code is currently inactive.", 400, "INVALID_COUPON");
+  }
+  if (coupon.expiresAt && Date.parse(coupon.expiresAt) < Date.now()) {
+    throw new SubscriptionPolicyError("Coupon code has expired.", 400, "INVALID_COUPON");
+  }
+  if (coupon.redemptionCount >= coupon.maxRedemptions) {
+    throw new SubscriptionPolicyError("Coupon redemption limit reached.", 400, "INVALID_COUPON");
+  }
+  if (coupon.applicablePlanIds.length > 0 && !coupon.applicablePlanIds.includes(planId)) {
+    throw new SubscriptionPolicyError("Coupon is not valid for this plan.", 400, "INVALID_COUPON");
+  }
+  if (baseAmountInr < coupon.minPurchaseInr) {
+    throw new SubscriptionPolicyError(
+      `Minimum purchase of \u20B9${coupon.minPurchaseInr} required for this coupon.`,
+      400,
+      "INVALID_COUPON"
+    );
+  }
+  const discountInr = coupon.discountType === "percentage" ? Math.round(baseAmountInr * coupon.discountValue / 100) : Math.min(baseAmountInr, coupon.discountValue);
+  return {
+    couponId: coupon.id,
+    cleanCode: coupon.code,
+    discountInr: Math.max(0, Math.min(baseAmountInr - 1, discountInr))
+  };
+}
+async function createRazorpayOrderForUser(params) {
+  const { keyId, keySecret } = getRazorpayCredentials();
+  const accountStatus = getUserOperationalStatus(params.uid);
+  if (accountStatus !== "active") {
+    throw new SubscriptionPolicyError("Account is not active.", 403, "ACCOUNT_RESTRICTED");
+  }
+  const plan = getServerPlanById(params.planId);
+  if (!plan || !plan.active || plan.status === "disabled" || plan.status === "archived") {
+    throw new SubscriptionPolicyError("Selected subscription plan is not available.", 400, "INVALID_PLAN");
+  }
+  const baseAmountInr = params.billingCycle === "annual" ? plan.annualPriceInr * 12 : plan.monthlyPriceInr;
+  if (baseAmountInr <= 0 || plan.id === "plan_free") {
+    throw new SubscriptionPolicyError(
+      "Paid checkout is only applicable to paid subscription plans.",
+      400,
+      "FREE_PLAN_NO_CHECKOUT"
+    );
+  }
+  const { cleanCode, discountInr } = calculateCouponDiscount(
+    params.couponCode,
+    plan.id,
+    baseAmountInr
+  );
+  const finalAmountInr = Math.max(1, baseAmountInr - discountInr);
+  const amountPaise = Math.round(finalAmountInr * 100);
+  const receipt = `mp_${params.uid.slice(0, 10)}_${Date.now()}`.slice(0, 40);
+  const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`;
+  const rzRes = await fetch("https://api.razorpay.com/v1/orders", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: authHeader
+    },
+    body: JSON.stringify({
+      amount: amountPaise,
+      currency: "INR",
+      receipt,
+      notes: {
+        userId: params.uid,
+        userEmail: params.userEmail,
+        planId: plan.id,
+        planName: plan.name,
+        billingCycle: params.billingCycle,
+        couponCode: cleanCode || ""
+      }
+    })
+  });
+  const rzBody = await rzRes.json().catch(() => ({}));
+  if (!rzRes.ok || !rzBody.id) {
+    logger.warn("Razorpay order creation failed", { status: rzRes.status });
+    throw new SubscriptionPolicyError(
+      rzBody.error?.description || "Failed to create Razorpay checkout order.",
+      502,
+      "RAZORPAY_ORDER_FAILED"
+    );
+  }
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const orderRecord = {
+    id: rzBody.id,
+    orderId: rzBody.id,
+    userId: params.uid,
+    userEmail: params.userEmail.trim().toLowerCase(),
+    planId: plan.id,
+    planName: plan.name,
+    billingCycle: params.billingCycle,
+    baseAmountInr,
+    discountInr,
+    finalAmountInr,
+    currency: "INR",
+    ...cleanCode ? { couponCode: cleanCode } : {},
+    status: "created",
+    createdAt: nowIso,
+    updatedAt: nowIso
+  };
+  const state = getRuntimeState();
+  state.paymentOrders[orderRecord.orderId] = orderRecord;
+  const currentSub = ensureUserSubscription(params.uid, params.userEmail);
+  const hasActivePaid = currentSub.status === "active" && currentSub.planId !== "plan_free" && (!currentSub.expiryDate || Date.parse(currentSub.expiryDate) > Date.now());
+  if (!hasActivePaid && currentSub.status !== "suspended") {
+    const prevStatus = currentSub.status;
+    currentSub.status = "pending_payment";
+    currentSub.lastOrderId = orderRecord.orderId;
+    currentSub.updatedAt = nowIso;
+    appendStatusHistory({
+      userId: params.uid,
+      userEmail: currentSub.userEmail,
+      fromStatus: prevStatus,
+      toStatus: "pending_payment",
+      planId: plan.id,
+      planName: plan.name,
+      source: "payment",
+      actorType: "user",
+      actorEmail: params.userEmail,
+      reason: `Initiated Razorpay checkout order ${orderRecord.orderId}.`
+    });
+  }
+  persistRuntimeState();
+  return { order: orderRecord, razorpayKeyId: keyId, amountPaise };
+}
+function activatePaidOrderForUser(params) {
+  const state = getRuntimeState();
+  const plan = getServerPlanById(params.order.planId) ?? resolvePlanDefaults(DEFAULT_PRICING_PLANS[1]);
+  const existingSub = ensureUserSubscription(params.order.userId, params.order.userEmail);
+  const nowMs = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const durationDays = params.order.billingCycle === "annual" ? 365 : plan.planDurationDays || 30;
+  const startMs = existingSub.status === "active" && existingSub.planId === plan.id && existingSub.expiryDate && Date.parse(existingSub.expiryDate) > nowMs ? Date.parse(existingSub.expiryDate) : nowMs;
+  const expiryIso = new Date(startMs + durationDays * 24 * 60 * 60 * 1e3).toISOString();
+  const startIso = existingSub.status === "active" && existingSub.planId === plan.id ? existingSub.startDate : nowIso;
+  const prevStatus = existingSub.status;
+  const updatedSub = {
+    ...existingSub,
+    userId: params.order.userId,
+    userEmail: params.order.userEmail,
+    planId: plan.id,
+    planName: plan.name,
+    billingCycle: params.order.billingCycle,
+    status: "active",
+    source: "payment",
+    startDate: startIso,
+    expiryDate: expiryIso,
+    renewalDate: expiryIso,
+    autoRenew: true,
+    lastPaymentId: params.paymentId,
+    lastOrderId: params.order.orderId,
+    updatedByEmail: params.order.userEmail,
+    updatedAt: nowIso
+  };
+  state.userSubscriptions[params.order.userId] = updatedSub;
+  if (params.order.couponCode) {
+    const coupon = Object.values(state.coupons).find(
+      (c) => c.code.toUpperCase() === params.order.couponCode.toUpperCase()
+    );
+    if (coupon && params.order.status !== "paid") {
+      coupon.redemptionCount = (coupon.redemptionCount || 0) + 1;
+      coupon.updatedAt = nowIso;
+      state.couponRedemptions.unshift({
+        id: `red_${Date.now()}_${crypto2.randomBytes(4).toString("hex")}`,
+        couponId: coupon.id,
+        code: coupon.code,
+        userId: params.order.userId,
+        userEmail: params.order.userEmail,
+        planId: plan.id,
+        discountAppliedInr: params.order.discountInr,
+        transactionId: params.paymentId,
+        createdAt: nowIso
+      });
+      if (state.couponRedemptions.length > 500) {
+        state.couponRedemptions = state.couponRedemptions.slice(0, 500);
+      }
+    }
+  }
+  params.order.status = "paid";
+  params.order.razorpayPaymentId = params.paymentId;
+  params.order.updatedAt = nowIso;
+  const existingInvoice = Object.values(state.invoices).find((i) => i.paymentId === params.paymentId);
+  const invoiceNumber = existingInvoice?.invoiceNumber || `INV-${new Date(nowMs).getUTCFullYear()}${String(new Date(nowMs).getUTCMonth() + 1).padStart(
+    2,
+    "0"
+  )}-${crypto2.randomBytes(3).toString("hex").toUpperCase()}`;
+  const invoice = existingInvoice ?? {
+    id: `inv_${Date.now()}_${crypto2.randomBytes(4).toString("hex")}`,
+    invoiceNumber,
+    userId: params.order.userId,
+    userEmail: params.order.userEmail,
+    orderId: params.order.orderId,
+    paymentId: params.paymentId,
+    planId: plan.id,
+    planName: plan.name,
+    billingCycle: params.order.billingCycle,
+    subtotalInr: params.order.baseAmountInr,
+    discountInr: params.order.discountInr,
+    totalInr: params.order.finalAmountInr,
+    currency: "INR",
+    ...params.order.couponCode ? { couponCode: params.order.couponCode } : {},
+    paymentMethod: params.paymentMethod || "razorpay",
+    status: "paid",
+    issuedAt: nowIso,
+    periodStart: startIso,
+    periodEnd: expiryIso
+  };
+  state.invoices[invoice.id] = invoice;
+  const existingTx = state.paymentTransactions.find((p) => p.transactionId === params.paymentId);
+  const payment = existingTx ?? {
+    id: `pay_${Date.now()}_${crypto2.randomBytes(4).toString("hex")}`,
+    userId: params.order.userId,
+    userEmail: params.order.userEmail,
+    subscriptionId: updatedSub.id,
+    planId: plan.id,
+    planName: plan.name,
+    gateway: "razorpay",
+    transactionId: params.paymentId,
+    orderId: params.order.orderId,
+    amountInr: params.order.finalAmountInr,
+    currency: "INR",
+    paymentMethod: params.paymentMethod || "razorpay",
+    status: "captured",
+    invoiceNumber: invoice.invoiceNumber,
+    webhookVerified: params.webhookVerified,
+    createdAt: nowIso,
+    updatedAt: nowIso
+  };
+  if (!existingTx) {
+    state.paymentTransactions.unshift(payment);
+    if (state.paymentTransactions.length > 1e3) {
+      state.paymentTransactions = state.paymentTransactions.slice(0, 1e3);
+    }
+  } else if (params.webhookVerified && !existingTx.webhookVerified) {
+    existingTx.webhookVerified = true;
+    existingTx.updatedAt = nowIso;
+  }
+  appendStatusHistory({
+    userId: params.order.userId,
+    userEmail: params.order.userEmail,
+    fromStatus: prevStatus,
+    toStatus: "active",
+    planId: plan.id,
+    planName: plan.name,
+    source: "payment",
+    actorType: params.actorType,
+    actorEmail: params.order.userEmail,
+    reason: `Verified Razorpay payment ${params.paymentId} (Order ${params.order.orderId}).`
+  });
+  persistRuntimeState();
+  return { subscription: updatedSub, payment, invoice };
+}
+async function verifyRazorpayCheckoutPayment(params) {
+  const { keyId, keySecret } = getRazorpayCredentials();
+  const orderId = params.orderId.trim();
+  const paymentId = params.paymentId.trim();
+  const signature = params.signature.trim();
+  if (!orderId || !paymentId || !signature) {
+    throw new SubscriptionPolicyError(
+      "razorpay_order_id, razorpay_payment_id, and razorpay_signature are required.",
+      400,
+      "INVALID_VERIFICATION_PAYLOAD"
+    );
+  }
+  const state = getRuntimeState();
+  const order = state.paymentOrders[orderId];
+  if (!order) {
+    throw new SubscriptionPolicyError("Checkout order was not found.", 404, "ORDER_NOT_FOUND");
+  }
+  if (order.userId !== params.uid) {
+    throw new SubscriptionPolicyError(
+      "Order does not belong to the authenticated account.",
+      403,
+      "ORDER_OWNERSHIP_MISMATCH"
+    );
+  }
+  const replayTx = state.paymentTransactions.find((p) => p.transactionId === paymentId);
+  if (replayTx && replayTx.orderId && replayTx.orderId !== orderId) {
+    throw new SubscriptionPolicyError(
+      "This payment ID has already been redeemed for another order.",
+      409,
+      "PAYMENT_REPLAY_REJECTED"
+    );
+  }
+  const expectedSig = crypto2.createHmac("sha256", keySecret).update(`${orderId}|${paymentId}`).digest("hex");
+  const sigBuf = Buffer.from(signature);
+  const expBuf = Buffer.from(expectedSig);
+  if (sigBuf.length !== expBuf.length || !crypto2.timingSafeEqual(sigBuf, expBuf)) {
+    throw new SubscriptionPolicyError("Invalid Razorpay payment signature.", 400, "INVALID_SIGNATURE");
+  }
+  if (order.status === "paid" && order.razorpayPaymentId === paymentId) {
+    const existingSub = ensureUserSubscription(params.uid, params.userEmail);
+    const existingInv = Object.values(state.invoices).find((i) => i.paymentId === paymentId);
+    const existingTx = state.paymentTransactions.find((p) => p.transactionId === paymentId);
+    if (existingInv && existingTx) {
+      return { subscription: existingSub, payment: existingTx, invoice: existingInv };
+    }
+  }
+  const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`;
+  const rzRes = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(paymentId)}`, {
+    method: "GET",
+    headers: { Authorization: authHeader }
+  });
+  if (!rzRes.ok) {
+    throw new SubscriptionPolicyError(
+      "Unable to verify payment status with Razorpay gateway.",
+      502,
+      "RAZORPAY_VERIFY_FAILED"
+    );
+  }
+  const rzPayment = await rzRes.json().catch(() => ({}));
+  if (rzPayment.id !== paymentId || rzPayment.order_id !== orderId || rzPayment.currency !== "INR" || rzPayment.amount !== Math.round(order.finalAmountInr * 100) || rzPayment.status !== "captured" && rzPayment.status !== "authorized") {
+    throw new SubscriptionPolicyError(
+      "Razorpay payment details did not match expected order amount, currency, or captured status.",
+      400,
+      "PAYMENT_MISMATCH"
+    );
+  }
+  return activatePaidOrderForUser({
+    order,
+    paymentId,
+    paymentMethod: rzPayment.method || "razorpay",
+    webhookVerified: false,
+    actorType: "payment"
+  });
+}
+function processVerifiedRazorpayWebhookEvent(payload) {
+  const eventType = typeof payload.event === "string" ? payload.event : "";
+  const paymentEntity = payload.payload?.payment?.entity;
+  if (!paymentEntity) {
+    return { handled: false, action: "no_payment_entity" };
+  }
+  const state = getRuntimeState();
+  const orderId = typeof paymentEntity.order_id === "string" ? paymentEntity.order_id : "";
+  const paymentId = typeof paymentEntity.id === "string" ? paymentEntity.id : "";
+  const amountPaise = typeof paymentEntity.amount === "number" ? paymentEntity.amount : 0;
+  const method = typeof paymentEntity.method === "string" ? paymentEntity.method : "razorpay";
+  const notes = paymentEntity.notes && typeof paymentEntity.notes === "object" ? paymentEntity.notes : {};
+  let order = orderId ? state.paymentOrders[orderId] : void 0;
+  if (!order && typeof notes.userId === "string" && typeof notes.planId === "string") {
+    const plan = getServerPlanById(String(notes.planId));
+    if (plan) {
+      const billingCycle = notes.billingCycle === "annual" ? "annual" : "monthly";
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const amountInr = Math.max(0, Math.round(amountPaise / 100));
+      order = {
+        id: orderId || `ord_wh_${Date.now()}`,
+        orderId: orderId || `ord_wh_${Date.now()}`,
+        userId: String(notes.userId),
+        userEmail: typeof notes.userEmail === "string" ? notes.userEmail.toLowerCase() : "",
+        planId: plan.id,
+        planName: plan.name,
+        billingCycle,
+        baseAmountInr: amountInr,
+        discountInr: 0,
+        finalAmountInr: amountInr,
+        currency: "INR",
+        status: "created",
+        createdAt: nowIso,
+        updatedAt: nowIso
+      };
+      state.paymentOrders[order.orderId] = order;
+    }
+  }
+  if (!order) {
+    return { handled: false, action: "order_not_matched" };
+  }
+  if (eventType === "payment.captured") {
+    if (amountPaise > 0 && amountPaise !== Math.round(order.finalAmountInr * 100)) {
+      logger.warn("Razorpay webhook payment amount mismatch", {
+        orderId: order.orderId,
+        expectedPaise: order.finalAmountInr * 100,
+        receivedPaise: amountPaise
+      });
+      return { handled: false, action: "amount_mismatch" };
+    }
+    activatePaidOrderForUser({
+      order,
+      paymentId: paymentId || `pay_wh_${Date.now()}`,
+      paymentMethod: method,
+      webhookVerified: true,
+      actorType: "payment"
+    });
+    return { handled: true, action: "subscription_activated" };
+  }
+  if (eventType === "payment.failed") {
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const failReason = typeof paymentEntity.error_description === "string" ? paymentEntity.error_description : "Payment declined or cancelled by customer.";
+    order.status = "failed";
+    order.failureReason = failReason;
+    order.updatedAt = nowIso;
+    const existingSub = ensureUserSubscription(order.userId, order.userEmail);
+    const hasActivePaid = existingSub.status === "active" && existingSub.planId !== "plan_free" && (!existingSub.expiryDate || Date.parse(existingSub.expiryDate) > Date.now());
+    if (!hasActivePaid && existingSub.status !== "suspended") {
+      const prevStatus = existingSub.status;
+      existingSub.status = "payment_failed";
+      existingSub.updatedAt = nowIso;
+      appendStatusHistory({
+        userId: order.userId,
+        userEmail: existingSub.userEmail,
+        fromStatus: prevStatus,
+        toStatus: "payment_failed",
+        planId: existingSub.planId,
+        planName: existingSub.planName,
+        source: existingSub.source ?? "payment",
+        actorType: "payment",
+        reason: `Payment failed (${failReason}).`
+      });
+    }
+    state.paymentTransactions.unshift({
+      id: `pay_fail_${Date.now()}_${crypto2.randomBytes(3).toString("hex")}`,
+      userId: order.userId,
+      userEmail: order.userEmail,
+      subscriptionId: existingSub.id,
+      planId: order.planId,
+      planName: order.planName,
+      gateway: "razorpay",
+      transactionId: paymentId || `fail_${order.orderId}`,
+      orderId: order.orderId,
+      amountInr: order.finalAmountInr,
+      currency: "INR",
+      paymentMethod: method,
+      status: "failed",
+      failureReason: failReason.slice(0, 500),
+      webhookVerified: true,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    });
+    persistRuntimeState();
+    return { handled: true, action: "payment_failed_recorded" };
+  }
+  return { handled: false, action: `ignored_${eventType}` };
+}
+function manageCustomerSubscriptionSelfAction(params) {
+  const sub = ensureUserSubscription(params.uid, params.userEmail);
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  if (params.action === "cancel") {
+    if (sub.planId === "plan_free" && sub.status === "free") {
+      throw new SubscriptionPolicyError("Free plan does not require cancellation.", 400, "FREE_PLAN");
+    }
+    const prevStatus = sub.status;
+    sub.status = "cancelled";
+    sub.autoRenew = false;
+    sub.updatedAt = nowIso;
+    appendStatusHistory({
+      userId: params.uid,
+      userEmail: sub.userEmail,
+      fromStatus: prevStatus,
+      toStatus: "cancelled",
+      planId: sub.planId,
+      planName: sub.planName,
+      source: sub.source ?? "free_default",
+      actorType: "user",
+      actorEmail: params.userEmail,
+      reason: "Customer cancelled subscription from dashboard."
+    });
+    persistRuntimeState();
+    return sub;
+  }
+  if (params.action === "toggle_auto_renew") {
+    if (sub.status !== "active" || sub.planId === "plan_free") {
+      throw new SubscriptionPolicyError(
+        "Auto-renewal settings apply only to active paid subscriptions.",
+        400,
+        "NO_ACTIVE_PAID_SUB"
+      );
+    }
+    sub.autoRenew = Boolean(params.autoRenew);
+    sub.updatedAt = nowIso;
+    persistRuntimeState();
+    return sub;
+  }
+  if (params.action === "revert_to_free") {
+    if (sub.status === "suspended") {
+      throw new SubscriptionPolicyError(
+        "Suspended subscriptions can only be restored by an administrator.",
+        403,
+        "SUBSCRIPTION_SUSPENDED"
+      );
+    }
+    const freePlan = getServerPlanById("plan_free") ?? resolvePlanDefaults(DEFAULT_PRICING_PLANS[0]);
+    const prevStatus = sub.status;
+    sub.planId = freePlan.id;
+    sub.planName = freePlan.name;
+    sub.billingCycle = "manual";
+    sub.status = "free";
+    sub.source = "free_default";
+    sub.expiryDate = "";
+    sub.renewalDate = "";
+    sub.autoRenew = false;
+    sub.updatedAt = nowIso;
+    appendStatusHistory({
+      userId: params.uid,
+      userEmail: sub.userEmail,
+      fromStatus: prevStatus,
+      toStatus: "free",
+      planId: freePlan.id,
+      planName: freePlan.name,
+      source: "free_default",
+      actorType: "user",
+      actorEmail: params.userEmail,
+      reason: "Reverted account to Free plan."
+    });
+    persistRuntimeState();
+    return sub;
+  }
+  throw new SubscriptionPolicyError("Unsupported subscription action.", 400, "INVALID_ACTION");
+}
+function recordAdminPaymentRefundOnServer(params) {
+  const state = getRuntimeState();
+  const tx = state.paymentTransactions.find(
+    (item) => item.id === params.txId || item.transactionId === params.txId
+  );
+  if (!tx) {
+    throw new SubscriptionPolicyError("Payment transaction not found.", 404, "PAYMENT_NOT_FOUND");
+  }
+  if (tx.status !== "captured" && tx.status !== "partially_refunded") {
+    throw new SubscriptionPolicyError(
+      `Cannot record refund for transaction in status "${tx.status}".`,
+      400,
+      "INVALID_PAYMENT_STATUS"
+    );
+  }
+  if (!Number.isFinite(params.refundAmountInr) || params.refundAmountInr <= 0 || params.refundAmountInr > tx.amountInr) {
+    throw new SubscriptionPolicyError(
+      `Refund amount must be between \u20B91 and \u20B9${tx.amountInr}.`,
+      400,
+      "INVALID_REFUND_AMOUNT"
+    );
+  }
+  const cleanReason = params.refundReason.trim().slice(0, 500);
+  if (!cleanReason) {
+    throw new SubscriptionPolicyError("A refund reason is required.", 400, "REFUND_REASON_REQUIRED");
+  }
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  const nextStatus = params.refundAmountInr >= tx.amountInr ? "refunded" : "partially_refunded";
+  tx.status = nextStatus;
+  tx.refundAmountInr = params.refundAmountInr;
+  tx.refundReason = cleanReason;
+  tx.updatedAt = nowIso;
+  let matchedInvoice;
+  for (const inv of Object.values(state.invoices)) {
+    if (inv.paymentId === tx.transactionId || tx.orderId && inv.orderId === tx.orderId) {
+      inv.status = nextStatus;
+      matchedInvoice = inv;
+    }
+  }
+  appendServerAuditLog({
+    actorUid: params.actorUid,
+    actorEmail: params.actorEmail,
+    actorRole: params.actorRole,
+    action: "payment.refund_recorded",
+    targetType: "paymentTransaction",
+    targetId: tx.id,
+    summary: `Recorded ${nextStatus} of \u20B9${params.refundAmountInr} on ${tx.transactionId}. Reason: ${cleanReason}`,
+    metadata: {
+      transactionId: tx.transactionId,
+      refundAmountInr: params.refundAmountInr,
+      status: nextStatus
+    }
+  });
+  persistRuntimeState();
+  return { payment: tx, invoice: matchedInvoice };
+}
+var SubscriptionPolicyError, inFlightTotalByUserPeriod, inFlightToolByUserPeriod;
+var init_subscriptionService = __esm({
+  "src/server/subscriptions/subscriptionService.ts"() {
+    init_subscriptionPlans();
+    init_runtimeStore();
+    init_logger();
+    SubscriptionPolicyError = class extends Error {
+      constructor(message, statusCode = 403, code = "SUBSCRIPTION_POLICY_ERROR") {
+        super(message);
+        this.name = "SubscriptionPolicyError";
+        this.statusCode = statusCode;
+        this.code = code;
+      }
+    };
+    inFlightTotalByUserPeriod = /* @__PURE__ */ new Map();
+    inFlightToolByUserPeriod = /* @__PURE__ */ new Map();
   }
 });
 
 // src/server/auth/authService.ts
-import crypto from "node:crypto";
+import crypto3 from "node:crypto";
 import fs3 from "node:fs";
 import os2 from "node:os";
 import path3 from "node:path";
+function loadOrGenerateFallbackSecret() {
+  try {
+    if (fs3.existsSync(FALLBACK_SECRET_PATH)) {
+      const existing = fs3.readFileSync(FALLBACK_SECRET_PATH, "utf8").trim();
+      if (/^[a-f0-9]{64}$/i.test(existing)) {
+        return existing;
+      }
+    }
+  } catch {
+  }
+  const generated = crypto3.randomBytes(32).toString("hex");
+  try {
+    fs3.writeFileSync(FALLBACK_SECRET_PATH, generated, { encoding: "utf8", mode: 384 });
+  } catch {
+  }
+  return generated;
+}
 function getConfiguredAllowedOrigins() {
   const allowed = /* @__PURE__ */ new Set();
   const rawList = [process.env.CORS_ALLOWED_ORIGINS, process.env.APP_URL].filter((v) => typeof v === "string" && v.trim().length > 0).join(",");
@@ -322,6 +3246,7 @@ function createEmptyAuthState() {
     accounts: {},
     sessions: {},
     revokedSessionIds: [],
+    revokedBeforeByUid: {},
     passwordResets: {},
     loginActivityLogs: [],
     cookieScans: {},
@@ -339,6 +3264,7 @@ function loadAuthState() {
       accounts: parsed.accounts && typeof parsed.accounts === "object" ? parsed.accounts : {},
       sessions: parsed.sessions && typeof parsed.sessions === "object" ? parsed.sessions : {},
       revokedSessionIds: Array.isArray(parsed.revokedSessionIds) ? parsed.revokedSessionIds.slice(-1e3) : [],
+      revokedBeforeByUid: parsed.revokedBeforeByUid && typeof parsed.revokedBeforeByUid === "object" ? parsed.revokedBeforeByUid : {},
       passwordResets: parsed.passwordResets && typeof parsed.passwordResets === "object" ? parsed.passwordResets : {},
       loginActivityLogs: Array.isArray(parsed.loginActivityLogs) ? parsed.loginActivityLogs.slice(0, 1e3) : [],
       cookieScans: parsed.cookieScans && typeof parsed.cookieScans === "object" ? parsed.cookieScans : {},
@@ -385,8 +3311,8 @@ function validatePasswordStrength(password) {
   return null;
 }
 function hashPassword(password) {
-  const salt = crypto.randomBytes(16).toString("hex");
-  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+  const salt = crypto3.randomBytes(16).toString("hex");
+  const derived = crypto3.scryptSync(password, salt, 64).toString("hex");
   return `${salt}:${derived}`;
 }
 function verifyPassword(password, storedHash) {
@@ -394,16 +3320,16 @@ function verifyPassword(password, storedHash) {
   const [salt, expectedHex] = storedHash.split(":");
   if (!salt || !expectedHex) return false;
   try {
-    const actualBuf = crypto.scryptSync(password, salt, 64);
+    const actualBuf = crypto3.scryptSync(password, salt, 64);
     const expectedBuf = Buffer.from(expectedHex, "hex");
     if (actualBuf.length !== expectedBuf.length) return false;
-    return crypto.timingSafeEqual(actualBuf, expectedBuf);
+    return crypto3.timingSafeEqual(actualBuf, expectedBuf);
   } catch {
     return false;
   }
 }
 function hashToken(rawToken) {
-  return crypto.createHash("sha256").update(rawToken).digest("hex");
+  return crypto3.createHash("sha256").update(rawToken).digest("hex");
 }
 function getClientIp(req) {
   const forwarded = req.headers["x-forwarded-for"];
@@ -418,7 +3344,7 @@ function getClientUserAgent(req) {
 }
 function appendLoginActivityLog(entry) {
   const record = {
-    id: `log_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`,
+    id: `log_${Date.now()}_${crypto3.randomBytes(4).toString("hex")}`,
     ...entry,
     email: normalizeEmail(entry.email || "unknown"),
     createdAt: (/* @__PURE__ */ new Date()).toISOString()
@@ -483,15 +3409,50 @@ function upsertGoogleAccount(params) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
   const target = existingByUid || existingByEmail;
   if (target) {
+    const oldUid = target.uid;
     target.email = normEmail;
     target.displayName = params.displayName || target.displayName;
+    if (params.photoURL && !target.photoURL) {
+      target.photoURL = params.photoURL;
+    }
     target.emailVerified = target.emailVerified || params.emailVerified;
     target.lastLoginAt = now;
     target.updatedAt = now;
-    if (target.uid !== params.uid && !existingByUid) {
-      delete authState.accounts[target.uid];
+    if (oldUid !== params.uid && !existingByUid) {
+      delete authState.accounts[oldUid];
       target.uid = params.uid;
       authState.accounts[params.uid] = target;
+      if (authState.cookieScans[oldUid]) {
+        const currentScans = authState.cookieScans[params.uid] ?? [];
+        const seen = new Set(currentScans.map((s) => s.id));
+        authState.cookieScans[params.uid] = [
+          ...currentScans,
+          ...authState.cookieScans[oldUid].filter((s) => !seen.has(s.id)).map((s) => ({ ...s, userId: params.uid }))
+        ].slice(0, 150);
+        delete authState.cookieScans[oldUid];
+      }
+      if (authState.cookieReports[oldUid]) {
+        const currentReports = authState.cookieReports[params.uid] ?? [];
+        const seen = new Set(currentReports.map((r) => r.id));
+        authState.cookieReports[params.uid] = [
+          ...currentReports,
+          ...authState.cookieReports[oldUid].filter((r) => !seen.has(r.id)).map((r) => ({ ...r, userId: params.uid }))
+        ].slice(0, 150);
+        delete authState.cookieReports[oldUid];
+      }
+      for (const s of Object.values(authState.sessions)) {
+        if (s.uid === oldUid) {
+          s.uid = params.uid;
+        }
+      }
+      if (authState.revokedBeforeByUid[oldUid]) {
+        authState.revokedBeforeByUid[params.uid] = Math.max(
+          authState.revokedBeforeByUid[params.uid] ?? 0,
+          authState.revokedBeforeByUid[oldUid]
+        );
+        delete authState.revokedBeforeByUid[oldUid];
+      }
+      migrateUserBillingAndSubscriptionRecords(oldUid, params.uid, normEmail);
     }
     persistAuthState();
     return target;
@@ -500,6 +3461,7 @@ function upsertGoogleAccount(params) {
     uid: params.uid,
     email: normEmail,
     displayName: params.displayName || normEmail.split("@")[0],
+    ...params.photoURL ? { photoURL: params.photoURL } : {},
     passwordHash: null,
     emailVerified: params.emailVerified,
     status: getUserOperationalStatus(params.uid),
@@ -515,8 +3477,8 @@ function upsertGoogleAccount(params) {
 function createPasswordAccount(params) {
   const normEmail = normalizeEmail(params.email);
   const now = (/* @__PURE__ */ new Date()).toISOString();
-  const uid = `usr_${crypto.randomBytes(12).toString("hex")}`;
-  const rawVerificationToken = params.requireEmailVerification ? crypto.randomBytes(32).toString("hex") : null;
+  const uid = `usr_${crypto3.randomBytes(12).toString("hex")}`;
+  const rawVerificationToken = params.requireEmailVerification ? crypto3.randomBytes(32).toString("hex") : null;
   const account = {
     uid,
     email: normEmail,
@@ -570,7 +3532,7 @@ function verifyEmailByToken(rawToken) {
 function issueNewVerificationToken(email) {
   const acc = findAccountByEmail(email);
   if (!acc) return null;
-  const rawToken = crypto.randomBytes(32).toString("hex");
+  const rawToken = crypto3.randomBytes(32).toString("hex");
   acc.verificationTokenHash = hashToken(rawToken);
   acc.verificationExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1e3).toISOString();
   acc.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
@@ -619,18 +3581,28 @@ function formatSetCookie(name, value, opts) {
   }
   return parts.join("; ");
 }
+function appendCookieHeader(res, cookieValue) {
+  const anyRes = res;
+  if (typeof anyRes.append === "function") {
+    anyRes.append("Set-Cookie", cookieValue);
+    return;
+  }
+  const prev = anyRes.getHeader?.("Set-Cookie");
+  const next = Array.isArray(prev) ? [...prev, cookieValue] : typeof prev === "string" && prev ? [prev, cookieValue] : [cookieValue];
+  anyRes.setHeader?.("Set-Cookie", next);
+}
 function setAuthCookies(req, res, params) {
   const secure = isSecureRequest(req);
-  res.append(
-    "Set-Cookie",
+  appendCookieHeader(
+    res,
     formatSetCookie(params.cookieName, params.token, {
       httpOnly: true,
       secure,
       maxAgeSeconds: params.maxAgeSeconds
     })
   );
-  res.append(
-    "Set-Cookie",
+  appendCookieHeader(
+    res,
     formatSetCookie(CSRF_COOKIE, params.csrfToken, {
       httpOnly: false,
       secure,
@@ -641,8 +3613,8 @@ function setAuthCookies(req, res, params) {
 function clearAuthCookies(req, res, cookieNames) {
   const secure = isSecureRequest(req);
   for (const name of cookieNames) {
-    res.append(
-      "Set-Cookie",
+    appendCookieHeader(
+      res,
       formatSetCookie(name, "", {
         httpOnly: name !== CSRF_COOKIE,
         secure,
@@ -653,7 +3625,7 @@ function clearAuthCookies(req, res, cookieNames) {
 }
 function signSessionToken(claims) {
   const payload = Buffer.from(JSON.stringify(claims)).toString("base64url");
-  const sig = crypto.createHmac("sha256", getUserSigningSecret()).update(payload).digest("base64url");
+  const sig = crypto3.createHmac("sha256", getUserSigningSecret()).update(payload).digest("base64url");
   return `${payload}.${sig}`;
 }
 function verifySignedToken(token, expectedPortal) {
@@ -661,10 +3633,10 @@ function verifySignedToken(token, expectedPortal) {
   try {
     const [payload, sig] = token.split(".");
     if (!payload || !sig) return null;
-    const expectedSig = crypto.createHmac("sha256", getUserSigningSecret()).update(payload).digest("base64url");
+    const expectedSig = crypto3.createHmac("sha256", getUserSigningSecret()).update(payload).digest("base64url");
     const sigBuf = Buffer.from(sig);
     const expBuf = Buffer.from(expectedSig);
-    if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    if (sigBuf.length !== expBuf.length || !crypto3.timingSafeEqual(sigBuf, expBuf)) {
       return null;
     }
     const parsed = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
@@ -681,9 +3653,13 @@ function createServerSession(params) {
   const settings = getRuntimeState().settings;
   const baseMinutes = Math.max(5, Math.min(1440, settings.sessionTimeoutMinutes || 120));
   const durationSeconds = params.rememberMe ? params.portal === "admin" ? 24 * 60 * 60 : 14 * 24 * 60 * 60 : baseMinutes * 60;
-  const nowMs = Date.now();
+  const revokedBefore = Math.max(
+    authState.revokedBeforeByUid[params.uid] ?? 0,
+    authState.accounts[params.uid]?.revokedBefore ?? 0
+  );
+  const nowMs = Math.max(Date.now(), revokedBefore + 5);
   const expSec = Math.floor((nowMs + durationSeconds * 1e3) / 1e3);
-  const sid = `sid_${crypto.randomBytes(16).toString("hex")}`;
+  const sid = `sid_${crypto3.randomBytes(16).toString("hex")}`;
   const normalizedEmail = normalizeEmail(params.email);
   const createdAt = new Date(nowMs).toISOString();
   const session = {
@@ -727,9 +3703,15 @@ function createServerSession(params) {
       createdAt,
       exp: expSec
     }),
-    csrfToken: crypto.randomBytes(24).toString("hex"),
+    csrfToken: crypto3.randomBytes(24).toString("hex"),
     maxAgeSeconds: params.rememberMe ? durationSeconds : void 0
   };
+}
+function getUidRevokedBeforeMs(uid) {
+  return Math.max(
+    authState.revokedBeforeByUid[uid] ?? 0,
+    authState.accounts[uid]?.revokedBefore ?? 0
+  );
 }
 function resolveSessionFromCookie(req, portal) {
   const cookies = parseCookies(req);
@@ -741,6 +3723,11 @@ function resolveSessionFromCookie(req, portal) {
     return { session: null, expired: true };
   }
   if (authState.revokedSessionIds.includes(parsed.sid)) {
+    return { session: null, expired: true };
+  }
+  const revokedBefore = getUidRevokedBeforeMs(parsed.uid);
+  const issuedMs = Date.parse(parsed.createdAt || "");
+  if (revokedBefore > 0 && (!Number.isFinite(issuedMs) || issuedMs <= revokedBefore)) {
     return { session: null, expired: true };
   }
   const stored = authState.sessions[parsed.sid];
@@ -788,7 +3775,15 @@ function revokeSessionById(sid) {
   persistAuthState();
 }
 function revokeAllSessionsForUid(uid, portal) {
+  const revokedAtMs = Date.now();
   let changed = false;
+  if (!portal) {
+    authState.revokedBeforeByUid[uid] = Math.max(authState.revokedBeforeByUid[uid] ?? 0, revokedAtMs);
+    if (authState.accounts[uid]) {
+      authState.accounts[uid].revokedBefore = authState.revokedBeforeByUid[uid];
+    }
+    changed = true;
+  }
   for (const s of Object.values(authState.sessions)) {
     if (s.uid === uid && (!portal || s.portal === portal)) {
       s.revoked = true;
@@ -804,6 +3799,177 @@ function revokeAllSessionsForUid(uid, portal) {
     }
     persistAuthState();
   }
+  return revokedAtMs;
+}
+function ensureAccountRecordForIdentity(params) {
+  const normEmail = normalizeEmail(params.email || "");
+  const existing = authState.accounts[params.uid] || (normEmail ? findAccountByEmail(normEmail) : null);
+  if (existing) {
+    return existing;
+  }
+  const now = (/* @__PURE__ */ new Date()).toISOString();
+  const created = {
+    uid: params.uid,
+    email: normEmail,
+    displayName: params.displayName?.trim() || normEmail.split("@")[0] || "MeshPilot User",
+    passwordHash: null,
+    emailVerified: Boolean(params.emailVerified),
+    status: getUserOperationalStatus(params.uid),
+    provider: params.provider === "google" ? "google" : "password",
+    createdAt: now,
+    updatedAt: now,
+    lastLoginAt: now
+  };
+  authState.accounts[params.uid] = created;
+  persistAuthState();
+  return created;
+}
+function toUserProfileDetails(acc, role = "user") {
+  return {
+    uid: acc.uid,
+    email: acc.email,
+    displayName: acc.displayName,
+    ...acc.photoURL ? { photoURL: acc.photoURL } : {},
+    ...acc.phone ? { phone: acc.phone } : {},
+    ...acc.companyName ? { companyName: acc.companyName } : {},
+    ...acc.jobTitle ? { jobTitle: acc.jobTitle } : {},
+    ...acc.country ? { country: acc.country } : {},
+    ...acc.timezone ? { timezone: acc.timezone } : {},
+    emailVerified: acc.emailVerified,
+    provider: acc.provider,
+    status: getEffectiveAccountStatus(acc.uid, acc),
+    role,
+    hasPassword: Boolean(acc.passwordHash),
+    createdAt: acc.createdAt,
+    updatedAt: acc.updatedAt,
+    ...acc.lastLoginAt ? { lastLoginAt: acc.lastLoginAt } : {},
+    ...acc.passwordUpdatedAt ? { passwordUpdatedAt: acc.passwordUpdatedAt } : {}
+  };
+}
+function updateUserProfileAccount(params) {
+  const acc = ensureAccountRecordForIdentity({
+    uid: params.uid,
+    email: params.email,
+    displayName: params.displayName,
+    emailVerified: params.emailVerified,
+    provider: params.provider
+  });
+  if (params.patch.displayName !== void 0) {
+    const cleanName = params.patch.displayName.trim();
+    if (cleanName.length < 2 || cleanName.length > 128) {
+      return { ok: false, statusCode: 400, error: "Display name must be between 2 and 128 characters." };
+    }
+    acc.displayName = cleanName;
+  }
+  if (params.patch.photoURL !== void 0) {
+    const cleanPhoto = params.patch.photoURL.trim();
+    if (cleanPhoto) {
+      if (cleanPhoto.length > 512) {
+        return { ok: false, statusCode: 400, error: "Avatar URL must not exceed 512 characters." };
+      }
+      try {
+        const parsed = new URL(cleanPhoto);
+        if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+          return { ok: false, statusCode: 400, error: "Avatar URL must use http or https." };
+        }
+      } catch {
+        return { ok: false, statusCode: 400, error: "Avatar URL must be a valid web URL." };
+      }
+      acc.photoURL = cleanPhoto;
+    } else {
+      delete acc.photoURL;
+    }
+  }
+  if (params.patch.phone !== void 0) {
+    const cleanPhone = params.patch.phone.trim().slice(0, 32);
+    if (cleanPhone) acc.phone = cleanPhone;
+    else delete acc.phone;
+  }
+  if (params.patch.companyName !== void 0) {
+    const cleanCompany = params.patch.companyName.trim().slice(0, 120);
+    if (cleanCompany) acc.companyName = cleanCompany;
+    else delete acc.companyName;
+  }
+  if (params.patch.jobTitle !== void 0) {
+    const cleanTitle = params.patch.jobTitle.trim().slice(0, 120);
+    if (cleanTitle) acc.jobTitle = cleanTitle;
+    else delete acc.jobTitle;
+  }
+  if (params.patch.country !== void 0) {
+    const cleanCountry = params.patch.country.trim().slice(0, 80);
+    if (cleanCountry) acc.country = cleanCountry;
+    else delete acc.country;
+  }
+  if (params.patch.timezone !== void 0) {
+    const cleanTz = params.patch.timezone.trim().slice(0, 64);
+    if (cleanTz) acc.timezone = cleanTz;
+    else delete acc.timezone;
+  }
+  acc.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+  for (const s of Object.values(authState.sessions)) {
+    if (s.uid === acc.uid) {
+      s.displayName = acc.displayName;
+    }
+  }
+  persistAuthState();
+  return { ok: true, account: acc };
+}
+function changeUserAccountPassword(params) {
+  const acc = findAccountByUid(params.uid) || findAccountByEmail(params.email);
+  if (!acc || !acc.passwordHash) {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: "Password updates are available for email/password accounts. Google accounts manage credentials through Google Account Security."
+    };
+  }
+  if (!params.currentPassword || !verifyPassword(params.currentPassword, acc.passwordHash)) {
+    return {
+      ok: false,
+      statusCode: 401,
+      error: "Current password is incorrect."
+    };
+  }
+  if (params.newPassword !== params.confirmPassword) {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: "New password confirmation does not match."
+    };
+  }
+  if (params.newPassword === params.currentPassword) {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: "New password must be different from your current password."
+    };
+  }
+  const strengthErr = validatePasswordStrength(params.newPassword);
+  if (strengthErr) {
+    return { ok: false, statusCode: 400, error: strengthErr };
+  }
+  const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+  acc.passwordHash = hashPassword(params.newPassword);
+  acc.passwordUpdatedAt = nowIso;
+  acc.updatedAt = nowIso;
+  revokeAllSessionsForUid(acc.uid);
+  const rotated = createServerSession({
+    uid: acc.uid,
+    email: acc.email,
+    displayName: acc.displayName,
+    portal: "user",
+    role: "user",
+    provider: "password",
+    rememberMe: true,
+    req: params.req
+  });
+  return {
+    ok: true,
+    account: acc,
+    cookieToken: rotated.cookieToken,
+    csrfToken: rotated.csrfToken,
+    maxAgeSeconds: rotated.maxAgeSeconds
+  };
 }
 function toAuthSessionUser(session, acc) {
   const status = getEffectiveAccountStatus(session.uid, acc);
@@ -811,6 +3977,12 @@ function toAuthSessionUser(session, acc) {
     uid: session.uid,
     email: session.email,
     displayName: acc?.displayName || session.displayName,
+    ...acc?.photoURL ? { photoURL: acc.photoURL } : {},
+    ...acc?.phone ? { phone: acc.phone } : {},
+    ...acc?.companyName ? { companyName: acc.companyName } : {},
+    ...acc?.jobTitle ? { jobTitle: acc.jobTitle } : {},
+    ...acc?.country ? { country: acc.country } : {},
+    ...acc?.timezone ? { timezone: acc.timezone } : {},
     role: session.role,
     provider: session.provider,
     emailVerified: acc?.emailVerified ?? true,
@@ -818,8 +3990,31 @@ function toAuthSessionUser(session, acc) {
     expiresAt: session.expiresAt
   };
 }
+function toAuthSessionUserFromAccount(acc, role = "user", expiresAt) {
+  const status = getEffectiveAccountStatus(acc.uid, acc);
+  return {
+    uid: acc.uid,
+    email: acc.email,
+    displayName: acc.displayName,
+    ...acc.photoURL ? { photoURL: acc.photoURL } : {},
+    ...acc.phone ? { phone: acc.phone } : {},
+    ...acc.companyName ? { companyName: acc.companyName } : {},
+    ...acc.jobTitle ? { jobTitle: acc.jobTitle } : {},
+    ...acc.country ? { country: acc.country } : {},
+    ...acc.timezone ? { timezone: acc.timezone } : {},
+    role,
+    provider: acc.provider,
+    emailVerified: acc.emailVerified,
+    status,
+    expiresAt: expiresAt || new Date(Date.now() + 2 * 60 * 60 * 1e3).toISOString()
+  };
+}
 function verifyCsrfMiddleware(req, res, next) {
   if (req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS") {
+    next();
+    return;
+  }
+  if (req.path === "/webhooks/razorpay" || req.originalUrl.startsWith("/api/webhooks/razorpay")) {
     next();
     return;
   }
@@ -872,7 +4067,7 @@ function createPasswordResetRequest(params) {
       return { matched: false };
     }
     const uid = adminRec.uid.startsWith("lookup:") && acc2 ? acc2.uid : adminRec.uid;
-    const rawToken2 = crypto.randomBytes(32).toString("hex");
+    const rawToken2 = crypto3.randomBytes(32).toString("hex");
     const tokenHash2 = hashToken(rawToken2);
     const expiresAt2 = new Date(Date.now() + 15 * 60 * 1e3).toISOString();
     authState.passwordResets[tokenHash2] = {
@@ -891,7 +4086,7 @@ function createPasswordResetRequest(params) {
   if (!acc || getEffectiveAccountStatus(acc.uid, acc) !== "active") {
     return { matched: false };
   }
-  const rawToken = crypto.randomBytes(32).toString("hex");
+  const rawToken = crypto3.randomBytes(32).toString("hex");
   const tokenHash = hashToken(rawToken);
   const expiresAt = new Date(Date.now() + 15 * 60 * 1e3).toISOString();
   authState.passwordResets[tokenHash] = {
@@ -932,7 +4127,7 @@ function consumePasswordResetToken(params) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
   let acc = findAccountByUid(rec.uid) || findAccountByEmail(rec.email);
   if (!acc) {
-    const newUid = rec.uid.startsWith("lookup:") ? `adm_${crypto.randomBytes(10).toString("hex")}` : rec.uid;
+    const newUid = rec.uid.startsWith("lookup:") ? `adm_${crypto3.randomBytes(10).toString("hex")}` : rec.uid;
     acc = {
       uid: newUid,
       email: rec.email,
@@ -1016,13 +4211,45 @@ function deleteCookieUserReport(uid, reportId) {
   authState.cookieReports[uid] = existing.filter((r) => r.id !== reportId);
   persistAuthState();
 }
-var AUTH_STATE_PATH, EPHEMERAL_USER_SECRET, USER_SESSION_COOKIE, ADMIN_SESSION_COOKIE, CSRF_COOKIE, authState, authFailedAttempts;
+function getAllCookieScansAdmin() {
+  return Object.values(authState.cookieScans).flat();
+}
+function getAllCookieReportsAdmin() {
+  return Object.values(authState.cookieReports).flat();
+}
+function deleteCookieScanAdmin(scanId) {
+  let deleted = false;
+  for (const [uid, list] of Object.entries(authState.cookieScans)) {
+    const next = list.filter((s) => s.id !== scanId);
+    if (next.length !== list.length) {
+      authState.cookieScans[uid] = next;
+      deleted = true;
+    }
+  }
+  if (deleted) persistAuthState();
+  return deleted;
+}
+function deleteCookieReportAdmin(reportId) {
+  let deleted = false;
+  for (const [uid, list] of Object.entries(authState.cookieReports)) {
+    const next = list.filter((r) => r.id !== reportId);
+    if (next.length !== list.length) {
+      authState.cookieReports[uid] = next;
+      deleted = true;
+    }
+  }
+  if (deleted) persistAuthState();
+  return deleted;
+}
+var AUTH_STATE_PATH, FALLBACK_SECRET_PATH, EPHEMERAL_USER_SECRET, USER_SESSION_COOKIE, ADMIN_SESSION_COOKIE, CSRF_COOKIE, authState, authFailedAttempts;
 var init_authService = __esm({
   "src/server/auth/authService.ts"() {
     init_runtimeStore();
+    init_subscriptionService();
     init_logger();
     AUTH_STATE_PATH = process.env.VERCEL ? path3.join(os2.tmpdir(), ".meshpilot-auth-state.json") : path3.resolve(process.cwd(), ".meshpilot-auth-state.json");
-    EPHEMERAL_USER_SECRET = crypto.randomBytes(32).toString("hex");
+    FALLBACK_SECRET_PATH = process.env.VERCEL ? path3.join(os2.tmpdir(), ".meshpilot-session-secret") : path3.resolve(process.cwd(), ".meshpilot-session-secret");
+    EPHEMERAL_USER_SECRET = loadOrGenerateFallbackSecret();
     USER_SESSION_COOKIE = "meshpilot_session";
     ADMIN_SESSION_COOKIE = "meshpilot_admin_session";
     CSRF_COOKIE = "meshpilot_csrf";
@@ -1032,7 +4259,27 @@ var init_authService = __esm({
 });
 
 // src/server/admin/adminAuth.ts
-import crypto2 from "node:crypto";
+import crypto4 from "node:crypto";
+import fs4 from "node:fs";
+import os3 from "node:os";
+import path4 from "node:path";
+function loadOrGenerateAdminFallbackSecret() {
+  try {
+    if (fs4.existsSync(ADMIN_FALLBACK_SECRET_PATH)) {
+      const existing = fs4.readFileSync(ADMIN_FALLBACK_SECRET_PATH, "utf8").trim();
+      if (/^[a-f0-9]{64}$/i.test(existing)) {
+        return existing;
+      }
+    }
+  } catch {
+  }
+  const generated = crypto4.randomBytes(32).toString("hex");
+  try {
+    fs4.writeFileSync(ADMIN_FALLBACK_SECRET_PATH, generated, { encoding: "utf8", mode: 384 });
+  } catch {
+  }
+  return generated;
+}
 function getSessionSecret() {
   return process.env.ADMIN_SESSION_SECRET?.trim() || EPHEMERAL_SESSION_SECRET;
 }
@@ -1041,8 +4288,8 @@ function isPasscodeConfigured() {
   return Boolean(getRuntimeState().passcodeHash);
 }
 function hashPasscode(passcode) {
-  const salt = crypto2.randomBytes(16).toString("hex");
-  const derived = crypto2.scryptSync(passcode, salt, 64).toString("hex");
+  const salt = crypto4.randomBytes(16).toString("hex");
+  const derived = crypto4.scryptSync(passcode, salt, 64).toString("hex");
   return `${salt}:${derived}`;
 }
 function verifyAdminPasscode(inputPasscode) {
@@ -1051,18 +4298,18 @@ function verifyAdminPasscode(inputPasscode) {
   try {
     const envPasscode = process.env.ADMIN_ACCESS_PASSCODE?.trim();
     if (envPasscode) {
-      const a = crypto2.createHash("sha256").update(trimmed).digest();
-      const b = crypto2.createHash("sha256").update(envPasscode).digest();
-      return crypto2.timingSafeEqual(a, b);
+      const a = crypto4.createHash("sha256").update(trimmed).digest();
+      const b = crypto4.createHash("sha256").update(envPasscode).digest();
+      return crypto4.timingSafeEqual(a, b);
     }
     const stored = getRuntimeState().passcodeHash;
     if (!stored || !stored.includes(":")) return false;
     const [salt, expectedHex] = stored.split(":");
     if (!salt || !expectedHex) return false;
-    const actualBuf = crypto2.scryptSync(trimmed, salt, 64);
+    const actualBuf = crypto4.scryptSync(trimmed, salt, 64);
     const expectedBuf = Buffer.from(expectedHex, "hex");
     if (actualBuf.length !== expectedBuf.length) return false;
-    return crypto2.timingSafeEqual(actualBuf, expectedBuf);
+    return crypto4.timingSafeEqual(actualBuf, expectedBuf);
   } catch (err) {
     logger.warn("Admin passcode verification failed safely", {
       errorType: err instanceof Error ? err.name : typeof err
@@ -1132,7 +4379,7 @@ function computeTotpAt(secretBase32, counter) {
   const key = base32Decode(secretBase32);
   const counterBuf = Buffer.alloc(8);
   counterBuf.writeBigUInt64BE(BigInt(counter));
-  const hmac = crypto2.createHmac("sha1", key).update(counterBuf).digest();
+  const hmac = crypto4.createHmac("sha1", key).update(counterBuf).digest();
   const offset = hmac[hmac.length - 1] & 15;
   const code = (hmac[offset] & 127) << 24 | (hmac[offset + 1] & 255) << 16 | (hmac[offset + 2] & 255) << 8 | hmac[offset + 3] & 255;
   return String(code % 1e6).padStart(6, "0");
@@ -1144,7 +4391,7 @@ function verifyTotpToken(secretBase32, token) {
     const nowStep = Math.floor(Date.now() / 1e3 / 30);
     for (let delta = -1; delta <= 1; delta += 1) {
       const expected = computeTotpAt(secretBase32, nowStep + delta);
-      if (crypto2.timingSafeEqual(Buffer.from(clean), Buffer.from(expected))) {
+      if (crypto4.timingSafeEqual(Buffer.from(clean), Buffer.from(expected))) {
         return true;
       }
     }
@@ -1154,7 +4401,7 @@ function verifyTotpToken(secretBase32, token) {
   }
 }
 function generateTotpEnrollment(uid, email) {
-  const secretBase32 = base32Encode(crypto2.randomBytes(20));
+  const secretBase32 = base32Encode(crypto4.randomBytes(20));
   const state = getRuntimeState();
   state.totpSecrets[uid] = {
     secretBase32,
@@ -1197,7 +4444,7 @@ function issueAdminSessionToken(payload, rememberMe = false) {
     exp
   };
   const encoded = Buffer.from(JSON.stringify(fullPayload)).toString("base64url");
-  const sig = crypto2.createHmac("sha256", getSessionSecret()).update(encoded).digest("base64url");
+  const sig = crypto4.createHmac("sha256", getSessionSecret()).update(encoded).digest("base64url");
   return {
     token: `${encoded}.${sig}`,
     expiresAt: new Date(exp * 1e3).toISOString()
@@ -1207,16 +4454,20 @@ function verifyAdminSessionToken(token) {
   if (!token || !token.includes(".")) return null;
   const [encoded, sig] = token.split(".");
   if (!encoded || !sig) return null;
-  const expectedSig = crypto2.createHmac("sha256", getSessionSecret()).update(encoded).digest("base64url");
+  const expectedSig = crypto4.createHmac("sha256", getSessionSecret()).update(encoded).digest("base64url");
   const sigBuf = Buffer.from(sig);
   const expectedBuf = Buffer.from(expectedSig);
-  if (sigBuf.length !== expectedBuf.length || !crypto2.timingSafeEqual(sigBuf, expectedBuf)) {
+  if (sigBuf.length !== expectedBuf.length || !crypto4.timingSafeEqual(sigBuf, expectedBuf)) {
     return null;
   }
   try {
     const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8"));
     if (!parsed.uid || !parsed.email || !parsed.role || !parsed.exp) return null;
     if (parsed.exp < Math.floor(Date.now() / 1e3)) return null;
+    const revokedBeforeMs = getUidRevokedBeforeMs(parsed.uid);
+    if (revokedBeforeMs > 0 && (!parsed.iat || parsed.iat * 1e3 <= revokedBeforeMs)) {
+      return null;
+    }
     return parsed;
   } catch {
     return null;
@@ -1406,13 +4657,14 @@ function requireAdminRole(allowedRoles) {
     next();
   };
 }
-var EPHEMERAL_SESSION_SECRET, BASE32_ALPHABET;
+var ADMIN_FALLBACK_SECRET_PATH, EPHEMERAL_SESSION_SECRET, BASE32_ALPHABET;
 var init_adminAuth = __esm({
   "src/server/admin/adminAuth.ts"() {
     init_runtimeStore();
     init_authService();
     init_logger();
-    EPHEMERAL_SESSION_SECRET = crypto2.randomBytes(32).toString("hex");
+    ADMIN_FALLBACK_SECRET_PATH = process.env.VERCEL ? path4.join(os3.tmpdir(), ".meshpilot-admin-secret") : path4.resolve(process.cwd(), ".meshpilot-admin-secret");
+    EPHEMERAL_SESSION_SECRET = loadOrGenerateAdminFallbackSecret();
     BASE32_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
   }
 });
@@ -1596,7 +4848,7 @@ var init_rateLimit = __esm({
 
 // src/server/lib/geekflareClient.ts
 import { AsyncLocalStorage } from "node:async_hooks";
-import crypto3 from "node:crypto";
+import crypto5 from "node:crypto";
 function runWithScanTelemetryContext(ctx, fn) {
   return scanTelemetryAls.run(ctx, fn);
 }
@@ -1646,7 +4898,7 @@ function getGeekflareConfigStatus() {
 function recordTelemetryLog(params) {
   const ctx = scanTelemetryAls.getStore();
   appendApiUsageLog({
-    id: `gf_${Date.now()}_${crypto3.randomBytes(4).toString("hex")}`,
+    id: `gf_${Date.now()}_${crypto5.randomBytes(4).toString("hex")}`,
     userId: ctx?.userId || "system",
     userEmail: ctx?.userEmail,
     tool: ctx?.tool || ENDPOINT_TO_TOOL[params.endpoint] || "dns",
@@ -4426,8 +7678,8 @@ var init_analysisEngine = __esm({
 });
 
 // src/server/reports/reportGenerator.ts
-import fs4 from "node:fs";
-import path4 from "node:path";
+import fs5 from "node:fs";
+import path5 from "node:path";
 function sanitizeFileSlug(input) {
   return input.toLowerCase().replace(/^https?:\/\//, "").replace(/[^a-z0-9.-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "target";
 }
@@ -4758,9 +8010,9 @@ async function buildPdfReport(input, analysis) {
   };
   const headerY = doc.y;
   doc.roundedRect(leftX, headerY, pageWidth, 68, 6).fill("#090E1A");
-  const logoPath = path4.resolve(process.cwd(), "public/assets/aistudio/logo-128_8b9eedd3.png");
+  const logoPath = path5.resolve(process.cwd(), "public/assets/aistudio/logo-128_8b9eedd3.png");
   let textOffsetX = leftX + 14;
-  if (fs4.existsSync(logoPath)) {
+  if (fs5.existsSync(logoPath)) {
     try {
       doc.image(logoPath, leftX + 14, headerY + 14, { width: 40, height: 40 });
       textOffsetX = leftX + 64;
@@ -5073,7 +8325,7 @@ var init_reportGenerator = __esm({
 });
 
 // src/server/reports/reportJobManager.ts
-import crypto4 from "node:crypto";
+import crypto6 from "node:crypto";
 function pruneExpiredJobs() {
   const now = Date.now();
   for (const [id, job] of jobs.entries()) {
@@ -5103,7 +8355,7 @@ function toPublicJobStatus(job) {
 }
 function enqueueReportJob(userId, input, format) {
   pruneExpiredJobs();
-  const jobId = `job_${Date.now()}_${crypto4.randomBytes(6).toString("hex")}`;
+  const jobId = `job_${Date.now()}_${crypto6.randomBytes(6).toString("hex")}`;
   const fileName = buildReportFileName(input.tool, input.target, format);
   const job = {
     jobId,
@@ -5182,8 +8434,357 @@ var init_reportJobManager = __esm({
   }
 });
 
+// src/server/cms/cmsService.ts
+import crypto7 from "node:crypto";
+import fs6 from "node:fs";
+import os4 from "node:os";
+import path6 from "node:path";
+function getUploadsRootDir() {
+  const custom = process.env.MESHPILOT_UPLOADS_DIR?.trim();
+  if (custom) {
+    return path6.resolve(custom);
+  }
+  return process.env.VERCEL ? path6.join(os4.tmpdir(), ".meshpilot-uploads") : path6.resolve(process.cwd(), ".meshpilot-uploads");
+}
+function slugifyText(input) {
+  return input.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 96);
+}
+function checkPublicCmsRateLimit(req, bucketKey, maxRequests = 10, windowMs = 15 * 60 * 1e3) {
+  const ip = getClientIp(req);
+  const key = `${bucketKey}:${ip}`;
+  const now = Date.now();
+  const cutoff = now - windowMs;
+  const recent = (PUBLIC_FORM_IP_HITS.get(key) ?? []).filter((ts) => ts > cutoff);
+  if (recent.length >= maxRequests) {
+    const retryAfterSeconds = Math.max(1, Math.ceil((recent[0] + windowMs - now) / 1e3));
+    PUBLIC_FORM_IP_HITS.set(key, recent);
+    return { allowed: false, retryAfterSeconds };
+  }
+  recent.push(now);
+  PUBLIC_FORM_IP_HITS.set(key, recent);
+  return { allowed: true };
+}
+function isHoneypotTriggered(body) {
+  if (!body || typeof body !== "object") return false;
+  const obj = body;
+  const trap = obj.website_hp ?? obj.hpField ?? obj._gotcha;
+  return typeof trap === "string" && trap.trim().length > 0;
+}
+function hasCmsPermission(role, uid, email, permission) {
+  const record = resolveAdminRoleRecord(uid, email);
+  const effective = resolveEffectiveCmsPermissions(role, record?.cmsPermissions);
+  return effective.includes(permission);
+}
+function getAdminAllowedCmsSections(role, uid, email) {
+  const record = resolveAdminRoleRecord(uid, email);
+  return resolveEffectiveCmsPermissions(role, record?.cmsPermissions);
+}
+function isBlogPostPubliclyVisible(post, nowMs = Date.now()) {
+  if (post.status === "published") return true;
+  if (post.status === "scheduled" && post.scheduledAt) {
+    const ms = Date.parse(post.scheduledAt);
+    return Number.isFinite(ms) && ms <= nowMs;
+  }
+  return false;
+}
+function detectMagicType(buf) {
+  if (buf.length >= 5 && buf.subarray(0, 5).toString("ascii") === "%PDF-") {
+    return "pdf";
+  }
+  if (buf.length >= 8 && buf[0] === 208 && buf[1] === 207 && buf[2] === 17 && buf[3] === 224 && buf[4] === 161 && buf[5] === 177 && buf[6] === 26 && buf[7] === 225) {
+    return "doc";
+  }
+  if (buf.length >= 4 && buf[0] === 80 && buf[1] === 75 && buf[2] === 3 && buf[3] === 4) {
+    return "zip";
+  }
+  if (buf.length >= 8 && buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71 && buf[4] === 13 && buf[5] === 10 && buf[6] === 26 && buf[7] === 10) {
+    return "png";
+  }
+  if (buf.length >= 3 && buf[0] === 255 && buf[1] === 216 && buf[2] === 255) {
+    return "jpeg";
+  }
+  if (buf.length >= 12 && buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP") {
+    return "webp";
+  }
+  return "other";
+}
+function isMostlyUtf8Text(buf) {
+  const sample = buf.subarray(0, Math.min(buf.length, 4096));
+  for (let i = 0; i < sample.length; i += 1) {
+    const b = sample[i];
+    if (b === 0) return false;
+  }
+  return true;
+}
+function sanitizeSafeExtension(ext) {
+  const cleaned = ext.toLowerCase().replace(/[^.a-z0-9]/g, "");
+  return cleaned.startsWith(".") ? cleaned : `.${cleaned}`;
+}
+function saveUploadedFile(payload, category) {
+  const rawName = typeof payload.fileName === "string" ? path6.basename(payload.fileName.trim()) : "";
+  const rawBase64 = typeof payload.contentBase64 === "string" ? payload.contentBase64.trim() : "";
+  if (!rawName || !rawBase64) {
+    return { ok: false, error: "Uploaded file name and content are required." };
+  }
+  const ext = sanitizeSafeExtension(path6.extname(rawName));
+  const maxBytes = category === "cms_media" ? 3 * 1024 * 1024 : 5 * 1024 * 1024;
+  const maxMbLabel = category === "cms_media" ? "3 MB" : "5 MB";
+  if (category === "resume" && !RESUME_EXTENSIONS.has(ext)) {
+    return { ok: false, error: "Resumes must be .pdf, .doc, or .docx files." };
+  }
+  if (category === "security_attachment" && !SECURITY_EXTENSIONS.has(ext)) {
+    return {
+      ok: false,
+      error: "Attachments must be .pdf, .txt, .log, .json, .png, .jpg, .jpeg, or .webp files."
+    };
+  }
+  if (category === "cms_media" && !MEDIA_EXTENSIONS.has(ext)) {
+    return { ok: false, error: "Images must be .png, .jpg, .jpeg, or .webp files." };
+  }
+  const normalizedB64 = rawBase64.includes(",") ? rawBase64.split(",").pop() || "" : rawBase64;
+  if (!/^[A-Za-z0-9+/=\s]+$/.test(normalizedB64)) {
+    return { ok: false, error: "Uploaded file encoding is invalid." };
+  }
+  const buffer = Buffer.from(normalizedB64, "base64");
+  if (buffer.byteLength === 0) {
+    return { ok: false, error: "Uploaded file is empty." };
+  }
+  if (buffer.byteLength > maxBytes) {
+    return { ok: false, error: `Uploaded file exceeds the ${maxMbLabel} limit.` };
+  }
+  const magic = detectMagicType(buffer);
+  let verifiedMime = "application/octet-stream";
+  if (ext === ".pdf") {
+    if (magic !== "pdf") return { ok: false, error: "File contents do not match PDF signature." };
+    verifiedMime = "application/pdf";
+  } else if (ext === ".doc") {
+    if (magic !== "doc") return { ok: false, error: "File contents do not match DOC signature." };
+    verifiedMime = "application/msword";
+  } else if (ext === ".docx") {
+    if (magic !== "zip") return { ok: false, error: "File contents do not match DOCX archive signature." };
+    verifiedMime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  } else if (ext === ".png") {
+    if (magic !== "png") return { ok: false, error: "File contents do not match PNG signature." };
+    verifiedMime = "image/png";
+  } else if (ext === ".jpg" || ext === ".jpeg") {
+    if (magic !== "jpeg") return { ok: false, error: "File contents do not match JPEG signature." };
+    verifiedMime = "image/jpeg";
+  } else if (ext === ".webp") {
+    if (magic !== "webp") return { ok: false, error: "File contents do not match WEBP signature." };
+    verifiedMime = "image/webp";
+  } else if (ext === ".txt" || ext === ".log" || ext === ".json") {
+    if (!isMostlyUtf8Text(buffer)) {
+      return { ok: false, error: "Text attachments cannot contain binary bytes." };
+    }
+    if (ext === ".json") {
+      try {
+        JSON.parse(buffer.toString("utf8"));
+      } catch {
+        return { ok: false, error: "JSON attachment does not contain valid JSON." };
+      }
+      verifiedMime = "application/json";
+    } else {
+      verifiedMime = "text/plain; charset=utf-8";
+    }
+  }
+  const root = getUploadsRootDir();
+  fs6.mkdirSync(root, { recursive: true, mode: 448 });
+  const fileId = `fil_${Date.now()}_${crypto7.randomBytes(6).toString("hex")}`;
+  const storageKey = `${fileId}${ext}`;
+  const targetPath = path6.resolve(root, storageKey);
+  if (!targetPath.startsWith(root + path6.sep)) {
+    return { ok: false, error: "Invalid upload storage path." };
+  }
+  fs6.writeFileSync(targetPath, buffer, { mode: 384 });
+  const meta = {
+    id: fileId,
+    storageKey,
+    originalName: rawName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 120),
+    mimeType: verifiedMime,
+    sizeBytes: buffer.byteLength,
+    category,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+  const state = getRuntimeState();
+  state.cms.uploadedFiles[fileId] = meta;
+  persistRuntimeState();
+  return { ok: true, meta };
+}
+function readUploadedFileBuffer(fileId) {
+  const state = getRuntimeState();
+  const meta = state.cms.uploadedFiles[fileId];
+  if (!meta) return null;
+  const root = getUploadsRootDir();
+  const targetPath = path6.resolve(root, path6.basename(meta.storageKey));
+  if (!targetPath.startsWith(root + path6.sep)) return null;
+  if (!fs6.existsSync(targetPath)) return null;
+  try {
+    const buffer = fs6.readFileSync(targetPath);
+    return { meta, buffer };
+  } catch {
+    return null;
+  }
+}
+function computePublicPlatformHealthStatus() {
+  const state = getRuntimeState();
+  const gfConfigured = Boolean(getActiveGeekflareApiKey());
+  const razorpayConfigured = Boolean(process.env.RAZORPAY_KEY_ID?.trim());
+  const emailConfigured = Boolean(process.env.RESEND_API_KEY?.trim());
+  const geminiConfigured = isGeminiConfigured();
+  const reportStats = getReportEngineMetrics();
+  const maintenanceMode = Boolean(state.settings.maintenanceMode);
+  const components = [
+    {
+      id: "api-core",
+      name: "API Gateway & Authentication",
+      state: maintenanceMode ? "Maintenance" : "Operational",
+      detail: maintenanceMode ? "Platform maintenance mode is active." : "Server sessions, RBAC enforcement, and profile APIs are responding normally."
+    },
+    {
+      id: "diagnostic-engine",
+      name: "8-Tool Diagnostic Engine",
+      state: maintenanceMode ? "Maintenance" : gfConfigured ? "Operational" : "Configuration Required",
+      detail: maintenanceMode ? "Live user scans are paused during scheduled maintenance." : gfConfigured ? "Geekflare diagnostic integration key is loaded and ready for authenticated scans." : "Upstream Geekflare API key is not currently configured on this runtime."
+    },
+    {
+      id: "report-engine",
+      name: "Report Export Engine (PDF / CSV / JSON)",
+      state: maintenanceMode ? "Maintenance" : "Operational",
+      detail: `Server worker ready (${reportStats.activeJobs} active job(s), ${state.settings.reportRetentionDays}-day retention setting).`
+    },
+    {
+      id: "billing-gateway",
+      name: "Billing & Subscription Entitlements",
+      state: razorpayConfigured ? "Operational" : "Configuration Required",
+      detail: razorpayConfigured ? "Razorpay checkout verification and entitlement engine are configured." : "Razorpay credentials are not currently configured on this deployment."
+    },
+    {
+      id: "ai-posture-assistant",
+      name: "Server-Side AI Analysis Integration",
+      state: geminiConfigured ? "Operational" : "Configuration Required",
+      detail: geminiConfigured ? "Server-side AI summary service is configured." : "Optional AI summary API key is not configured on this runtime."
+    },
+    {
+      id: "transactional-email",
+      name: "Transactional Email Delivery",
+      state: emailConfigured ? "Operational" : "Configuration Required",
+      detail: emailConfigured ? "Transactional email provider is configured for verification and password recovery." : "RESEND_API_KEY is not configured; verification & password recovery links require configuration."
+    }
+  ];
+  const hasConfigRequired = components.some((c) => c.state === "Configuration Required");
+  const overallState = maintenanceMode ? "Maintenance Mode" : hasConfigRequired ? "Partial Configuration" : "Operational";
+  return {
+    overallState,
+    checkedAt: (/* @__PURE__ */ new Date()).toISOString(),
+    uptimeSeconds: Math.round(process.uptime()),
+    maintenanceMode,
+    maintenanceMessage: state.settings.maintenanceMessage,
+    registrationEnabled: Boolean(state.settings.registrationEnabled),
+    components
+  };
+}
+function escapeXml(val) {
+  return val.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
+}
+function buildSitemapXml(origin) {
+  const cleanOrigin = origin.replace(/\/+$/, "");
+  const state = getRuntimeState();
+  const nowDate = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+  const staticPaths = [
+    { path: "/", priority: "1.0", changefreq: "weekly" },
+    { path: "/features", priority: "0.9", changefreq: "weekly" },
+    { path: "/solutions", priority: "0.9", changefreq: "weekly" },
+    { path: "/pricing", priority: "0.9", changefreq: "weekly" },
+    { path: "/documentation", priority: "0.8", changefreq: "weekly" },
+    { path: "/resources", priority: "0.8", changefreq: "weekly" },
+    { path: "/guides", priority: "0.8", changefreq: "weekly" },
+    { path: "/blog", priority: "0.8", changefreq: "daily" },
+    { path: "/help", priority: "0.8", changefreq: "weekly" },
+    { path: "/changelog", priority: "0.7", changefreq: "weekly" },
+    { path: "/status", priority: "0.7", changefreq: "always" },
+    { path: "/about", priority: "0.7", changefreq: "monthly" },
+    { path: "/careers", priority: "0.6", changefreq: "weekly" },
+    { path: "/partners", priority: "0.7", changefreq: "monthly" },
+    { path: "/security", priority: "0.8", changefreq: "monthly" },
+    { path: "/security/report", priority: "0.6", changefreq: "monthly" },
+    { path: "/contact", priority: "0.7", changefreq: "monthly" },
+    { path: "/privacy", priority: "0.4", changefreq: "monthly" },
+    { path: "/terms", priority: "0.4", changefreq: "monthly" },
+    { path: "/cookies", priority: "0.4", changefreq: "monthly" },
+    { path: "/acceptable-use", priority: "0.4", changefreq: "monthly" },
+    { path: "/data-processing", priority: "0.4", changefreq: "monthly" }
+  ];
+  const urlNodes = staticPaths.map(
+    (entry) => `  <url>
+    <loc>${escapeXml(`${cleanOrigin}${entry.path}`)}</loc>
+    <lastmod>${nowDate}</lastmod>
+    <changefreq>${entry.changefreq}</changefreq>
+    <priority>${entry.priority}</priority>
+  </url>`
+  );
+  for (const cat of BLOG_CATEGORIES) {
+    urlNodes.push(`  <url>
+    <loc>${escapeXml(`${cleanOrigin}/blog/category/${encodeURIComponent(slugifyText(cat))}`)}</loc>
+    <lastmod>${nowDate}</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.6</priority>
+  </url>`);
+  }
+  for (const post of state.cms.blogPosts) {
+    if (!isBlogPostPubliclyVisible(post)) continue;
+    const modDate = (post.updatedAt || post.publishedAt || nowDate).slice(0, 10);
+    urlNodes.push(`  <url>
+    <loc>${escapeXml(`${cleanOrigin}/blog/${encodeURIComponent(post.slug)}`)}</loc>
+    <lastmod>${escapeXml(modDate)}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>`);
+  }
+  for (const guide of state.cms.guides) {
+    if (!guide.published) continue;
+    const modDate = (guide.updatedAt || nowDate).slice(0, 10);
+    urlNodes.push(`  <url>
+    <loc>${escapeXml(`${cleanOrigin}/guides/${encodeURIComponent(guide.slug)}`)}</loc>
+    <lastmod>${escapeXml(modDate)}</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>`);
+  }
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urlNodes.join("\n")}
+</urlset>
+`;
+}
+function buildRobotsTxt(origin) {
+  const cleanOrigin = origin.replace(/\/+$/, "");
+  return `User-agent: *
+Allow: /
+Disallow: /dashboard
+Disallow: /admin/
+Disallow: /api/
+
+Sitemap: ${cleanOrigin}/sitemap.xml
+`;
+}
+var PUBLIC_FORM_IP_HITS, RESUME_EXTENSIONS, SECURITY_EXTENSIONS, MEDIA_EXTENSIONS;
+var init_cmsService = __esm({
+  "src/server/cms/cmsService.ts"() {
+    init_geekflareClient();
+    init_geminiService();
+    init_reportJobManager();
+    init_runtimeStore();
+    init_authService();
+    init_cmsDefaults();
+    PUBLIC_FORM_IP_HITS = /* @__PURE__ */ new Map();
+    RESUME_EXTENSIONS = /* @__PURE__ */ new Set([".pdf", ".doc", ".docx"]);
+    SECURITY_EXTENSIONS = /* @__PURE__ */ new Set([".pdf", ".txt", ".log", ".json", ".png", ".jpg", ".jpeg", ".webp"]);
+    MEDIA_EXTENSIONS = /* @__PURE__ */ new Set([".png", ".jpg", ".jpeg", ".webp"]);
+  }
+});
+
 // src/server/admin/adminRoutes.ts
-import crypto5 from "node:crypto";
+import crypto8 from "node:crypto";
 import express from "express";
 async function probeGeekflareLive() {
   const key = getActiveGeekflareApiKey();
@@ -5225,10 +8826,58 @@ async function probeGeekflareLive() {
 function createAdminAndPlatformRouter() {
   const router = express.Router();
   router.get("/public/status", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
+    res.setHeader("Pragma", "no-cache");
     res.json({
       ok: true,
       status: getPublicSystemStatus()
     });
+  });
+  const validContactCategories = new Set(CONTACT_INQUIRY_CATEGORIES);
+  router.post("/public/contact", (req, res) => {
+    const rate = checkPublicCmsRateLimit(req, "public_contact", 10, 15 * 60 * 1e3);
+    if (!rate.allowed) {
+      res.setHeader("Retry-After", String(rate.retryAfterSeconds));
+      res.status(429).json({
+        ok: false,
+        error: `Too many requests. Please wait ${rate.retryAfterSeconds} seconds before trying again.`
+      });
+      return;
+    }
+    if (isHoneypotTriggered(req.body)) {
+      res.status(400).json({ ok: false, error: "Submission validation failed." });
+      return;
+    }
+    const name = typeof req.body?.name === "string" ? req.body.name.trim().slice(0, 120) : "";
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase().slice(0, 320) : "";
+    const subject = typeof req.body?.subject === "string" ? req.body.subject.trim().slice(0, 200) : "";
+    const message = typeof req.body?.message === "string" ? req.body.message.trim().slice(0, 4e3) : "";
+    const rawCategory = typeof req.body?.category === "string" ? req.body.category.trim() : "";
+    const category = validContactCategories.has(rawCategory) ? rawCategory : void 0;
+    if (!name || !VALID_EMAIL_RE.test(email) || !subject || !message) {
+      res.status(400).json({
+        ok: false,
+        error: "Valid name, email address, subject, and message are required."
+      });
+      return;
+    }
+    const state = getRuntimeState();
+    const entry = {
+      id: `cnt_${Date.now()}_${crypto8.randomBytes(4).toString("hex")}`,
+      name,
+      email,
+      ...category ? { category } : {},
+      subject,
+      message,
+      status: "new",
+      createdAt: (/* @__PURE__ */ new Date()).toISOString()
+    };
+    state.contactSubmissions.unshift(entry);
+    if (state.contactSubmissions.length > 500) {
+      state.contactSubmissions = state.contactSubmissions.slice(0, 500);
+    }
+    persistRuntimeState();
+    res.status(201).json({ ok: true, id: entry.id, submission: entry });
   });
   router.post("/coupons/validate", requireAuth, (req, res) => {
     const code = typeof req.body?.code === "string" ? req.body.code.trim().toUpperCase() : "";
@@ -5297,38 +8946,48 @@ function createAdminAndPlatformRouter() {
       return;
     }
     const rawBody = typeof req.rawBody === "string" ? req.rawBody : JSON.stringify(req.body ?? {});
-    const expectedSig = crypto5.createHmac("sha256", secret).update(rawBody).digest("hex");
+    const expectedSig = crypto8.createHmac("sha256", secret).update(rawBody).digest("hex");
     const providedBuf = Buffer.from(signature.trim());
     const expectedBuf = Buffer.from(expectedSig);
-    if (providedBuf.length !== expectedBuf.length || !crypto5.timingSafeEqual(providedBuf, expectedBuf)) {
+    if (providedBuf.length !== expectedBuf.length || !crypto8.timingSafeEqual(providedBuf, expectedBuf)) {
       logger.warn("Rejected Razorpay webhook with invalid HMAC signature");
       res.status(401).json({ ok: false, error: "Invalid webhook signature." });
       return;
     }
     const eventIdHeader = req.headers["x-razorpay-event-id"];
-    const eventId = typeof eventIdHeader === "string" && eventIdHeader.trim() ? eventIdHeader.trim() : crypto5.createHash("sha256").update(rawBody).digest("hex");
+    const eventId = typeof eventIdHeader === "string" && eventIdHeader.trim() ? eventIdHeader.trim() : crypto8.createHash("sha256").update(rawBody).digest("hex");
     if (!recordProcessedWebhookEvent(eventId)) {
       res.json({ ok: true, idempotentDuplicate: true, eventId });
       return;
     }
     const eventType = typeof req.body?.event === "string" ? req.body.event : "unknown";
-    logger.info("Verified Razorpay webhook event processed", { eventId, eventType });
-    res.json({ ok: true, verified: true, eventId, eventType });
+    const outcome = processVerifiedRazorpayWebhookEvent(req.body ?? {});
+    logger.info("Verified Razorpay webhook event processed", {
+      eventId,
+      eventType,
+      handled: outcome.handled,
+      action: outcome.action
+    });
+    res.json({ ok: true, verified: true, eventId, eventType, ...outcome });
   });
   router.get("/admin/auth/status", requireAuth, (req, res, next) => {
     try {
       const user = req.user;
       const email = (user.email || "").toLowerCase();
       const record = resolveAdminRoleRecord(user.uid, email);
-      const pendingInvite = pendingServerInvites.get(email);
+      const pendingInvite = getRuntimeState().adminInvites.find(
+        (i) => i.email.toLowerCase() === email && i.status === "pending"
+      );
       const authorized = Boolean(record && record.status === "active" || pendingInvite);
       const role = record?.role ?? pendingInvite?.role ?? null;
+      const cmsPermissions = role ? resolveEffectiveCmsPermissions(role, record?.cmsPermissions ?? pendingInvite?.cmsPermissions) : [];
       res.json({
         ok: true,
         authorized,
         uid: user.uid,
         email,
         role,
+        cmsPermissions,
         accountStatus: record?.status ?? (pendingInvite ? "active" : "unauthorized"),
         passcodeConfigured: isPasscodeConfigured(),
         isRootSuperAdmin: email === ROOT_SUPER_ADMIN_EMAIL,
@@ -5350,7 +9009,10 @@ function createAdminAndPlatformRouter() {
       const rememberMe = Boolean(req.body?.rememberMe);
       const ip = getClientIp(req);
       const ua = getClientUserAgent(req);
-      const invite = pendingServerInvites.get(email);
+      const state = getRuntimeState();
+      const invite = state.adminInvites.find(
+        (i) => i.email.toLowerCase() === email && i.status === "pending"
+      );
       if (invite && !resolveAdminRoleRecord(user.uid, email)) {
         upsertAdminDirectoryEntry({
           uid: user.uid,
@@ -5358,9 +9020,12 @@ function createAdminAndPlatformRouter() {
           displayName: invite.displayName || user.name || email.split("@")[0],
           role: invite.role,
           status: "active",
-          assignedUserIds: invite.assignedUserIds
+          assignedUserIds: invite.assignedUserIds,
+          ...invite.cmsPermissions ? { cmsPermissions: invite.cmsPermissions } : {}
         });
-        pendingServerInvites.delete(email);
+        invite.status = "claimed";
+        invite.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+        persistRuntimeState();
       }
       const result = authenticateAdminLogin({
         uid: user.uid,
@@ -5422,11 +9087,13 @@ function createAdminAndPlatformRouter() {
         ip,
         userAgent: ua
       });
+      const activeAdminRec = resolveAdminRoleRecord(user.uid, email);
       res.json({
         ok: true,
         authenticated: true,
         sessionToken: result.sessionToken,
         role: result.role,
+        cmsPermissions: resolveEffectiveCmsPermissions(result.role, activeAdminRec?.cmsPermissions),
         email,
         uid: user.uid,
         displayName: user.name || email.split("@")[0],
@@ -5523,6 +9190,7 @@ function createAdminAndPlatformRouter() {
       const role = req.body?.role;
       const status = req.body?.status === "suspended" ? "suspended" : "active";
       const assignedUserIds = Array.isArray(req.body?.assignedUserIds) ? req.body.assignedUserIds.filter((v) => typeof v === "string") : [];
+      const cmsPermissions = sanitizeCmsPermissions(req.body?.cmsPermissions);
       if (!uid) {
         res.status(400).json({ ok: false, error: "Admin UID is required." });
         return;
@@ -5546,7 +9214,8 @@ function createAdminAndPlatformRouter() {
         displayName,
         role,
         status,
-        assignedUserIds: assignedUserIds.slice(0, 100)
+        assignedUserIds: assignedUserIds.slice(0, 100),
+        cmsPermissions: resolveEffectiveCmsPermissions(role, cmsPermissions)
       });
       res.json({ ok: true });
     }
@@ -5557,31 +9226,87 @@ function createAdminAndPlatformRouter() {
     requireAdminRole(["super_admin"]),
     (req, res) => {
       const action = typeof req.body?.action === "string" ? req.body.action : "upsert";
+      const inviteId = typeof req.body?.id === "string" ? req.body.id.trim() : "";
       const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase() : "";
-      const displayName = typeof req.body?.displayName === "string" ? req.body.displayName.trim() : "Administrator";
+      const displayName = typeof req.body?.displayName === "string" ? req.body.displayName.trim().slice(0, 120) : "Administrator";
       const role = req.body?.role;
       const assignedUserIds = Array.isArray(req.body?.assignedUserIds) ? req.body.assignedUserIds.filter((v) => typeof v === "string") : [];
-      if (!email) {
-        res.status(400).json({ ok: false, error: "Invite email is required." });
+      const cmsPermissions = sanitizeCmsPermissions(req.body?.cmsPermissions);
+      const state = getRuntimeState();
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      if (action === "revoke") {
+        const target = state.adminInvites.find(
+          (i) => inviteId && i.id === inviteId || email && i.email.toLowerCase() === email
+        );
+        if (!target) {
+          res.status(404).json({ ok: false, error: "Admin invite not found." });
+          return;
+        }
+        target.status = "revoked";
+        target.updatedAt = nowIso;
+        appendServerAuditLog({
+          actorUid: req.user.uid,
+          actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+          actorRole: "super_admin",
+          action: "admin_invite.revoked",
+          targetType: "adminInvite",
+          targetId: target.id,
+          summary: `Revoked administrator invitation for ${target.email}.`
+        });
+        persistRuntimeState();
+        res.json({ ok: true, invite: target });
         return;
       }
-      if (action === "revoke") {
-        pendingServerInvites.delete(email);
-        res.json({ ok: true });
+      if (!email || !VALID_EMAIL_RE.test(email)) {
+        res.status(400).json({ ok: false, error: "Valid invite email is required." });
         return;
       }
       if (!["super_admin", "admin", "support_admin"].includes(role)) {
         res.status(400).json({ ok: false, error: "Invalid admin role." });
         return;
       }
-      pendingServerInvites.set(email, {
+      const effectivePerms = resolveEffectiveCmsPermissions(role, cmsPermissions);
+      const existing = state.adminInvites.find(
+        (i) => i.email.toLowerCase() === email && i.status === "pending"
+      );
+      if (existing) {
+        existing.displayName = displayName || existing.displayName;
+        existing.role = role;
+        existing.assignedUserIds = assignedUserIds.slice(0, 100);
+        existing.cmsPermissions = effectivePerms;
+        existing.updatedAt = nowIso;
+        persistRuntimeState();
+        res.json({ ok: true, invite: existing });
+        return;
+      }
+      const record = {
+        id: inviteId || `inv_${Date.now()}_${crypto8.randomBytes(4).toString("hex")}`,
         email,
         displayName,
         role,
         assignedUserIds: assignedUserIds.slice(0, 100),
-        createdAt: (/* @__PURE__ */ new Date()).toISOString()
+        cmsPermissions: effectivePerms,
+        status: "pending",
+        invitedByUid: req.user.uid,
+        invitedByEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        createdAt: nowIso,
+        updatedAt: nowIso
+      };
+      state.adminInvites.unshift(record);
+      if (state.adminInvites.length > 200) {
+        state.adminInvites = state.adminInvites.slice(0, 200);
+      }
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        actorRole: "super_admin",
+        action: "admin_invite.created",
+        targetType: "adminInvite",
+        targetId: record.id,
+        summary: `Invited ${email} as ${role}.`
       });
-      res.json({ ok: true });
+      persistRuntimeState();
+      res.json({ ok: true, invite: record });
     }
   );
   router.get(
@@ -5662,15 +9387,21 @@ function createAdminAndPlatformRouter() {
     (req, res) => {
       const role = req.adminSession.role;
       const callerRecord = resolveAdminRoleRecord(req.user.uid, req.user.email);
-      const all = getAllAuthAccounts().map((acc) => ({
-        uid: acc.uid,
-        email: acc.email,
-        displayName: acc.displayName,
-        status: getEffectiveAccountStatus(acc.uid, acc),
-        emailVerified: acc.emailVerified,
-        createdAt: acc.createdAt,
-        updatedAt: acc.updatedAt
-      }));
+      const state = getRuntimeState();
+      const all = getAllAuthAccounts().map((acc) => {
+        const meta = state.customerMetadata[acc.uid];
+        return {
+          uid: acc.uid,
+          email: acc.email,
+          displayName: acc.displayName,
+          status: getEffectiveAccountStatus(acc.uid, acc),
+          emailVerified: acc.emailVerified,
+          ...meta?.internalNotes ? { internalNotes: meta.internalNotes } : {},
+          ...meta?.assignedAdminId ? { assignedAdminId: meta.assignedAdminId } : {},
+          createdAt: acc.createdAt,
+          updatedAt: acc.updatedAt
+        };
+      });
       if (role === "admin") {
         const allowed = new Set(callerRecord?.assignedUserIds ?? []);
         res.json({ ok: true, users: all.filter((u) => allowed.has(u.uid)) });
@@ -5727,7 +9458,7 @@ function createAdminAndPlatformRouter() {
       const nextMap = {};
       for (const p of plans) {
         if (p && typeof p.id === "string") {
-          nextMap[p.id] = p;
+          nextMap[p.id] = resolvePlanDefaults(p);
         }
       }
       state.plans = nextMap;
@@ -5741,10 +9472,10 @@ function createAdminAndPlatformRouter() {
     requireAdminRole(["super_admin", "admin"]),
     (req, res) => {
       const userId = typeof req.body?.userId === "string" ? req.body.userId.trim() : "";
+      const userEmail = typeof req.body?.userEmail === "string" ? req.body.userEmail.trim() : void 0;
       const planId = typeof req.body?.planId === "string" ? req.body.planId.trim() : "";
-      const planName = typeof req.body?.planName === "string" ? req.body.planName.trim() : "";
       const status = req.body?.status;
-      const renewalDate = typeof req.body?.renewalDate === "string" ? req.body.renewalDate : "";
+      const renewalDate = typeof req.body?.renewalDate === "string" ? req.body.renewalDate : void 0;
       if (!userId || !planId || !status) {
         res.status(400).json({ ok: false, error: "userId, planId, and status are required." });
         return;
@@ -5759,10 +9490,26 @@ function createAdminAndPlatformRouter() {
           return;
         }
       }
-      const state = getRuntimeState();
-      state.userSubscriptions[userId] = { planId, planName, status, renewalDate };
-      persistRuntimeState();
-      res.json({ ok: true });
+      if (typeof req.body?.plan === "object" && req.body.plan) {
+        upsertServerPlan(req.body.plan);
+      }
+      const result = assignSubscriptionByAdmin({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || "admin@meshpilot.io",
+        actorRole: req.adminSession.role,
+        targetUserId: userId,
+        targetUserEmail: userEmail,
+        actionType: "assign",
+        planId,
+        billingCycle: req.body?.billingCycle === "monthly" || req.body?.billingCycle === "annual" ? req.body.billingCycle : "manual",
+        startDate: typeof req.body?.startDate === "string" ? req.body.startDate : void 0,
+        expiryDate: renewalDate,
+        status,
+        autoRenew: typeof req.body?.autoRenew === "boolean" ? req.body.autoRenew : false,
+        reason: typeof req.body?.reason === "string" && req.body.reason.trim() ? req.body.reason.trim() : "Synced via Admin Console",
+        adminNotes: typeof req.body?.notes === "string" ? req.body.notes : void 0
+      });
+      res.json({ ok: true, subscription: result.subscription });
     }
   );
   router.post(
@@ -5797,6 +9544,56 @@ function createAdminAndPlatformRouter() {
     requireAdminRole(["super_admin"]),
     (req, res) => {
       const body = req.body ?? {};
+      let maintenanceStartAtPatch = {};
+      if (typeof body.maintenanceStartAt === "string") {
+        const raw = body.maintenanceStartAt.trim().slice(0, 64);
+        if (raw && Number.isNaN(Date.parse(raw))) {
+          res.status(400).json({ ok: false, error: "Invalid maintenance start date/time." });
+          return;
+        }
+        maintenanceStartAtPatch = {
+          maintenanceStartAt: raw ? new Date(Date.parse(raw)).toISOString() : ""
+        };
+      }
+      let maintenanceEndAtPatch = {};
+      if (typeof body.maintenanceEndAt === "string") {
+        const raw = body.maintenanceEndAt.trim().slice(0, 64);
+        if (raw && Number.isNaN(Date.parse(raw))) {
+          res.status(400).json({ ok: false, error: "Invalid expected completion date/time." });
+          return;
+        }
+        maintenanceEndAtPatch = {
+          maintenanceEndAt: raw ? new Date(Date.parse(raw)).toISOString() : ""
+        };
+      }
+      let maintenanceSupportUrlPatch = {};
+      if (typeof body.maintenanceSupportUrl === "string") {
+        const raw = body.maintenanceSupportUrl.trim();
+        if (!raw) {
+          maintenanceSupportUrlPatch = { maintenanceSupportUrl: "" };
+        } else {
+          const sanitized = sanitizeMaintenanceSupportUrl(raw);
+          if (!sanitized) {
+            res.status(400).json({
+              ok: false,
+              error: "Maintenance support link must be an internal path (/contact), mailto:, or http(s):// URL."
+            });
+            return;
+          }
+          maintenanceSupportUrlPatch = { maintenanceSupportUrl: sanitized };
+        }
+      }
+      let maintenanceProgressPatch = {};
+      if (body.maintenanceProgressPercent === null || body.maintenanceProgressPercent === "") {
+        maintenanceProgressPatch = { maintenanceProgressPercent: null };
+      } else if (typeof body.maintenanceProgressPercent === "number" && Number.isFinite(body.maintenanceProgressPercent)) {
+        maintenanceProgressPatch = {
+          maintenanceProgressPercent: Math.max(
+            0,
+            Math.min(100, Math.round(body.maintenanceProgressPercent))
+          )
+        };
+      }
       const updated = updateSystemSettingsRuntime(
         {
           ...typeof body.platformName === "string" ? { platformName: body.platformName.slice(0, 64) } : {},
@@ -5804,7 +9601,20 @@ function createAdminAndPlatformRouter() {
           ...typeof body.brandTagline === "string" ? { brandTagline: body.brandTagline.slice(0, 160) } : {},
           ...typeof body.registrationEnabled === "boolean" ? { registrationEnabled: body.registrationEnabled } : {},
           ...typeof body.maintenanceMode === "boolean" ? { maintenanceMode: body.maintenanceMode } : {},
+          ...typeof body.maintenanceHeading === "string" ? { maintenanceHeading: body.maintenanceHeading.trim().slice(0, 160) } : {},
           ...typeof body.maintenanceMessage === "string" ? { maintenanceMessage: body.maintenanceMessage.slice(0, 500) } : {},
+          ...typeof body.maintenanceReason === "string" ? { maintenanceReason: body.maintenanceReason.trim().slice(0, 500) } : {},
+          ...maintenanceStartAtPatch,
+          ...maintenanceEndAtPatch,
+          ...typeof body.maintenanceLatestUpdate === "string" ? { maintenanceLatestUpdate: body.maintenanceLatestUpdate.trim().slice(0, 1e3) } : {},
+          ...maintenanceProgressPatch,
+          ...typeof body.maintenanceRetryLater === "boolean" ? { maintenanceRetryLater: body.maintenanceRetryLater } : {},
+          ...maintenanceSupportUrlPatch,
+          ...body.maintenanceServiceStatuses && typeof body.maintenanceServiceStatuses === "object" ? {
+            maintenanceServiceStatuses: sanitizeMaintenanceServiceStatuses(
+              body.maintenanceServiceStatuses
+            )
+          } : {},
           ...typeof body.enforceEmailVerification === "boolean" ? { enforceEmailVerification: body.enforceEmailVerification } : {},
           ...typeof body.requireAdmin2FA === "boolean" ? { requireAdmin2FA: body.requireAdmin2FA } : {},
           ...typeof body.sessionTimeoutMinutes === "number" ? { sessionTimeoutMinutes: Math.max(5, Math.min(1440, Math.round(body.sessionTimeoutMinutes))) } : {},
@@ -5984,14 +9794,740 @@ function createAdminAndPlatformRouter() {
       }
     }
   );
+  router.get(
+    "/admin/workspace/overview",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    (req, res) => {
+      const role = req.adminSession.role;
+      const callerRecord = resolveAdminRoleRecord(req.user.uid, req.user.email);
+      const allowedSet = new Set(callerRecord?.assignedUserIds ?? []);
+      const state = getRuntimeState();
+      const adminMap = /* @__PURE__ */ new Map();
+      for (const entry of Object.values(state.adminDirectory)) {
+        adminMap.set(entry.uid, {
+          uid: entry.uid,
+          email: entry.email,
+          displayName: entry.displayName,
+          role: entry.role,
+          status: entry.status,
+          assignedUserIds: entry.assignedUserIds ?? [],
+          cmsPermissions: resolveEffectiveCmsPermissions(entry.role, entry.cmsPermissions),
+          twoFactorEnabled: isAdminTotpEnabled(entry.uid),
+          createdAt: "",
+          updatedAt: ""
+        });
+      }
+      if ((req.user.email || "").toLowerCase() === ROOT_SUPER_ADMIN_EMAIL && !adminMap.has(req.user.uid)) {
+        adminMap.set(req.user.uid, {
+          uid: req.user.uid,
+          email: ROOT_SUPER_ADMIN_EMAIL,
+          displayName: req.user.name || "Root Super Admin",
+          role: "super_admin",
+          status: "active",
+          assignedUserIds: callerRecord?.assignedUserIds ?? [],
+          cmsPermissions: resolveEffectiveCmsPermissions("super_admin"),
+          twoFactorEnabled: isAdminTotpEnabled(req.user.uid),
+          createdAt: "",
+          updatedAt: ""
+        });
+      }
+      const admins = Array.from(adminMap.values());
+      const usageByUser = /* @__PURE__ */ new Map();
+      for (const uRec of Object.values(state.usageRecords)) {
+        const existing = usageByUser.get(uRec.userId);
+        if (!existing) {
+          usageByUser.set(uRec.userId, {
+            userId: uRec.userId,
+            totalScans: uRec.totalScans,
+            totalCreditsUsed: uRec.totalScans,
+            lastTool: "dns",
+            updatedAt: uRec.updatedAt
+          });
+        } else {
+          existing.totalScans += uRec.totalScans;
+          existing.totalCreditsUsed += uRec.totalScans;
+        }
+      }
+      for (const log of state.apiUsageLogs) {
+        const current = usageByUser.get(log.userId) ?? {
+          userId: log.userId,
+          totalScans: 0,
+          totalCreditsUsed: 0,
+          lastTool: log.tool,
+          updatedAt: log.createdAt
+        };
+        if (current.lastCreditsRemaining === void 0 && typeof log.creditsRemaining === "number") {
+          current.lastCreditsRemaining = log.creditsRemaining;
+          current.lastTool = log.tool;
+          current.updatedAt = log.createdAt;
+        }
+        usageByUser.set(log.userId, current);
+      }
+      const allScans = getAllCookieScansAdmin();
+      const allReports = getAllCookieReportsAdmin();
+      const allWebsites = Object.values(state.monitoredWebsites).flat();
+      const allApiUsageSummaries = Array.from(usageByUser.values());
+      const scans = role === "super_admin" ? allScans : role === "admin" ? allScans.filter((s) => allowedSet.has(s.userId)) : [];
+      const reports = role === "super_admin" ? allReports : role === "admin" ? allReports.filter((r) => allowedSet.has(r.userId)) : [];
+      const websites = role === "super_admin" ? allWebsites : role === "admin" ? allWebsites.filter((w) => allowedSet.has(w.userId)) : [];
+      const notificationLogs = role === "super_admin" ? state.notificationLogs : role === "admin" ? state.notificationLogs.filter((n) => allowedSet.has(n.userId)) : [];
+      const apiUsageSummaries = role === "super_admin" ? allApiUsageSummaries : role === "admin" ? allApiUsageSummaries.filter((u) => allowedSet.has(u.userId)) : [];
+      res.json({
+        ok: true,
+        admins,
+        invites: role === "super_admin" ? state.adminInvites : [],
+        scans,
+        reports,
+        websites,
+        notificationLogs,
+        apiUsageSummaries,
+        coupons: role === "super_admin" ? Object.values(state.coupons) : [],
+        couponRedemptions: role === "super_admin" ? state.couponRedemptions : [],
+        tickets: state.supportTickets,
+        inquiries: state.contactSubmissions,
+        announcements: state.announcements,
+        auditLogs: role === "super_admin" ? state.adminAuditLogs : []
+      });
+    }
+  );
+  router.post(
+    "/admin/audit-logs",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    (req, res) => {
+      const action = typeof req.body?.action === "string" ? req.body.action.trim().slice(0, 120) : "";
+      const targetType = typeof req.body?.targetType === "string" ? req.body.targetType.trim().slice(0, 80) : "";
+      const targetId = typeof req.body?.targetId === "string" ? req.body.targetId.trim().slice(0, 120) : "";
+      const summary = typeof req.body?.summary === "string" ? req.body.summary.trim().slice(0, 500) : "";
+      const metadata = req.body?.metadata && typeof req.body.metadata === "object" ? req.body.metadata : void 0;
+      if (!action || !targetType || !summary) {
+        res.status(400).json({ ok: false, error: "action, targetType, and summary are required." });
+        return;
+      }
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || "admin@meshpilot.io",
+        actorRole: req.adminSession.role,
+        action,
+        targetType,
+        targetId: targetId || "global",
+        summary,
+        metadata
+      });
+      persistRuntimeState();
+      res.json({ ok: true });
+    }
+  );
+  router.patch(
+    "/admin/users/:uid/profile",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin"]),
+    (req, res) => {
+      const targetUid = String(req.params.uid || "").trim();
+      if (!targetUid) {
+        res.status(400).json({ ok: false, error: "User UID is required." });
+        return;
+      }
+      if (req.adminSession.role === "admin") {
+        const caller = resolveAdminRoleRecord(req.user.uid, req.user.email);
+        if (!caller || !caller.assignedUserIds.includes(targetUid)) {
+          res.status(403).json({
+            ok: false,
+            error: "Admins may only update notes for assigned customers."
+          });
+          return;
+        }
+      }
+      const state = getRuntimeState();
+      const current = state.customerMetadata[targetUid] ?? {};
+      if (typeof req.body?.internalNotes === "string") {
+        current.internalNotes = req.body.internalNotes.slice(0, 2e3);
+      }
+      if (req.adminSession.role === "super_admin" && typeof req.body?.assignedAdminId === "string") {
+        current.assignedAdminId = req.body.assignedAdminId.trim().slice(0, 128);
+      }
+      current.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      state.customerMetadata[targetUid] = current;
+      persistRuntimeState();
+      res.json({ ok: true, metadata: current });
+    }
+  );
+  router.post(
+    "/admin/payments/:txId/refund",
+    requireAuth,
+    requireAdminRole(["super_admin"]),
+    (req, res, next) => {
+      try {
+        const txId = String(req.params.txId || "").trim();
+        const refundAmountInr = Number(req.body?.refundAmountInr ?? 0);
+        const refundReason = typeof req.body?.refundReason === "string" ? req.body.refundReason : "";
+        const result = recordAdminPaymentRefundOnServer({
+          txId,
+          refundAmountInr,
+          refundReason,
+          actorUid: req.user.uid,
+          actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+          actorRole: "super_admin"
+        });
+        res.json({ ok: true, ...result });
+      } catch (err) {
+        if (err instanceof SubscriptionPolicyError) {
+          res.status(err.statusCode).json({ ok: false, code: err.code, error: err.message });
+          return;
+        }
+        next(err);
+      }
+    }
+  );
+  router.delete(
+    "/admin/scans/:scanId",
+    requireAuth,
+    requireAdminRole(["super_admin"]),
+    (req, res) => {
+      const scanId = String(req.params.scanId || "").trim();
+      if (!scanId) {
+        res.status(400).json({ ok: false, error: "scanId is required." });
+        return;
+      }
+      const deleted = deleteCookieScanAdmin(scanId);
+      if (deleted) {
+        appendServerAuditLog({
+          actorUid: req.user.uid,
+          actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+          actorRole: "super_admin",
+          action: "scan.deleted",
+          targetType: "scan",
+          targetId: scanId,
+          summary: `Deleted scan record ${scanId}.`
+        });
+        persistRuntimeState();
+      }
+      res.json({ ok: true, deleted });
+    }
+  );
+  router.delete(
+    "/admin/reports/:reportId",
+    requireAuth,
+    requireAdminRole(["super_admin"]),
+    (req, res) => {
+      const reportId = String(req.params.reportId || "").trim();
+      if (!reportId) {
+        res.status(400).json({ ok: false, error: "reportId is required." });
+        return;
+      }
+      const deleted = deleteCookieReportAdmin(reportId);
+      if (deleted) {
+        appendServerAuditLog({
+          actorUid: req.user.uid,
+          actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+          actorRole: "super_admin",
+          action: "report.deleted",
+          targetType: "report",
+          targetId: reportId,
+          summary: `Deleted report artifact ${reportId}.`
+        });
+        persistRuntimeState();
+      }
+      res.json({ ok: true, deleted });
+    }
+  );
+  router.patch(
+    "/admin/websites/:siteId",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin"]),
+    (req, res) => {
+      const siteId = String(req.params.siteId || "").trim();
+      const state = getRuntimeState();
+      let foundSite = null;
+      for (const list of Object.values(state.monitoredWebsites)) {
+        const match = list.find((s) => s.id === siteId);
+        if (match) {
+          foundSite = match;
+          break;
+        }
+      }
+      if (!foundSite) {
+        res.status(404).json({ ok: false, error: "Monitored website not found." });
+        return;
+      }
+      if (req.adminSession.role === "admin") {
+        const caller = resolveAdminRoleRecord(req.user.uid, req.user.email);
+        if (!caller || !caller.assignedUserIds.includes(foundSite.userId)) {
+          res.status(403).json({
+            ok: false,
+            error: "Admins may only update monitored websites for assigned users."
+          });
+          return;
+        }
+      }
+      const nextStatus = req.body?.status;
+      if (nextStatus === "active" || nextStatus === "paused" || nextStatus === "suspended") {
+        foundSite.status = nextStatus;
+      }
+      const nextFreq = req.body?.scheduleFrequency;
+      if (nextFreq === "manual" || nextFreq === "hourly" || nextFreq === "daily" || nextFreq === "weekly") {
+        foundSite.scheduleFrequency = nextFreq;
+      }
+      foundSite.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || "admin@meshpilot.io",
+        actorRole: req.adminSession.role,
+        action: "website.updated",
+        targetType: "monitoredWebsite",
+        targetId: foundSite.id,
+        summary: `Updated monitored website ${foundSite.domain} (status: ${foundSite.status}, schedule: ${foundSite.scheduleFrequency}).`
+      });
+      persistRuntimeState();
+      res.json({ ok: true, website: foundSite });
+    }
+  );
+  router.post(
+    "/admin/coupons",
+    requireAuth,
+    requireAdminRole(["super_admin"]),
+    (req, res) => {
+      const body = req.body ?? {};
+      const code = typeof body.code === "string" ? body.code.trim().toUpperCase().slice(0, 40) : "";
+      const discountType = body.discountType === "fixed" ? "fixed" : "percentage";
+      const discountValue = Number(body.discountValue ?? 0);
+      const minPurchaseInr = Math.max(0, Number(body.minPurchaseInr ?? 0) || 0);
+      const maxRedemptions = Math.max(1, Math.round(Number(body.maxRedemptions ?? 100) || 100));
+      const expiresAt = typeof body.expiresAt === "string" ? body.expiresAt.trim() : "";
+      if (!code || !Number.isFinite(discountValue) || discountValue <= 0) {
+        res.status(400).json({ ok: false, error: "Valid coupon code and positive discount value are required." });
+        return;
+      }
+      if (discountType === "percentage" && discountValue > 90) {
+        res.status(400).json({ ok: false, error: "Percentage discount cannot exceed 90%." });
+        return;
+      }
+      const state = getRuntimeState();
+      const id = typeof body.id === "string" && body.id.trim() ? body.id.trim() : `cpn_${Date.now()}_${crypto8.randomBytes(3).toString("hex")}`;
+      const existing = state.coupons[id];
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const record = {
+        id,
+        code,
+        discountType,
+        discountValue,
+        minPurchaseInr,
+        maxRedemptions,
+        redemptionCount: existing?.redemptionCount ?? Number(body.redemptionCount ?? 0) ?? 0,
+        applicablePlanIds: Array.isArray(body.applicablePlanIds) ? body.applicablePlanIds.filter((v) => typeof v === "string") : [],
+        expiresAt,
+        active: typeof body.active === "boolean" ? body.active : existing?.active ?? true,
+        createdByUid: existing?.createdByUid ?? req.user.uid,
+        createdAt: existing?.createdAt ?? nowIso,
+        updatedAt: nowIso
+      };
+      state.coupons[id] = record;
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        actorRole: "super_admin",
+        action: existing ? "coupon.updated" : "coupon.created",
+        targetType: "coupon",
+        targetId: record.id,
+        summary: `${existing ? "Updated" : "Created"} coupon ${record.code} (active: ${record.active}).`
+      });
+      persistRuntimeState();
+      res.json({ ok: true, coupon: record });
+    }
+  );
+  router.delete(
+    "/admin/coupons/:couponId",
+    requireAuth,
+    requireAdminRole(["super_admin"]),
+    (req, res) => {
+      const couponId = String(req.params.couponId || "").trim();
+      const state = getRuntimeState();
+      const existing = state.coupons[couponId];
+      if (!existing) {
+        res.status(404).json({ ok: false, error: "Coupon not found." });
+        return;
+      }
+      delete state.coupons[couponId];
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        actorRole: "super_admin",
+        action: "coupon.deleted",
+        targetType: "coupon",
+        targetId: couponId,
+        summary: `Deleted coupon ${existing.code}.`
+      });
+      persistRuntimeState();
+      res.json({ ok: true });
+    }
+  );
+  router.post(
+    "/admin/announcements",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    (req, res) => {
+      const body = req.body ?? {};
+      const title = typeof body.title === "string" ? body.title.trim().slice(0, 160) : "";
+      const message = typeof body.message === "string" ? body.message.trim().slice(0, 2e3) : "";
+      const severity = body.severity === "warning" || body.severity === "critical" ? body.severity : "info";
+      const targetType = body.targetType === "plans" || body.targetType === "users" ? body.targetType : "all";
+      const status = body.status === "draft" || body.status === "scheduled" || body.status === "published" || body.status === "expired" ? body.status : "published";
+      if (!title || !message) {
+        res.status(400).json({ ok: false, error: "Announcement title and message are required." });
+        return;
+      }
+      const state = getRuntimeState();
+      const id = typeof body.id === "string" && body.id.trim() ? body.id.trim() : `ann_${Date.now()}_${crypto8.randomBytes(3).toString("hex")}`;
+      const existingIdx = state.announcements.findIndex((a) => a.id === id);
+      const existing = existingIdx >= 0 ? state.announcements[existingIdx] : void 0;
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const record = {
+        id,
+        title,
+        message,
+        severity,
+        targetType,
+        targetPlanIds: Array.isArray(body.targetPlanIds) ? body.targetPlanIds.filter((v) => typeof v === "string") : [],
+        targetUserIds: Array.isArray(body.targetUserIds) ? body.targetUserIds.filter((v) => typeof v === "string") : [],
+        ...typeof body.scheduledAt === "string" && body.scheduledAt ? { scheduledAt: body.scheduledAt } : {},
+        ...typeof body.expiresAt === "string" && body.expiresAt ? { expiresAt: body.expiresAt } : {},
+        status,
+        createdByUid: existing?.createdByUid ?? req.user.uid,
+        createdByEmail: existing?.createdByEmail ?? (req.user.email || "admin@meshpilot.io"),
+        createdAt: existing?.createdAt ?? nowIso,
+        updatedAt: nowIso
+      };
+      if (existingIdx >= 0) {
+        state.announcements[existingIdx] = record;
+      } else {
+        state.announcements.unshift(record);
+        if (state.announcements.length > 200) {
+          state.announcements = state.announcements.slice(0, 200);
+        }
+      }
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || "admin@meshpilot.io",
+        actorRole: req.adminSession.role,
+        action: existing ? "announcement.updated" : "announcement.created",
+        targetType: "announcement",
+        targetId: record.id,
+        summary: `${existing ? "Updated" : "Published"} announcement "${record.title}" (${record.status}).`
+      });
+      persistRuntimeState();
+      res.json({ ok: true, announcement: record });
+    }
+  );
+  router.delete(
+    "/admin/announcements/:id",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    (req, res) => {
+      const id = String(req.params.id || "").trim();
+      const state = getRuntimeState();
+      const existing = state.announcements.find((a) => a.id === id);
+      if (!existing) {
+        res.status(404).json({ ok: false, error: "Announcement not found." });
+        return;
+      }
+      state.announcements = state.announcements.filter((a) => a.id !== id);
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || "admin@meshpilot.io",
+        actorRole: req.adminSession.role,
+        action: "announcement.deleted",
+        targetType: "announcement",
+        targetId: id,
+        summary: `Deleted announcement "${existing.title}".`
+      });
+      persistRuntimeState();
+      res.json({ ok: true });
+    }
+  );
+  router.patch(
+    "/admin/contact/:id",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    (req, res) => {
+      const id = String(req.params.id || "").trim();
+      const nextStatus = req.body?.status === "reviewed" ? "reviewed" : req.body?.status === "new" ? "new" : null;
+      if (!nextStatus) {
+        res.status(400).json({ ok: false, error: 'Valid inquiry status ("new" | "reviewed") is required.' });
+        return;
+      }
+      const state = getRuntimeState();
+      const item = state.contactSubmissions.find((c) => c.id === id);
+      if (!item) {
+        res.status(404).json({ ok: false, error: "Contact submission not found." });
+        return;
+      }
+      item.status = nextStatus;
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || "admin@meshpilot.io",
+        actorRole: req.adminSession.role,
+        action: "contact_inquiry.updated",
+        targetType: "contactSubmission",
+        targetId: item.id,
+        summary: `Marked contact inquiry "${item.subject}" as ${nextStatus}.`
+      });
+      persistRuntimeState();
+      res.json({ ok: true, submission: item });
+    }
+  );
+  router.patch(
+    "/admin/tickets/:ticketId",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    (req, res) => {
+      const ticketId = String(req.params.ticketId || "").trim();
+      const state = getRuntimeState();
+      const ticket = state.supportTickets.find((t) => t.id === ticketId);
+      if (!ticket) {
+        res.status(404).json({ ok: false, error: "Support ticket not found." });
+        return;
+      }
+      if (typeof req.body?.status === "string" && VALID_TICKET_STATUSES.has(req.body.status)) {
+        ticket.status = req.body.status;
+      }
+      if (typeof req.body?.priority === "string" && VALID_TICKET_PRIORITIES.has(req.body.priority)) {
+        ticket.priority = req.body.priority;
+      }
+      if (typeof req.body?.assignedAdminUid === "string") {
+        ticket.assignedAdminUid = req.body.assignedAdminUid.trim() || void 0;
+      }
+      if (typeof req.body?.assignedAdminEmail === "string") {
+        ticket.assignedAdminEmail = req.body.assignedAdminEmail.trim() || void 0;
+      }
+      if (typeof req.body?.internalNotes === "string") {
+        ticket.internalNotes = req.body.internalNotes.slice(0, 2e3);
+      }
+      ticket.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || "admin@meshpilot.io",
+        actorRole: req.adminSession.role,
+        action: "ticket.updated",
+        targetType: "supportTicket",
+        targetId: ticket.id,
+        summary: `Updated ticket "${ticket.subject}" (status: ${ticket.status}, priority: ${ticket.priority}).`
+      });
+      persistRuntimeState();
+      res.json({ ok: true, ticket });
+    }
+  );
+  router.get(
+    "/admin/tickets/:ticketId/replies",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    (req, res) => {
+      const ticketId = String(req.params.ticketId || "").trim();
+      const state = getRuntimeState();
+      const ticket = state.supportTickets.find((t) => t.id === ticketId);
+      if (!ticket) {
+        res.status(404).json({ ok: false, error: "Support ticket not found." });
+        return;
+      }
+      res.json({ ok: true, replies: state.ticketReplies[ticketId] ?? [] });
+    }
+  );
+  router.post(
+    "/admin/tickets/:ticketId/replies",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    (req, res) => {
+      const ticketId = String(req.params.ticketId || "").trim();
+      const message = typeof req.body?.message === "string" ? req.body.message.trim().slice(0, 4e3) : "";
+      const isInternal = req.body?.isInternal === true;
+      const nextStatus = req.body?.nextStatus;
+      if (!message) {
+        res.status(400).json({ ok: false, error: "Reply message is required." });
+        return;
+      }
+      const state = getRuntimeState();
+      const ticket = state.supportTickets.find((t) => t.id === ticketId);
+      if (!ticket) {
+        res.status(404).json({ ok: false, error: "Support ticket not found." });
+        return;
+      }
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const reply = {
+        id: `rep_${Date.now()}_${crypto8.randomBytes(4).toString("hex")}`,
+        ticketId,
+        authorUid: req.user.uid,
+        authorEmail: req.user.email || "admin@meshpilot.io",
+        authorName: req.user.name || req.user.email || "Administrator",
+        authorRole: req.adminSession.role,
+        message,
+        isInternal,
+        createdAt: nowIso
+      };
+      if (!state.ticketReplies[ticketId]) {
+        state.ticketReplies[ticketId] = [];
+      }
+      state.ticketReplies[ticketId].push(reply);
+      ticket.lastReplyAt = nowIso;
+      ticket.updatedAt = nowIso;
+      if (typeof nextStatus === "string" && VALID_TICKET_STATUSES.has(nextStatus)) {
+        ticket.status = nextStatus;
+      }
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || "admin@meshpilot.io",
+        actorRole: req.adminSession.role,
+        action: isInternal ? "ticket.internal_note" : "ticket.replied",
+        targetType: "supportTicket",
+        targetId: ticketId,
+        summary: `${isInternal ? "Added internal note" : "Sent reply"} on ticket "${ticket.subject}".`
+      });
+      persistRuntimeState();
+      res.status(201).json({ ok: true, reply, ticket });
+    }
+  );
+  router.get("/user/tickets", requireAuth, (req, res) => {
+    const uid = req.user.uid;
+    const tickets = getRuntimeState().supportTickets.filter((t) => t.userId === uid);
+    res.json({ ok: true, tickets });
+  });
+  router.post("/user/tickets", requireAuth, (req, res) => {
+    const subject = typeof req.body?.subject === "string" ? req.body.subject.trim().slice(0, 200) : "";
+    const category = VALID_TICKET_CATEGORIES.has(req.body?.category) ? req.body.category : "Technical";
+    const priority = VALID_TICKET_PRIORITIES.has(req.body?.priority) ? req.body.priority : "Medium";
+    const description = typeof req.body?.description === "string" ? req.body.description.trim().slice(0, 4e3) : "";
+    if (!subject || !description) {
+      res.status(400).json({ ok: false, error: "Ticket subject and description are required." });
+      return;
+    }
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const state = getRuntimeState();
+    const ticket = {
+      id: `tkt_${Date.now()}_${crypto8.randomBytes(4).toString("hex")}`,
+      userId: req.user.uid,
+      userEmail: (req.user.email || "").toLowerCase(),
+      userName: req.user.name || req.user.email || "Customer",
+      subject,
+      category,
+      description,
+      status: "Open",
+      priority,
+      lastReplyAt: nowIso,
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+    state.supportTickets.unshift(ticket);
+    if (state.supportTickets.length > 500) {
+      state.supportTickets = state.supportTickets.slice(0, 500);
+    }
+    persistRuntimeState();
+    res.status(201).json({ ok: true, id: ticket.id, ticket });
+  });
+  router.patch("/user/tickets/:ticketId", requireAuth, (req, res) => {
+    const ticketId = String(req.params.ticketId || "").trim();
+    const state = getRuntimeState();
+    const ticket = state.supportTickets.find((t) => t.id === ticketId);
+    if (!ticket) {
+      res.status(404).json({ ok: false, error: "Support ticket not found." });
+      return;
+    }
+    if (ticket.userId !== req.user.uid) {
+      res.status(403).json({ ok: false, error: "Access denied to this support ticket." });
+      return;
+    }
+    const nextStatus = req.body?.status;
+    if (nextStatus !== "Open" && nextStatus !== "Closed") {
+      res.status(400).json({ ok: false, error: "Customers may only set ticket status to Open or Closed." });
+      return;
+    }
+    ticket.status = nextStatus;
+    ticket.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+    persistRuntimeState();
+    res.json({ ok: true, ticket });
+  });
+  router.get("/user/tickets/:ticketId/replies", requireAuth, (req, res) => {
+    const ticketId = String(req.params.ticketId || "").trim();
+    const state = getRuntimeState();
+    const ticket = state.supportTickets.find((t) => t.id === ticketId);
+    if (!ticket) {
+      res.status(404).json({ ok: false, error: "Support ticket not found." });
+      return;
+    }
+    if (ticket.userId !== req.user.uid) {
+      res.status(403).json({ ok: false, error: "Access denied to this support ticket." });
+      return;
+    }
+    const replies = (state.ticketReplies[ticketId] ?? []).filter((r) => !r.isInternal);
+    res.json({ ok: true, replies });
+  });
+  router.post("/user/tickets/:ticketId/replies", requireAuth, (req, res) => {
+    const ticketId = String(req.params.ticketId || "").trim();
+    const message = typeof req.body?.message === "string" ? req.body.message.trim().slice(0, 4e3) : "";
+    if (!message) {
+      res.status(400).json({ ok: false, error: "Reply message is required." });
+      return;
+    }
+    const state = getRuntimeState();
+    const ticket = state.supportTickets.find((t) => t.id === ticketId);
+    if (!ticket) {
+      res.status(404).json({ ok: false, error: "Support ticket not found." });
+      return;
+    }
+    if (ticket.userId !== req.user.uid) {
+      res.status(403).json({ ok: false, error: "Access denied to this support ticket." });
+      return;
+    }
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const reply = {
+      id: `rep_${Date.now()}_${crypto8.randomBytes(4).toString("hex")}`,
+      ticketId,
+      authorUid: req.user.uid,
+      authorEmail: (req.user.email || "").toLowerCase(),
+      authorName: req.user.name || req.user.email || "Customer",
+      authorRole: "customer",
+      message,
+      isInternal: false,
+      createdAt: nowIso
+    };
+    if (!state.ticketReplies[ticketId]) {
+      state.ticketReplies[ticketId] = [];
+    }
+    state.ticketReplies[ticketId].push(reply);
+    ticket.lastReplyAt = nowIso;
+    ticket.updatedAt = nowIso;
+    if (ticket.status === "Closed" || ticket.status === "Waiting for Customer") {
+      ticket.status = "Open";
+    }
+    persistRuntimeState();
+    res.status(201).json({ ok: true, reply, ticket });
+  });
+  router.get("/user/announcements", requireAuth, (req, res) => {
+    const uid = req.user.uid;
+    const sub = ensureUserSubscription(uid, req.user?.email || "");
+    const nowMs = Date.now();
+    const visible = getRuntimeState().announcements.filter((a) => {
+      if (a.status !== "published") return false;
+      if (a.expiresAt && Date.parse(a.expiresAt) < nowMs) return false;
+      if (a.targetType === "all") return true;
+      if (a.targetType === "plans") {
+        return a.targetPlanIds.length === 0 || a.targetPlanIds.includes(sub.planId);
+      }
+      if (a.targetType === "users") {
+        return a.targetUserIds.includes(uid);
+      }
+      return false;
+    });
+    res.json({ ok: true, announcements: visible });
+  });
   return router;
 }
-var pendingServerInvites, VALID_TOOLS;
+var VALID_EMAIL_RE, VALID_TICKET_CATEGORIES, VALID_TICKET_PRIORITIES, VALID_TICKET_STATUSES, VALID_TOOLS;
 var init_adminRoutes = __esm({
   "src/server/admin/adminRoutes.ts"() {
     init_auth();
     init_adminAuth();
     init_runtimeStore();
+    init_cmsService();
+    init_cmsDefaults();
     init_authService();
     init_geekflareClient();
     init_geminiService();
@@ -6006,7 +10542,24 @@ var init_adminRoutes = __esm({
     init_pingService();
     init_loadTimeService();
     init_logger();
-    pendingServerInvites = /* @__PURE__ */ new Map();
+    init_subscriptionService();
+    init_subscriptionPlans();
+    VALID_EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    VALID_TICKET_CATEGORIES = /* @__PURE__ */ new Set([
+      "Technical",
+      "Billing",
+      "Security",
+      "API",
+      "Account"
+    ]);
+    VALID_TICKET_PRIORITIES = /* @__PURE__ */ new Set(["Low", "Medium", "High", "Urgent"]);
+    VALID_TICKET_STATUSES = /* @__PURE__ */ new Set([
+      "Open",
+      "In Progress",
+      "Waiting for Customer",
+      "Resolved",
+      "Closed"
+    ]);
     VALID_TOOLS = /* @__PURE__ */ new Set([
       "dns",
       "status",
@@ -6021,7 +10574,7 @@ var init_adminRoutes = __esm({
 });
 
 // src/server/auth/authRoutes.ts
-import crypto6 from "node:crypto";
+import crypto9 from "node:crypto";
 import express2 from "express";
 function authRateLimit(maxRequests = 30, windowMs = 15 * 60 * 1e3) {
   return (req, res, next) => {
@@ -6118,6 +10671,7 @@ function createAuthRouter() {
       const acc = findAccountByUid(userRes.session.uid);
       const status = getEffectiveAccountStatus(userRes.session.uid, acc);
       if (status === "active") {
+        ensureUserSubscription(userRes.session.uid, userRes.session.email);
         user = toAuthSessionUser(userRes.session, acc);
       } else {
         revokeSessionById(userRes.session.sid);
@@ -6134,6 +10688,7 @@ function createAuthRouter() {
         adminSession = {
           authenticated: true,
           role: record.role,
+          cmsPermissions: resolveEffectiveCmsPermissions(record.role, record.cmsPermissions),
           email: adm.email,
           uid: adm.uid,
           displayName: record.displayName || adm.displayName,
@@ -6160,6 +10715,15 @@ function createAuthRouter() {
     try {
       trace.logStage("AUTH_REQUEST_RECEIVED");
       const settings = getRuntimeState().settings;
+      if (settings.maintenanceMode) {
+        res.status(503).json({
+          ok: false,
+          maintenanceMode: true,
+          error: settings.maintenanceMessage || "MeshPilot is currently undergoing scheduled maintenance. Please try again shortly.",
+          requestId: trace.requestId
+        });
+        return;
+      }
       if (!settings.registrationEnabled) {
         res.status(403).json({
           ok: false,
@@ -6210,6 +10774,7 @@ function createAuthRouter() {
         password,
         requireEmailVerification: requireVerification
       });
+      ensureUserSubscription(account.uid, account.email);
       trace.logStage("AUTH_PASSWORD_VERIFICATION_COMPLETED", { mode: "password_hash_created" });
       if (requireVerification && rawVerificationToken) {
         const verifyUrl = `${getAppOrigin(req)}/login?verifyToken=${encodeURIComponent(rawVerificationToken)}`;
@@ -6386,10 +10951,20 @@ This link expires in 24 hours.`,
         });
         return;
       }
+      if (runtimeState2.settings.maintenanceMode && !resolveAdminRoleRecord(account.uid, account.email)) {
+        res.status(503).json({
+          ok: false,
+          maintenanceMode: true,
+          error: runtimeState2.settings.maintenanceMessage || "MeshPilot is currently undergoing scheduled maintenance. Please try again later.",
+          requestId: trace.requestId
+        });
+        return;
+      }
       clearAuthFailures("user", email);
       account.lastLoginAt = (/* @__PURE__ */ new Date()).toISOString();
       account.updatedAt = account.lastLoginAt;
       persistAuthState();
+      ensureUserSubscription(account.uid, account.email);
       const { session, cookieToken, csrfToken, maxAgeSeconds } = createServerSession({
         uid: account.uid,
         email: account.email,
@@ -6456,12 +11031,20 @@ This link expires in 24 hours.`,
         res.status(403).json({ ok: false, error: "Account disabled.", requestId });
         return;
       }
+      if (code === "auth/network-request-failed") {
+        res.status(503).json({
+          ok: false,
+          error: "Authentication provider is temporarily unreachable. Please try again.",
+          requestId
+        });
+        return;
+      }
       if (code.startsWith("auth/")) {
         res.status(401).json({ ok: false, error: "Authentication failed. Please sign in again.", requestId });
         return;
       }
       trace.logFailure(err);
-      next(err);
+      res.status(401).json({ ok: false, error: "Authentication failed. Please sign in again.", requestId });
       return;
     }
     trace.logStage("AUTH_PASSWORD_VERIFICATION_COMPLETED", { mode: "firebase_id_token" });
@@ -6513,8 +11096,10 @@ This link expires in 24 hours.`,
         uid: decoded.uid,
         email,
         displayName: decoded.name || email.split("@")[0],
-        emailVerified: Boolean(decoded.email_verified)
+        emailVerified: Boolean(decoded.email_verified),
+        photoURL: typeof decoded.picture === "string" ? decoded.picture : void 0
       });
+      ensureUserSubscription(account.uid, account.email);
       const { session, cookieToken, csrfToken, maxAgeSeconds } = createServerSession({
         uid: account.uid,
         email: account.email,
@@ -6604,6 +11189,25 @@ This link expires in 24 hours.`,
     }
     clearAuthCookies(req, res, [USER_SESSION_COOKIE]);
     res.json({ ok: true });
+  }));
+  router.post("/auth/logout-all", requireAuth, safeRoute((req, res) => {
+    const uid = req.user.uid;
+    const email = req.user?.email || "";
+    const adminRec = resolveAdminRoleRecord(uid, email);
+    revokeAllSessionsForUid(uid);
+    appendLoginActivityLog({
+      uid,
+      email: email || "unknown",
+      portal: "user",
+      role: adminRec?.role || "user",
+      method: "logout",
+      outcome: "success",
+      reason: "Signed out from all active sessions.",
+      ip: getClientIp(req),
+      userAgent: getClientUserAgent(req)
+    });
+    clearAuthCookies(req, res, [USER_SESSION_COOKIE, ADMIN_SESSION_COOKIE]);
+    res.json({ ok: true, message: "All active sessions have been signed out." });
   }));
   router.post("/auth/forgot-password", strictLimiter, safeRoute(async (req, res) => {
     const email = typeof req.body?.email === "string" ? normalizeEmail(req.body.email) : "";
@@ -6707,7 +11311,7 @@ ${resetUrl}`,
       const runtimeState2 = getRuntimeState();
       trace.logStage("AUTH_DATABASE_CONNECTED", { store: "authState+runtimeStore" });
       const existingAccount = findAccountByEmail(email);
-      const lookupUid = existingAccount?.uid || `adm_${crypto6.createHash("sha256").update(email).digest("hex").slice(0, 16)}`;
+      const lookupUid = existingAccount?.uid || `adm_${crypto9.createHash("sha256").update(email).digest("hex").slice(0, 16)}`;
       const adminRecord = resolveAdminRoleRecord(lookupUid, email);
       trace.logStage("AUTH_ACCOUNT_LOOKUP_COMPLETED", {
         accountFound: Boolean(existingAccount),
@@ -6860,6 +11464,7 @@ ${resetUrl}`,
         authenticated: true,
         sessionToken: authResult.sessionToken,
         role: authResult.role,
+        cmsPermissions: resolveEffectiveCmsPermissions(authResult.role, adminRecord.cmsPermissions),
         email,
         uid: resolvedUid,
         displayName: adminRecord.displayName,
@@ -6978,9 +11583,173 @@ ${resetUrl}`,
       res.json({ ok: true, logs });
     })
   );
+  router.get("/user/profile", requireAuth, safeRoute((req, res) => {
+    const uid = req.user.uid;
+    const email = req.user?.email || "";
+    const acc = ensureAccountRecordForIdentity({
+      uid,
+      email,
+      displayName: req.user?.name,
+      emailVerified: Boolean(req.user?.email_verified),
+      provider: req.cookieSession ? req.cookieSession.provider : "google"
+    });
+    const adminRec = resolveAdminRoleRecord(uid, email);
+    const role = adminRec && adminRec.status === "active" ? adminRec.role : "user";
+    const entitlement = resolveEntitlementSnapshot(uid, email);
+    res.json({
+      ok: true,
+      profile: toUserProfileDetails(acc, role),
+      user: toAuthSessionUserFromAccount(acc, role),
+      entitlement
+    });
+  }));
+  router.patch("/user/profile", requireAuth, safeRoute((req, res) => {
+    const body = req.body ?? {};
+    const forbiddenFields = [
+      "uid",
+      "role",
+      "planId",
+      "plan",
+      "planName",
+      "status",
+      "accountStatus",
+      "subscriptionStatus",
+      "badge",
+      "paymentStatus",
+      "assignedAdminId",
+      "internalNotes",
+      "source",
+      "expiryDate",
+      "renewalDate",
+      "isPremium",
+      "emailVerified",
+      "passwordHash"
+    ];
+    for (const field of forbiddenFields) {
+      if (field in body) {
+        res.status(403).json({
+          ok: false,
+          code: "PRIVILEGE_ESCALATION_BLOCKED",
+          error: `Field "${field}" cannot be modified by user profile updates.`
+        });
+        return;
+      }
+    }
+    if ("email" in body) {
+      const reqEmail = typeof body.email === "string" ? normalizeEmail(body.email) : "";
+      const selfEmail = normalizeEmail(req.user?.email || "");
+      if (reqEmail !== selfEmail) {
+        res.status(403).json({
+          ok: false,
+          code: "PRIVILEGE_ESCALATION_BLOCKED",
+          error: "Email address cannot be modified directly via profile settings."
+        });
+        return;
+      }
+    }
+    const result = updateUserProfileAccount({
+      uid: req.user.uid,
+      email: req.user?.email || "",
+      displayName: req.user?.name,
+      emailVerified: Boolean(req.user?.email_verified),
+      provider: req.cookieSession ? req.cookieSession.provider : "google",
+      patch: {
+        ...body.displayName !== void 0 ? { displayName: String(body.displayName) } : {},
+        ...body.photoURL !== void 0 ? { photoURL: String(body.photoURL ?? "") } : {},
+        ...body.phone !== void 0 ? { phone: String(body.phone ?? "") } : {},
+        ...body.companyName !== void 0 ? { companyName: String(body.companyName ?? "") } : {},
+        ...body.jobTitle !== void 0 ? { jobTitle: String(body.jobTitle ?? "") } : {},
+        ...body.country !== void 0 ? { country: String(body.country ?? "") } : {},
+        ...body.timezone !== void 0 ? { timezone: String(body.timezone ?? "") } : {}
+      }
+    });
+    if (!result.ok) {
+      res.status(result.statusCode).json({ ok: false, error: result.error });
+      return;
+    }
+    const adminRec = resolveAdminRoleRecord(req.user.uid, req.user?.email);
+    const role = adminRec && adminRec.status === "active" ? adminRec.role : "user";
+    res.json({
+      ok: true,
+      profile: toUserProfileDetails(result.account, role),
+      user: toAuthSessionUserFromAccount(result.account, role)
+    });
+  }));
+  router.post(
+    "/user/change-password",
+    strictLimiter,
+    requireAuth,
+    safeRoute((req, res) => {
+      const body = req.body ?? {};
+      const currentPassword = typeof body.currentPassword === "string" ? body.currentPassword : "";
+      const newPassword = typeof body.newPassword === "string" ? body.newPassword : "";
+      const confirmPassword = typeof body.confirmPassword === "string" ? body.confirmPassword : "";
+      const result = changeUserAccountPassword({
+        uid: req.user.uid,
+        email: req.user?.email || "",
+        currentPassword,
+        newPassword,
+        confirmPassword,
+        req
+      });
+      if (!result.ok) {
+        res.status(result.statusCode).json({ ok: false, error: result.error });
+        return;
+      }
+      if (req.cookieSession) {
+        setAuthCookies(req, res, {
+          cookieName: USER_SESSION_COOKIE,
+          token: result.cookieToken,
+          csrfToken: result.csrfToken,
+          maxAgeSeconds: result.maxAgeSeconds
+        });
+      }
+      appendLoginActivityLog({
+        uid: result.account.uid,
+        email: result.account.email,
+        portal: "user",
+        role: "user",
+        method: "password_reset",
+        outcome: "success",
+        reason: "Password updated from profile settings; prior sessions revoked.",
+        ip: getClientIp(req),
+        userAgent: getClientUserAgent(req)
+      });
+      const adminRec = resolveAdminRoleRecord(req.user.uid, req.user?.email);
+      const role = adminRec && adminRec.status === "active" ? adminRec.role : "user";
+      res.json({
+        ok: true,
+        message: "Password updated successfully. Other active sessions have been signed out.",
+        profile: toUserProfileDetails(result.account, role),
+        user: toAuthSessionUserFromAccount(result.account, role)
+      });
+    })
+  );
   router.get("/user/workspace", requireAuth, safeRoute((req, res) => {
     const ws = getCookieUserWorkspace(req.user.uid);
-    res.json({ ok: true, scans: ws.scans, reports: ws.reports });
+    const entitlement = resolveEntitlementSnapshot(req.user.uid, req.user?.email || "");
+    const nowMs = Date.now();
+    const scanCutoffMs = nowMs - Math.max(1, entitlement.features.scanHistoryDays) * 24 * 60 * 60 * 1e3;
+    const reportRetention = entitlement.features.reportRetentionDays;
+    const reportCutoffMs = reportRetention > 0 ? nowMs - reportRetention * 24 * 60 * 60 * 1e3 : Number.POSITIVE_INFINITY;
+    const retainedScans = ws.scans.filter((s) => {
+      const ms = typeof s.createdAt === "string" ? Date.parse(s.createdAt) : Number(s.createdAt) || 0;
+      return !ms || ms >= scanCutoffMs;
+    });
+    const retainedReports = entitlement.features.reportsCenterEnabled && reportRetention > 0 ? ws.reports.filter((r) => {
+      const ms = typeof r.createdAt === "string" ? Date.parse(r.createdAt) : Number(r.createdAt) || 0;
+      return !ms || ms >= reportCutoffMs;
+    }) : [];
+    res.json({
+      ok: true,
+      scans: retainedScans,
+      reports: retainedReports,
+      retention: {
+        scanHistoryDays: entitlement.features.scanHistoryDays,
+        reportRetentionDays: reportRetention,
+        hiddenScansCount: Math.max(0, ws.scans.length - retainedScans.length)
+      }
+    });
   }));
   router.post("/user/scans", requireAuth, safeRoute((req, res) => {
     const scan = req.body?.scan;
@@ -7000,6 +11769,15 @@ ${resetUrl}`,
     res.json({ ok: true });
   }));
   router.post("/user/reports", requireAuth, safeRoute((req, res) => {
+    const entitlement = resolveEntitlementSnapshot(req.user.uid, req.user?.email || "");
+    if (!entitlement.features.reportsCenterEnabled) {
+      res.status(403).json({
+        ok: false,
+        code: "REPORTS_LOCKED",
+        error: `Report archiving is not permitted on the "${entitlement.plan.name}" plan.`
+      });
+      return;
+    }
     const report = req.body?.report;
     if (!report || typeof report.id !== "string" || !report.tool || !report.target) {
       res.status(400).json({ ok: false, error: "Valid report payload is required." });
@@ -7027,7 +11805,2016 @@ var init_authRoutes = __esm({
     init_adminAuth();
     init_runtimeStore();
     init_authService();
+    init_subscriptionService();
     authIpHits = /* @__PURE__ */ new Map();
+  }
+});
+
+// src/server/cms/cmsRoutes.ts
+import crypto10 from "node:crypto";
+import express3 from "express";
+function isValidHttpUrl(val) {
+  if (!val) return false;
+  try {
+    const parsed = new URL(val);
+    return parsed.protocol === "https:" || parsed.protocol === "http:";
+  } catch {
+    return false;
+  }
+}
+function generatePartnerReferralCode(businessName) {
+  const prefix = businessName.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4).padEnd(2, "X");
+  return `MP-${prefix}-${crypto10.randomBytes(2).toString("hex").toUpperCase()}`;
+}
+function requireCmsSection(section) {
+  return (req, res, next) => {
+    const role = req.adminSession?.role;
+    const uid = req.user?.uid;
+    const email = req.user?.email;
+    if (!role || !uid) {
+      res.status(401).json({ ok: false, error: "Administrator session is required." });
+      return;
+    }
+    if (!hasCmsPermission(role, uid, email, section)) {
+      res.status(403).json({
+        ok: false,
+        error: `Your administrator role does not have permission to manage the "${section}" CMS section.`
+      });
+      return;
+    }
+    next();
+  };
+}
+function createCmsRouter() {
+  const router = express3.Router();
+  const uploadJsonParser = express3.json({
+    limit: "8mb",
+    verify: (req, _res, buf) => {
+      req.rawBody = buf.toString("utf8");
+    }
+  });
+  const parseUploadBody = (req, res, next) => {
+    const ctxReq = req;
+    if (ctxReq._body || req.readableEnded) {
+      next();
+      return;
+    }
+    uploadJsonParser(req, res, next);
+  };
+  router.get("/cms/blog", (req, res) => {
+    const state = getRuntimeState();
+    const nowMs = Date.now();
+    const categoryQuery = typeof req.query.category === "string" ? req.query.category.trim().toLowerCase() : "";
+    const searchQuery = typeof req.query.search === "string" ? req.query.search.trim().toLowerCase() : "";
+    const page = Math.max(1, Math.round(Number(req.query.page ?? 1) || 1));
+    const limit = Math.max(1, Math.min(50, Math.round(Number(req.query.limit ?? 12) || 12)));
+    const published = state.cms.blogPosts.filter((p) => isBlogPostPubliclyVisible(p, nowMs)).sort((a, b) => {
+      const aTime = Date.parse(a.publishedAt || a.scheduledAt || a.createdAt) || 0;
+      const bTime = Date.parse(b.publishedAt || b.scheduledAt || b.createdAt) || 0;
+      return bTime - aTime;
+    });
+    const featured = published.find((p) => p.featured) ?? published[0] ?? null;
+    const filtered = published.filter((post) => {
+      if (categoryQuery) {
+        const catSlug = slugifyText(post.category);
+        if (post.category.toLowerCase() !== categoryQuery && catSlug !== categoryQuery) {
+          return false;
+        }
+      }
+      if (searchQuery) {
+        const haystack = [post.title, post.excerpt, post.category, ...post.tags].join(" ").toLowerCase();
+        if (!haystack.includes(searchQuery)) return false;
+      }
+      return true;
+    });
+    const total = filtered.length;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
+    const safePage = Math.min(page, totalPages);
+    const items = filtered.slice((safePage - 1) * limit, safePage * limit);
+    res.json({
+      ok: true,
+      items,
+      featured,
+      total,
+      page: safePage,
+      totalPages,
+      categories: BLOG_CATEGORIES
+    });
+  });
+  router.get("/cms/blog/:slug", (req, res) => {
+    const slug = String(req.params.slug || "").trim().toLowerCase();
+    const state = getRuntimeState();
+    const nowMs = Date.now();
+    const published = state.cms.blogPosts.filter((p) => isBlogPostPubliclyVisible(p, nowMs));
+    const post = published.find((p) => p.slug.toLowerCase() === slug);
+    if (!post) {
+      res.status(404).json({ ok: false, error: "Article not found." });
+      return;
+    }
+    const related = published.filter((p) => p.id !== post.id && (p.category === post.category || p.tags.some((t) => post.tags.includes(t)))).slice(0, 3);
+    res.json({ ok: true, post, related });
+  });
+  router.get("/cms/careers", (_req, res) => {
+    const state = getRuntimeState();
+    const jobs2 = state.cms.jobListings.filter((j) => j.status === "published");
+    res.json({ ok: true, jobs: jobs2 });
+  });
+  router.post("/cms/careers/apply", parseUploadBody, (req, res) => {
+    const rate = checkPublicCmsRateLimit(req, "careers_apply", 8, 15 * 60 * 1e3);
+    if (!rate.allowed) {
+      res.setHeader("Retry-After", String(rate.retryAfterSeconds));
+      res.status(429).json({
+        ok: false,
+        error: `Too many submissions. Please wait ${rate.retryAfterSeconds} seconds and try again.`
+      });
+      return;
+    }
+    if (isHoneypotTriggered(req.body)) {
+      res.status(400).json({ ok: false, error: "Submission validation failed." });
+      return;
+    }
+    const body = req.body ?? {};
+    const name = typeof body.name === "string" ? body.name.trim().slice(0, 120) : "";
+    const email = typeof body.email === "string" ? body.email.trim().toLowerCase().slice(0, 320) : "";
+    const roleTitle = typeof body.roleTitle === "string" ? body.roleTitle.trim().slice(0, 140) : "";
+    const jobId = typeof body.jobId === "string" ? body.jobId.trim().slice(0, 100) : void 0;
+    const portfolioUrl = typeof body.portfolioUrl === "string" ? body.portfolioUrl.trim().slice(0, 500) : "";
+    const introduction = typeof body.introduction === "string" ? body.introduction.trim().slice(0, 4e3) : "";
+    const resumeFile = body.resumeFile;
+    if (!name || !VALID_EMAIL_RE2.test(email) || !roleTitle || !introduction) {
+      res.status(400).json({
+        ok: false,
+        error: "Name, valid email address, position or area of interest, and introduction are required."
+      });
+      return;
+    }
+    if (portfolioUrl && !isValidHttpUrl(portfolioUrl)) {
+      res.status(400).json({ ok: false, error: "LinkedIn / portfolio URL must start with http:// or https://." });
+      return;
+    }
+    if (!resumeFile || typeof resumeFile.fileName !== "string" || typeof resumeFile.contentBase64 !== "string") {
+      res.status(400).json({ ok: false, error: "Please upload a valid resume (.pdf, .doc, or .docx)." });
+      return;
+    }
+    const saved = saveUploadedFile(
+      {
+        fileName: resumeFile.fileName,
+        mimeType: resumeFile.mimeType || "",
+        contentBase64: resumeFile.contentBase64
+      },
+      "resume"
+    );
+    if (!saved.ok) {
+      res.status(400).json({ ok: false, error: saved.error });
+      return;
+    }
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const record = {
+      id: `jobapp_${Date.now()}_${crypto10.randomBytes(4).toString("hex")}`,
+      name,
+      email,
+      roleTitle,
+      ...jobId ? { jobId } : {},
+      ...portfolioUrl ? { portfolioUrl } : {},
+      introduction,
+      resumeFileId: saved.meta.id,
+      resumeFileName: saved.meta.originalName,
+      resumeMimeType: saved.meta.mimeType,
+      resumeSizeBytes: saved.meta.sizeBytes,
+      status: "New",
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+    const state = getRuntimeState();
+    state.cms.jobApplications.unshift(record);
+    if (state.cms.jobApplications.length > 500) {
+      state.cms.jobApplications = state.cms.jobApplications.slice(0, 500);
+    }
+    persistRuntimeState();
+    res.status(201).json({
+      ok: true,
+      id: record.id,
+      message: "Application received. Our team reviews candidate submissions as openings arise."
+    });
+  });
+  router.post("/cms/partners/apply", (req, res) => {
+    const rate = checkPublicCmsRateLimit(req, "partners_apply", 8, 15 * 60 * 1e3);
+    if (!rate.allowed) {
+      res.setHeader("Retry-After", String(rate.retryAfterSeconds));
+      res.status(429).json({
+        ok: false,
+        error: `Too many requests. Please wait ${rate.retryAfterSeconds} seconds before trying again.`
+      });
+      return;
+    }
+    if (isHoneypotTriggered(req.body)) {
+      res.status(400).json({ ok: false, error: "Submission validation failed." });
+      return;
+    }
+    const body = req.body ?? {};
+    const fullName = typeof body.fullName === "string" ? body.fullName.trim().slice(0, 120) : "";
+    const businessName = typeof body.businessName === "string" ? body.businessName.trim().slice(0, 160) : "";
+    const workEmail = typeof body.workEmail === "string" ? body.workEmail.trim().toLowerCase().slice(0, 320) : "";
+    const websiteUrl = typeof body.websiteUrl === "string" ? body.websiteUrl.trim().slice(0, 320) : "";
+    const country = typeof body.country === "string" ? body.country.trim().slice(0, 100) : "";
+    const partnershipType = body.partnershipType;
+    const estimatedCustomers = typeof body.estimatedCustomers === "string" ? body.estimatedCustomers.trim().slice(0, 100) : "";
+    const shortDescription = typeof body.shortDescription === "string" ? body.shortDescription.trim().slice(0, 3e3) : "";
+    const additionalInfo = typeof body.additionalInfo === "string" ? body.additionalInfo.trim().slice(0, 2e3) : "";
+    if (!fullName || !businessName || !VALID_EMAIL_RE2.test(workEmail) || !isValidHttpUrl(websiteUrl) || !country || !VALID_PARTNER_CATEGORIES.has(partnershipType) || !estimatedCustomers || !shortDescription) {
+      res.status(400).json({
+        ok: false,
+        error: "All required partner application fields and a valid http(s) website URL are required."
+      });
+      return;
+    }
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const record = {
+      id: `ptnapp_${Date.now()}_${crypto10.randomBytes(4).toString("hex")}`,
+      fullName,
+      businessName,
+      workEmail,
+      websiteUrl,
+      country,
+      partnershipType,
+      estimatedCustomers,
+      shortDescription,
+      ...additionalInfo ? { additionalInfo } : {},
+      status: "New",
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+    const state = getRuntimeState();
+    state.cms.partnerApplications.unshift(record);
+    if (state.cms.partnerApplications.length > 500) {
+      state.cms.partnerApplications = state.cms.partnerApplications.slice(0, 500);
+    }
+    persistRuntimeState();
+    res.status(201).json({
+      ok: true,
+      id: record.id,
+      message: "Partner application submitted for team review."
+    });
+  });
+  router.post("/cms/security/report", parseUploadBody, (req, res) => {
+    const rate = checkPublicCmsRateLimit(req, "security_report", 8, 15 * 60 * 1e3);
+    if (!rate.allowed) {
+      res.setHeader("Retry-After", String(rate.retryAfterSeconds));
+      res.status(429).json({
+        ok: false,
+        error: `Rate limit reached. Please wait ${rate.retryAfterSeconds} seconds before submitting another report.`
+      });
+      return;
+    }
+    if (isHoneypotTriggered(req.body)) {
+      res.status(400).json({ ok: false, error: "Submission validation failed." });
+      return;
+    }
+    const body = req.body ?? {};
+    const reporterName = typeof body.reporterName === "string" ? body.reporterName.trim().slice(0, 120) : void 0;
+    const reporterEmail = typeof body.reporterEmail === "string" ? body.reporterEmail.trim().toLowerCase().slice(0, 320) : "";
+    const category = body.category;
+    const affectedUrlOrComponent = typeof body.affectedUrlOrComponent === "string" ? body.affectedUrlOrComponent.trim().slice(0, 300) : "";
+    const description = typeof body.description === "string" ? body.description.trim().slice(0, 5e3) : "";
+    const stepsToReproduce = typeof body.stepsToReproduce === "string" ? body.stepsToReproduce.trim().slice(0, 5e3) : "";
+    if (!VALID_EMAIL_RE2.test(reporterEmail) || !VALID_SECURITY_CATEGORIES.has(category) || !affectedUrlOrComponent || !description || !stepsToReproduce) {
+      res.status(400).json({
+        ok: false,
+        error: "Valid email, category, affected component/URL, description, and reproduction steps are required."
+      });
+      return;
+    }
+    let attachmentMeta;
+    const attachmentFile = body.attachmentFile;
+    if (attachmentFile && attachmentFile.fileName && attachmentFile.contentBase64) {
+      const saved = saveUploadedFile(
+        {
+          fileName: attachmentFile.fileName,
+          mimeType: attachmentFile.mimeType || "",
+          contentBase64: attachmentFile.contentBase64
+        },
+        "security_attachment"
+      );
+      if (!saved.ok) {
+        res.status(400).json({ ok: false, error: saved.error });
+        return;
+      }
+      attachmentMeta = saved.meta;
+    }
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const report = {
+      id: `sec_${Date.now()}_${crypto10.randomBytes(4).toString("hex")}`,
+      ...reporterName ? { reporterName } : {},
+      reporterEmail,
+      category,
+      affectedUrlOrComponent,
+      description,
+      stepsToReproduce,
+      ...attachmentMeta ? {
+        attachmentFileId: attachmentMeta.id,
+        attachmentFileName: attachmentMeta.originalName,
+        attachmentMimeType: attachmentMeta.mimeType,
+        attachmentSizeBytes: attachmentMeta.sizeBytes
+      } : {},
+      status: "New",
+      severity: "Unassigned",
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+    const state = getRuntimeState();
+    state.cms.securityReports.unshift(report);
+    if (state.cms.securityReports.length > 500) {
+      state.cms.securityReports = state.cms.securityReports.slice(0, 500);
+    }
+    persistRuntimeState();
+    res.status(201).json({
+      ok: true,
+      id: report.id,
+      message: "Responsible disclosure report recorded for security review."
+    });
+  });
+  router.get("/cms/guides", (_req, res) => {
+    const items = getRuntimeState().cms.guides.filter((g) => g.published).sort((a, b) => a.sortOrder - b.sortOrder);
+    res.json({ ok: true, items });
+  });
+  router.get("/cms/guides/:slug", (req, res) => {
+    const slug = String(req.params.slug || "").trim().toLowerCase();
+    const state = getRuntimeState();
+    const published = state.cms.guides.filter((g) => g.published);
+    const guide = published.find((g) => g.slug.toLowerCase() === slug);
+    if (!guide) {
+      res.status(404).json({ ok: false, error: "Guide not found." });
+      return;
+    }
+    const nowMs = Date.now();
+    const relatedPosts = state.cms.blogPosts.filter((p) => isBlogPostPubliclyVisible(p, nowMs) && guide.relatedBlogSlugs.includes(p.slug)).slice(0, 3);
+    res.json({ ok: true, guide, relatedPosts });
+  });
+  router.get("/cms/faqs", (_req, res) => {
+    const items = getRuntimeState().cms.faqs.filter((f) => f.published).sort((a, b) => a.sortOrder - b.sortOrder);
+    res.json({ ok: true, items, topics: FAQ_TOPICS });
+  });
+  router.get("/cms/changelog", (_req, res) => {
+    const items = getRuntimeState().cms.changelogEntries.filter((c) => c.published).sort((a, b) => Date.parse(b.releaseDate) - Date.parse(a.releaseDate));
+    res.json({ ok: true, items });
+  });
+  router.get("/cms/legal/:slug", (req, res) => {
+    const slug = String(req.params.slug || "").trim().toLowerCase();
+    if (!VALID_LEGAL_SLUGS.has(slug)) {
+      res.status(404).json({ ok: false, error: "Legal document not found." });
+      return;
+    }
+    const doc = getRuntimeState().cms.legalDocuments[slug];
+    if (!doc) {
+      res.status(404).json({ ok: false, error: "Legal document not found." });
+      return;
+    }
+    res.json({ ok: true, document: doc });
+  });
+  router.get("/cms/status", (_req, res) => {
+    res.json({ ok: true, status: computePublicPlatformHealthStatus() });
+  });
+  router.post("/cms/newsletter/subscribe", (req, res) => {
+    const rate = checkPublicCmsRateLimit(req, "newsletter_sub", 10, 15 * 60 * 1e3);
+    if (!rate.allowed) {
+      res.setHeader("Retry-After", String(rate.retryAfterSeconds));
+      res.status(429).json({ ok: false, error: "Too many requests. Please try again later." });
+      return;
+    }
+    if (isHoneypotTriggered(req.body)) {
+      res.status(400).json({ ok: false, error: "Validation failed." });
+      return;
+    }
+    const email = typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase().slice(0, 320) : "";
+    const source = typeof req.body?.source === "string" ? req.body.source.trim().slice(0, 60) : "blog";
+    if (!VALID_EMAIL_RE2.test(email)) {
+      res.status(400).json({ ok: false, error: "Please enter a valid email address." });
+      return;
+    }
+    const state = getRuntimeState();
+    const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+    const existing = state.cms.newsletterSubscribers.find((n) => n.email === email);
+    if (existing) {
+      existing.status = "subscribed";
+      existing.source = source || existing.source;
+      existing.updatedAt = nowIso;
+      persistRuntimeState();
+      res.json({ ok: true, subscribed: true, message: "Subscription confirmed." });
+      return;
+    }
+    const record = {
+      id: `nws_${Date.now()}_${crypto10.randomBytes(3).toString("hex")}`,
+      email,
+      status: "subscribed",
+      source: source || "blog",
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+    state.cms.newsletterSubscribers.unshift(record);
+    persistRuntimeState();
+    res.status(201).json({ ok: true, subscribed: true, message: "Subscribed to MeshPilot product updates." });
+  });
+  router.get("/cms/media/:fileId", (req, res) => {
+    const fileId = String(req.params.fileId || "").trim();
+    const loaded = readUploadedFileBuffer(fileId);
+    if (!loaded || loaded.meta.category !== "cms_media") {
+      res.status(404).json({ ok: false, error: "Media asset not found." });
+      return;
+    }
+    res.setHeader("Content-Type", loaded.meta.mimeType);
+    res.setHeader("Cache-Control", "public, max-age=86400");
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.send(loaded.buffer);
+  });
+  router.get(
+    "/admin/cms/overview",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    (req, res) => {
+      const role = req.adminSession.role;
+      const allowedSections = getAdminAllowedCmsSections(role, req.user.uid, req.user.email);
+      const allowed = new Set(allowedSections);
+      const state = getRuntimeState();
+      res.json({
+        ok: true,
+        allowedSections,
+        blogPosts: allowed.has("blog") ? state.cms.blogPosts : [],
+        guides: allowed.has("guides") ? state.cms.guides : [],
+        faqs: allowed.has("help") ? state.cms.faqs : [],
+        changelogEntries: allowed.has("changelog") ? state.cms.changelogEntries : [],
+        legalDocuments: allowed.has("legal") ? state.cms.legalDocuments : {},
+        jobListings: allowed.has("careers") ? state.cms.jobListings : [],
+        jobApplications: allowed.has("careers") ? state.cms.jobApplications : [],
+        partnerApplications: allowed.has("partners") ? state.cms.partnerApplications : [],
+        partners: allowed.has("partners") ? state.cms.partners : [],
+        securityReports: allowed.has("security") ? state.cms.securityReports : [],
+        contactSubmissions: allowed.has("contact") ? state.contactSubmissions : [],
+        newsletterSubscribers: allowed.has("newsletter") ? state.cms.newsletterSubscribers : []
+      });
+    }
+  );
+  router.post(
+    "/admin/cms/blog",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    requireCmsSection("blog"),
+    (req, res) => {
+      const body = req.body ?? {};
+      const title = typeof body.title === "string" ? body.title.trim().slice(0, 180) : "";
+      const rawSlug = typeof body.slug === "string" && body.slug.trim() ? body.slug : title;
+      const slug = slugifyText(rawSlug);
+      const excerpt = typeof body.excerpt === "string" ? body.excerpt.trim().slice(0, 500) : "";
+      const content = typeof body.content === "string" ? body.content.trim().slice(0, 5e4) : "";
+      const category = VALID_BLOG_CATEGORIES.has(body.category) ? body.category : "Website Security";
+      const status = body.status === "draft" || body.status === "scheduled" || body.status === "published" ? body.status : "draft";
+      const authorName = typeof body.authorName === "string" && body.authorName.trim() ? body.authorName.trim().slice(0, 100) : "MeshPilot Editorial Team";
+      const tags = Array.isArray(body.tags) ? body.tags.filter((t) => typeof t === "string" && Boolean(t.trim())).slice(0, 10) : [];
+      const readMinutes = Math.max(1, Math.min(60, Math.round(Number(body.readMinutes ?? 5) || 5)));
+      if (!title || !slug || !excerpt || !content) {
+        res.status(400).json({ ok: false, error: "Title, slug, excerpt, and article content are required." });
+        return;
+      }
+      const state = getRuntimeState();
+      const id = typeof body.id === "string" && body.id.trim() ? body.id.trim() : `blog_${Date.now()}_${crypto10.randomBytes(3).toString("hex")}`;
+      const existingIdx = state.cms.blogPosts.findIndex((p) => p.id === id);
+      const existing = existingIdx >= 0 ? state.cms.blogPosts[existingIdx] : void 0;
+      const duplicateSlug = state.cms.blogPosts.find(
+        (p) => p.slug.toLowerCase() === slug.toLowerCase() && p.id !== id
+      );
+      if (duplicateSlug) {
+        res.status(409).json({ ok: false, error: "Another blog post already uses that URL slug." });
+        return;
+      }
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const record = {
+        id,
+        title,
+        slug,
+        excerpt,
+        content,
+        category,
+        tags,
+        ...typeof body.coverImageUrl === "string" && body.coverImageUrl.trim() ? { coverImageUrl: body.coverImageUrl.trim().slice(0, 400) } : {},
+        authorName,
+        status,
+        featured: Boolean(body.featured),
+        readMinutes,
+        publishedAt: status === "published" ? typeof body.publishedAt === "string" && body.publishedAt.trim() ? body.publishedAt : existing?.publishedAt || nowIso : body.publishedAt || existing?.publishedAt,
+        ...status === "scheduled" && typeof body.scheduledAt === "string" && body.scheduledAt ? { scheduledAt: body.scheduledAt } : {},
+        ...typeof body.seoTitle === "string" && body.seoTitle.trim() ? { seoTitle: body.seoTitle.trim().slice(0, 160) } : {},
+        ...typeof body.seoDescription === "string" && body.seoDescription.trim() ? { seoDescription: body.seoDescription.trim().slice(0, 320) } : {},
+        createdAt: existing?.createdAt ?? nowIso,
+        updatedAt: nowIso
+      };
+      if (record.featured) {
+        state.cms.blogPosts = state.cms.blogPosts.map(
+          (p) => p.id === record.id ? p : { ...p, featured: false }
+        );
+      }
+      if (existingIdx >= 0) {
+        state.cms.blogPosts[existingIdx] = record;
+      } else {
+        state.cms.blogPosts.unshift(record);
+      }
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        actorRole: req.adminSession.role,
+        action: existing ? "cms.blog.updated" : "cms.blog.created",
+        targetType: "blogPost",
+        targetId: record.id,
+        summary: `${existing ? "Updated" : "Created"} blog post "${record.title}" (${record.status}).`
+      });
+      persistRuntimeState();
+      res.json({ ok: true, post: record });
+    }
+  );
+  router.delete(
+    "/admin/cms/blog/:id",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    requireCmsSection("blog"),
+    (req, res) => {
+      const id = String(req.params.id || "").trim();
+      const state = getRuntimeState();
+      const existing = state.cms.blogPosts.find((p) => p.id === id);
+      if (!existing) {
+        res.status(404).json({ ok: false, error: "Blog post not found." });
+        return;
+      }
+      state.cms.blogPosts = state.cms.blogPosts.filter((p) => p.id !== id);
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        actorRole: req.adminSession.role,
+        action: "cms.blog.deleted",
+        targetType: "blogPost",
+        targetId: id,
+        summary: `Deleted blog post "${existing.title}".`
+      });
+      persistRuntimeState();
+      res.json({ ok: true });
+    }
+  );
+  router.post(
+    "/admin/cms/careers/jobs",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    requireCmsSection("careers"),
+    (req, res) => {
+      const body = req.body ?? {};
+      const title = typeof body.title === "string" ? body.title.trim().slice(0, 140) : "";
+      const department = typeof body.department === "string" ? body.department.trim().slice(0, 100) : "";
+      const locationType = body.locationType === "Hybrid" || body.locationType === "On-Site" ? body.locationType : "Remote";
+      const employmentType = body.employmentType === "Part-Time" || body.employmentType === "Contract" ? body.employmentType : "Full-Time";
+      const summary = typeof body.summary === "string" ? body.summary.trim().slice(0, 2e3) : "";
+      const status = body.status === "published" || body.status === "closed" ? body.status : "draft";
+      const responsibilities = Array.isArray(body.responsibilities) ? body.responsibilities.filter((r) => typeof r === "string" && Boolean(r.trim())).slice(0, 20) : [];
+      const requirements = Array.isArray(body.requirements) ? body.requirements.filter((r) => typeof r === "string" && Boolean(r.trim())).slice(0, 20) : [];
+      if (!title || !department || !summary) {
+        res.status(400).json({ ok: false, error: "Role title, department, and summary are required." });
+        return;
+      }
+      const state = getRuntimeState();
+      const id = typeof body.id === "string" && body.id.trim() ? body.id.trim() : `job_${Date.now()}_${crypto10.randomBytes(3).toString("hex")}`;
+      const existingIdx = state.cms.jobListings.findIndex((j) => j.id === id);
+      const existing = existingIdx >= 0 ? state.cms.jobListings[existingIdx] : void 0;
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const record = {
+        id,
+        title,
+        department,
+        locationType,
+        employmentType,
+        summary,
+        responsibilities,
+        requirements,
+        status,
+        publishedAt: status === "published" ? existing?.publishedAt || nowIso : existing?.publishedAt,
+        createdAt: existing?.createdAt ?? nowIso,
+        updatedAt: nowIso
+      };
+      if (existingIdx >= 0) {
+        state.cms.jobListings[existingIdx] = record;
+      } else {
+        state.cms.jobListings.unshift(record);
+      }
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        actorRole: req.adminSession.role,
+        action: existing ? "cms.job.updated" : "cms.job.created",
+        targetType: "jobListing",
+        targetId: record.id,
+        summary: `${existing ? "Updated" : "Created"} job listing "${record.title}" (${record.status}).`
+      });
+      persistRuntimeState();
+      res.json({ ok: true, job: record });
+    }
+  );
+  router.delete(
+    "/admin/cms/careers/jobs/:id",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    requireCmsSection("careers"),
+    (req, res) => {
+      const id = String(req.params.id || "").trim();
+      const state = getRuntimeState();
+      const existing = state.cms.jobListings.find((j) => j.id === id);
+      if (!existing) {
+        res.status(404).json({ ok: false, error: "Job listing not found." });
+        return;
+      }
+      state.cms.jobListings = state.cms.jobListings.filter((j) => j.id !== id);
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        actorRole: req.adminSession.role,
+        action: "cms.job.deleted",
+        targetType: "jobListing",
+        targetId: id,
+        summary: `Deleted job listing "${existing.title}".`
+      });
+      persistRuntimeState();
+      res.json({ ok: true });
+    }
+  );
+  router.patch(
+    "/admin/cms/careers/applications/:id",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    requireCmsSection("careers"),
+    (req, res) => {
+      const id = String(req.params.id || "").trim();
+      const state = getRuntimeState();
+      const app = state.cms.jobApplications.find((a) => a.id === id);
+      if (!app) {
+        res.status(404).json({ ok: false, error: "Job application not found." });
+        return;
+      }
+      const nextStatus = req.body?.status;
+      if (nextStatus === "New" || nextStatus === "In Review" || nextStatus === "Shortlisted" || nextStatus === "Rejected" || nextStatus === "Archived") {
+        app.status = nextStatus;
+      }
+      if (typeof req.body?.adminNotes === "string") {
+        app.adminNotes = req.body.adminNotes.slice(0, 2e3);
+      }
+      app.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        actorRole: req.adminSession.role,
+        action: "cms.job_application.updated",
+        targetType: "jobApplication",
+        targetId: app.id,
+        summary: `Updated job application for ${app.name} (${app.status}).`
+      });
+      persistRuntimeState();
+      res.json({ ok: true, application: app });
+    }
+  );
+  router.patch(
+    "/admin/cms/partners/applications/:id",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    requireCmsSection("partners"),
+    (req, res) => {
+      const id = String(req.params.id || "").trim();
+      const state = getRuntimeState();
+      const application = state.cms.partnerApplications.find((a) => a.id === id);
+      if (!application) {
+        res.status(404).json({ ok: false, error: "Partner application not found." });
+        return;
+      }
+      const nextStatus = req.body?.status;
+      if (nextStatus === "New" || nextStatus === "In Review" || nextStatus === "Approved" || nextStatus === "Rejected") {
+        application.status = nextStatus;
+      }
+      if (typeof req.body?.adminNotes === "string") {
+        application.adminNotes = req.body.adminNotes.slice(0, 2e3);
+      }
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      application.updatedAt = nowIso;
+      let partnerAccount;
+      if (application.status === "Approved") {
+        const existingPartner = state.cms.partners.find(
+          (p) => p.applicationId === application.id || p.workEmail.toLowerCase() === application.workEmail.toLowerCase()
+        );
+        if (existingPartner) {
+          existingPartner.status = "Active";
+          existingPartner.updatedAt = nowIso;
+          partnerAccount = existingPartner;
+        } else {
+          partnerAccount = {
+            id: `ptn_${Date.now()}_${crypto10.randomBytes(3).toString("hex")}`,
+            applicationId: application.id,
+            fullName: application.fullName,
+            businessName: application.businessName,
+            workEmail: application.workEmail,
+            websiteUrl: application.websiteUrl,
+            country: application.country,
+            partnershipType: application.partnershipType,
+            referralCode: generatePartnerReferralCode(application.businessName),
+            status: "Active",
+            commissionNote: typeof req.body?.commissionNote === "string" ? req.body.commissionNote.trim().slice(0, 300) : "Configured individually per signed partnership terms.",
+            approvedAt: nowIso,
+            updatedAt: nowIso
+          };
+          state.cms.partners.unshift(partnerAccount);
+        }
+      }
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        actorRole: req.adminSession.role,
+        action: "cms.partner_application.updated",
+        targetType: "partnerApplication",
+        targetId: application.id,
+        summary: `Updated partner application for ${application.businessName} (${application.status}).`
+      });
+      persistRuntimeState();
+      res.json({ ok: true, application, partner: partnerAccount });
+    }
+  );
+  router.post(
+    "/admin/cms/partners",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    requireCmsSection("partners"),
+    (req, res) => {
+      const body = req.body ?? {};
+      const fullName = typeof body.fullName === "string" ? body.fullName.trim().slice(0, 120) : "";
+      const businessName = typeof body.businessName === "string" ? body.businessName.trim().slice(0, 160) : "";
+      const workEmail = typeof body.workEmail === "string" ? body.workEmail.trim().toLowerCase().slice(0, 320) : "";
+      const websiteUrl = typeof body.websiteUrl === "string" ? body.websiteUrl.trim().slice(0, 320) : "";
+      const country = typeof body.country === "string" ? body.country.trim().slice(0, 100) : "";
+      const partnershipType = VALID_PARTNER_CATEGORIES.has(body.partnershipType) ? body.partnershipType : "Agency Partner";
+      const status = body.status === "Paused" || body.status === "Revoked" ? body.status : "Active";
+      if (!fullName || !businessName || !VALID_EMAIL_RE2.test(workEmail)) {
+        res.status(400).json({ ok: false, error: "Partner name, business name, and valid email are required." });
+        return;
+      }
+      const state = getRuntimeState();
+      const id = typeof body.id === "string" && body.id.trim() ? body.id.trim() : `ptn_${Date.now()}_${crypto10.randomBytes(3).toString("hex")}`;
+      const existingIdx = state.cms.partners.findIndex((p) => p.id === id);
+      const existing = existingIdx >= 0 ? state.cms.partners[existingIdx] : void 0;
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const record = {
+        id,
+        ...existing?.applicationId ? { applicationId: existing.applicationId } : {},
+        fullName,
+        businessName,
+        workEmail,
+        websiteUrl: websiteUrl || existing?.websiteUrl || "https://example.com",
+        country: country || existing?.country || "Unspecified",
+        partnershipType,
+        referralCode: typeof body.referralCode === "string" && body.referralCode.trim() ? body.referralCode.trim().toUpperCase().slice(0, 32) : existing?.referralCode || generatePartnerReferralCode(businessName),
+        status,
+        ...typeof body.commissionNote === "string" ? { commissionNote: body.commissionNote.trim().slice(0, 300) } : {},
+        ...typeof body.adminNotes === "string" ? { adminNotes: body.adminNotes.slice(0, 2e3) } : {},
+        approvedAt: existing?.approvedAt ?? nowIso,
+        updatedAt: nowIso
+      };
+      if (existingIdx >= 0) {
+        state.cms.partners[existingIdx] = record;
+      } else {
+        state.cms.partners.unshift(record);
+      }
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        actorRole: req.adminSession.role,
+        action: existing ? "cms.partner.updated" : "cms.partner.created",
+        targetType: "partnerAccount",
+        targetId: record.id,
+        summary: `${existing ? "Updated" : "Created"} partner record ${record.businessName} (${record.status}).`
+      });
+      persistRuntimeState();
+      res.json({ ok: true, partner: record });
+    }
+  );
+  router.patch(
+    "/admin/cms/security/reports/:id",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    requireCmsSection("security"),
+    (req, res) => {
+      const id = String(req.params.id || "").trim();
+      const state = getRuntimeState();
+      const report = state.cms.securityReports.find((r) => r.id === id);
+      if (!report) {
+        res.status(404).json({ ok: false, error: "Security report not found." });
+        return;
+      }
+      const nextStatus = req.body?.status;
+      if (nextStatus === "New" || nextStatus === "Triaging" || nextStatus === "Validated" || nextStatus === "Resolved" || nextStatus === "Informational") {
+        report.status = nextStatus;
+      }
+      const nextSeverity = req.body?.severity;
+      if (nextSeverity === "Low" || nextSeverity === "Medium" || nextSeverity === "High" || nextSeverity === "Critical" || nextSeverity === "Unassigned") {
+        report.severity = nextSeverity;
+      }
+      if (typeof req.body?.adminNotes === "string") {
+        report.adminNotes = req.body.adminNotes.slice(0, 4e3);
+      }
+      report.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        actorRole: req.adminSession.role,
+        action: "cms.security_report.updated",
+        targetType: "securityReport",
+        targetId: report.id,
+        summary: `Updated security disclosure ${report.id} (${report.status}, ${report.severity}).`
+      });
+      persistRuntimeState();
+      res.json({ ok: true, report });
+    }
+  );
+  router.post(
+    "/admin/cms/faqs",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    requireCmsSection("help"),
+    (req, res) => {
+      const body = req.body ?? {};
+      const topic = VALID_FAQ_TOPICS.has(body.topic) ? body.topic : "Getting Started";
+      const question = typeof body.question === "string" ? body.question.trim().slice(0, 300) : "";
+      const answer = typeof body.answer === "string" ? body.answer.trim().slice(0, 4e3) : "";
+      const sortOrder = Math.max(1, Math.min(999, Math.round(Number(body.sortOrder ?? 10) || 10)));
+      const published = typeof body.published === "boolean" ? body.published : true;
+      if (!question || !answer) {
+        res.status(400).json({ ok: false, error: "Question and answer are required." });
+        return;
+      }
+      const state = getRuntimeState();
+      const id = typeof body.id === "string" && body.id.trim() ? body.id.trim() : `faq_${Date.now()}_${crypto10.randomBytes(3).toString("hex")}`;
+      const existingIdx = state.cms.faqs.findIndex((f) => f.id === id);
+      const existing = existingIdx >= 0 ? state.cms.faqs[existingIdx] : void 0;
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const record = {
+        id,
+        topic,
+        question,
+        answer,
+        sortOrder,
+        published,
+        createdAt: existing?.createdAt ?? nowIso,
+        updatedAt: nowIso
+      };
+      if (existingIdx >= 0) {
+        state.cms.faqs[existingIdx] = record;
+      } else {
+        state.cms.faqs.push(record);
+      }
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        actorRole: req.adminSession.role,
+        action: existing ? "cms.faq.updated" : "cms.faq.created",
+        targetType: "faqItem",
+        targetId: record.id,
+        summary: `${existing ? "Updated" : "Created"} FAQ "${record.question.slice(0, 60)}".`
+      });
+      persistRuntimeState();
+      res.json({ ok: true, faq: record });
+    }
+  );
+  router.delete(
+    "/admin/cms/faqs/:id",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    requireCmsSection("help"),
+    (req, res) => {
+      const id = String(req.params.id || "").trim();
+      const state = getRuntimeState();
+      const existing = state.cms.faqs.find((f) => f.id === id);
+      if (!existing) {
+        res.status(404).json({ ok: false, error: "FAQ not found." });
+        return;
+      }
+      state.cms.faqs = state.cms.faqs.filter((f) => f.id !== id);
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        actorRole: req.adminSession.role,
+        action: "cms.faq.deleted",
+        targetType: "faqItem",
+        targetId: id,
+        summary: `Deleted FAQ "${existing.question.slice(0, 60)}".`
+      });
+      persistRuntimeState();
+      res.json({ ok: true });
+    }
+  );
+  router.post(
+    "/admin/cms/guides",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    requireCmsSection("guides"),
+    (req, res) => {
+      const body = req.body ?? {};
+      const title = typeof body.title === "string" ? body.title.trim().slice(0, 180) : "";
+      const rawSlug = typeof body.slug === "string" && body.slug.trim() ? body.slug : title;
+      const slug = slugifyText(rawSlug);
+      const category = typeof body.category === "string" ? body.category.trim().slice(0, 80) : "Diagnostics";
+      const summary = typeof body.summary === "string" ? body.summary.trim().slice(0, 500) : "";
+      const diagramKey = VALID_GUIDE_DIAGRAMS.has(body.diagramKey) ? body.diagramKey : "dns-records";
+      const relatedToolId = VALID_TOOL_IDS.has(body.relatedToolId) ? body.relatedToolId : void 0;
+      const published = typeof body.published === "boolean" ? body.published : true;
+      const sortOrder = Math.max(1, Math.min(999, Math.round(Number(body.sortOrder ?? 10) || 10)));
+      const sections = Array.isArray(body.sections) ? body.sections.filter(
+        (s) => s && typeof s.heading === "string" && s.heading.trim() && typeof s.body === "string" && s.body.trim()
+      ).map((s) => ({
+        heading: s.heading.trim().slice(0, 160),
+        body: s.body.trim().slice(0, 6e3),
+        ...Array.isArray(s.steps) ? {
+          steps: s.steps.filter((st) => typeof st === "string" && Boolean(st.trim())).slice(0, 15)
+        } : {}
+      })) : [];
+      const relatedBlogSlugs = Array.isArray(body.relatedBlogSlugs) ? body.relatedBlogSlugs.filter((s) => typeof s === "string" && Boolean(s.trim())).slice(0, 5) : [];
+      if (!title || !slug || !summary || sections.length === 0) {
+        res.status(400).json({ ok: false, error: "Title, slug, summary, and at least one guide section are required." });
+        return;
+      }
+      const state = getRuntimeState();
+      const id = typeof body.id === "string" && body.id.trim() ? body.id.trim() : `guide_${Date.now()}_${crypto10.randomBytes(3).toString("hex")}`;
+      const existingIdx = state.cms.guides.findIndex((g) => g.id === id);
+      const existing = existingIdx >= 0 ? state.cms.guides[existingIdx] : void 0;
+      const duplicateSlug = state.cms.guides.find(
+        (g) => g.slug.toLowerCase() === slug.toLowerCase() && g.id !== id
+      );
+      if (duplicateSlug) {
+        res.status(409).json({ ok: false, error: "Another guide already uses that slug." });
+        return;
+      }
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const record = {
+        id,
+        title,
+        slug,
+        category,
+        summary,
+        sections,
+        diagramKey,
+        ...relatedToolId ? { relatedToolId } : {},
+        relatedBlogSlugs,
+        published,
+        sortOrder,
+        createdAt: existing?.createdAt ?? nowIso,
+        updatedAt: nowIso
+      };
+      if (existingIdx >= 0) {
+        state.cms.guides[existingIdx] = record;
+      } else {
+        state.cms.guides.push(record);
+      }
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        actorRole: req.adminSession.role,
+        action: existing ? "cms.guide.updated" : "cms.guide.created",
+        targetType: "guideArticle",
+        targetId: record.id,
+        summary: `${existing ? "Updated" : "Created"} guide "${record.title}".`
+      });
+      persistRuntimeState();
+      res.json({ ok: true, guide: record });
+    }
+  );
+  router.delete(
+    "/admin/cms/guides/:id",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    requireCmsSection("guides"),
+    (req, res) => {
+      const id = String(req.params.id || "").trim();
+      const state = getRuntimeState();
+      const existing = state.cms.guides.find((g) => g.id === id);
+      if (!existing) {
+        res.status(404).json({ ok: false, error: "Guide not found." });
+        return;
+      }
+      state.cms.guides = state.cms.guides.filter((g) => g.id !== id);
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        actorRole: req.adminSession.role,
+        action: "cms.guide.deleted",
+        targetType: "guideArticle",
+        targetId: id,
+        summary: `Deleted guide "${existing.title}".`
+      });
+      persistRuntimeState();
+      res.json({ ok: true });
+    }
+  );
+  router.post(
+    "/admin/cms/changelog",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    requireCmsSection("changelog"),
+    (req, res) => {
+      const body = req.body ?? {};
+      const version = typeof body.version === "string" ? body.version.trim().slice(0, 40) : "";
+      const title = typeof body.title === "string" ? body.title.trim().slice(0, 180) : "";
+      const category = VALID_CHANGELOG_CATEGORIES.has(body.category) ? body.category : "Feature";
+      const releaseDate = typeof body.releaseDate === "string" && body.releaseDate.trim() ? body.releaseDate.trim().slice(0, 30) : (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+      const summary = typeof body.summary === "string" ? body.summary.trim().slice(0, 1500) : "";
+      const items = Array.isArray(body.items) ? body.items.filter((i) => typeof i === "string" && Boolean(i.trim())).slice(0, 20) : [];
+      const published = typeof body.published === "boolean" ? body.published : true;
+      if (!version || !title || !summary) {
+        res.status(400).json({ ok: false, error: "Version, title, and summary are required." });
+        return;
+      }
+      const state = getRuntimeState();
+      const id = typeof body.id === "string" && body.id.trim() ? body.id.trim() : `chg_${Date.now()}_${crypto10.randomBytes(3).toString("hex")}`;
+      const existingIdx = state.cms.changelogEntries.findIndex((c) => c.id === id);
+      const existing = existingIdx >= 0 ? state.cms.changelogEntries[existingIdx] : void 0;
+      const nowIso = (/* @__PURE__ */ new Date()).toISOString();
+      const record = {
+        id,
+        version,
+        title,
+        category,
+        releaseDate,
+        summary,
+        items,
+        published,
+        createdAt: existing?.createdAt ?? nowIso,
+        updatedAt: nowIso
+      };
+      if (existingIdx >= 0) {
+        state.cms.changelogEntries[existingIdx] = record;
+      } else {
+        state.cms.changelogEntries.unshift(record);
+      }
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        actorRole: req.adminSession.role,
+        action: existing ? "cms.changelog.updated" : "cms.changelog.created",
+        targetType: "changelogEntry",
+        targetId: record.id,
+        summary: `${existing ? "Updated" : "Created"} changelog entry ${record.version} "${record.title}".`
+      });
+      persistRuntimeState();
+      res.json({ ok: true, entry: record });
+    }
+  );
+  router.delete(
+    "/admin/cms/changelog/:id",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    requireCmsSection("changelog"),
+    (req, res) => {
+      const id = String(req.params.id || "").trim();
+      const state = getRuntimeState();
+      const existing = state.cms.changelogEntries.find((c) => c.id === id);
+      if (!existing) {
+        res.status(404).json({ ok: false, error: "Changelog entry not found." });
+        return;
+      }
+      state.cms.changelogEntries = state.cms.changelogEntries.filter((c) => c.id !== id);
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        actorRole: req.adminSession.role,
+        action: "cms.changelog.deleted",
+        targetType: "changelogEntry",
+        targetId: id,
+        summary: `Deleted changelog entry ${existing.version}.`
+      });
+      persistRuntimeState();
+      res.json({ ok: true });
+    }
+  );
+  router.put(
+    "/admin/cms/legal/:slug",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    requireCmsSection("legal"),
+    (req, res) => {
+      const slug = String(req.params.slug || "").trim().toLowerCase();
+      if (!VALID_LEGAL_SLUGS.has(slug)) {
+        res.status(404).json({ ok: false, error: "Invalid legal document slug." });
+        return;
+      }
+      const body = req.body ?? {};
+      const title = typeof body.title === "string" ? body.title.trim().slice(0, 120) : "";
+      const subtitle = typeof body.subtitle === "string" ? body.subtitle.trim().slice(0, 400) : "";
+      const draftNotice = typeof body.draftNotice === "string" ? body.draftNotice.trim().slice(0, 160) : "";
+      const lastUpdated = typeof body.lastUpdated === "string" && body.lastUpdated.trim() ? body.lastUpdated.trim().slice(0, 40) : (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+      const sections = Array.isArray(body.sections) ? body.sections.filter(
+        (s) => s && typeof s.heading === "string" && s.heading.trim() && typeof s.body === "string" && s.body.trim()
+      ).map((s) => ({
+        heading: s.heading.trim().slice(0, 160),
+        body: s.body.trim().slice(0, 8e3)
+      })) : [];
+      if (!title || !subtitle || sections.length === 0) {
+        res.status(400).json({ ok: false, error: "Title, subtitle, and at least one policy section are required." });
+        return;
+      }
+      const state = getRuntimeState();
+      const updated = {
+        slug,
+        title,
+        subtitle,
+        draftNotice: draftNotice || "Draft Policy \xB7 Pending Formal Legal Review",
+        lastUpdated,
+        sections,
+        updatedByEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL
+      };
+      state.cms.legalDocuments[slug] = updated;
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        actorRole: req.adminSession.role,
+        action: "cms.legal.updated",
+        targetType: "legalDocument",
+        targetId: slug,
+        summary: `Updated legal document "${updated.title}".`
+      });
+      persistRuntimeState();
+      res.json({ ok: true, document: updated });
+    }
+  );
+  router.delete(
+    "/admin/cms/newsletter/:id",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    requireCmsSection("newsletter"),
+    (req, res) => {
+      const id = String(req.params.id || "").trim();
+      const state = getRuntimeState();
+      const existing = state.cms.newsletterSubscribers.find((n) => n.id === id);
+      if (!existing) {
+        res.status(404).json({ ok: false, error: "Subscriber not found." });
+        return;
+      }
+      state.cms.newsletterSubscribers = state.cms.newsletterSubscribers.filter((n) => n.id !== id);
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        actorRole: req.adminSession.role,
+        action: "cms.newsletter.removed",
+        targetType: "newsletterSubscriber",
+        targetId: id,
+        summary: `Removed newsletter subscriber ${existing.email}.`
+      });
+      persistRuntimeState();
+      res.json({ ok: true });
+    }
+  );
+  router.post(
+    "/admin/cms/media",
+    parseUploadBody,
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    requireCmsSection("blog"),
+    (req, res) => {
+      const body = req.body ?? {};
+      if (!body.fileName || !body.contentBase64) {
+        res.status(400).json({ ok: false, error: "Image fileName and contentBase64 are required." });
+        return;
+      }
+      const saved = saveUploadedFile(
+        {
+          fileName: body.fileName,
+          mimeType: body.mimeType || "",
+          contentBase64: body.contentBase64
+        },
+        "cms_media"
+      );
+      if (!saved.ok) {
+        res.status(400).json({ ok: false, error: saved.error });
+        return;
+      }
+      appendServerAuditLog({
+        actorUid: req.user.uid,
+        actorEmail: req.user.email || ROOT_SUPER_ADMIN_EMAIL,
+        actorRole: req.adminSession.role,
+        action: "cms.media.uploaded",
+        targetType: "uploadedFile",
+        targetId: saved.meta.id,
+        summary: `Uploaded CMS media asset ${saved.meta.originalName}.`
+      });
+      res.status(201).json({
+        ok: true,
+        file: saved.meta,
+        url: `/api/cms/media/${encodeURIComponent(saved.meta.id)}`
+      });
+    }
+  );
+  router.get(
+    "/admin/cms/files/:fileId",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    (req, res) => {
+      const fileId = String(req.params.fileId || "").trim();
+      const loaded = readUploadedFileBuffer(fileId);
+      if (!loaded) {
+        res.status(404).json({ ok: false, error: "Requested file not found." });
+        return;
+      }
+      const { meta, buffer } = loaded;
+      const role = req.adminSession.role;
+      const uid = req.user.uid;
+      const email = req.user.email;
+      if (meta.category === "resume" && !hasCmsPermission(role, uid, email, "careers")) {
+        res.status(403).json({ ok: false, error: "Careers CMS permission required to download resumes." });
+        return;
+      }
+      if (meta.category === "security_attachment" && !hasCmsPermission(role, uid, email, "security")) {
+        res.status(403).json({
+          ok: false,
+          error: "Security Disclosures CMS permission required to download attachments."
+        });
+        return;
+      }
+      res.setHeader("Content-Type", meta.mimeType);
+      res.setHeader("Content-Disposition", `attachment; filename="${meta.originalName}"`);
+      res.setHeader("Content-Length", String(buffer.byteLength));
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.send(buffer);
+    }
+  );
+  return router;
+}
+var VALID_EMAIL_RE2, VALID_BLOG_CATEGORIES, VALID_FAQ_TOPICS, VALID_PARTNER_CATEGORIES, VALID_SECURITY_CATEGORIES, VALID_LEGAL_SLUGS, VALID_TOOL_IDS, VALID_GUIDE_DIAGRAMS, VALID_CHANGELOG_CATEGORIES;
+var init_cmsRoutes = __esm({
+  "src/server/cms/cmsRoutes.ts"() {
+    init_auth();
+    init_adminAuth();
+    init_runtimeStore();
+    init_subscriptionService();
+    init_cmsDefaults();
+    init_cmsService();
+    VALID_EMAIL_RE2 = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    VALID_BLOG_CATEGORIES = new Set(BLOG_CATEGORIES);
+    VALID_FAQ_TOPICS = new Set(FAQ_TOPICS);
+    VALID_PARTNER_CATEGORIES = new Set(PARTNER_CATEGORIES);
+    VALID_SECURITY_CATEGORIES = new Set(SECURITY_REPORT_CATEGORIES);
+    VALID_LEGAL_SLUGS = /* @__PURE__ */ new Set([
+      "privacy",
+      "terms",
+      "cookies",
+      "acceptable-use",
+      "data-processing"
+    ]);
+    VALID_TOOL_IDS = /* @__PURE__ */ new Set([
+      "dns",
+      "status",
+      "redirect",
+      "brokenlink",
+      "openport",
+      "tls",
+      "ping",
+      "loadtime"
+    ]);
+    VALID_GUIDE_DIAGRAMS = /* @__PURE__ */ new Set([
+      "dns-records",
+      "dns-propagation",
+      "http-status",
+      "redirects",
+      "broken-links",
+      "open-ports",
+      "tls-handshake",
+      "network-ping",
+      "load-waterfall",
+      "security-hygiene"
+    ]);
+    VALID_CHANGELOG_CATEGORIES = /* @__PURE__ */ new Set([
+      "Feature",
+      "Improvement",
+      "Security Fix",
+      "Platform Update"
+    ]);
+  }
+});
+
+// src/shared/comparisonEngine.ts
+function toTimestampMs(val) {
+  if (!val) return 0;
+  if (typeof val === "number") return val;
+  if (typeof val === "string") return Date.parse(val) || 0;
+  if (typeof val === "object") {
+    const obj = val;
+    if (typeof obj.toMillis === "function") return obj.toMillis();
+    if (typeof obj.seconds === "number") return obj.seconds * 1e3;
+  }
+  return 0;
+}
+function numericDiff(label, prev, curr, unit, lowerIsBetter) {
+  if (prev === null || prev === void 0 || curr === null || curr === void 0) return null;
+  const delta = Math.round((curr - prev) * 10) / 10;
+  let direction = "unchanged";
+  if (delta !== 0) {
+    if (lowerIsBetter) direction = delta < 0 ? "improved" : "regressed";
+    else direction = delta > 0 ? "improved" : "regressed";
+  }
+  const sign = delta > 0 ? "+" : "";
+  return {
+    field: label,
+    previous: `${prev}${unit}`,
+    current: `${curr}${unit} (${sign}${delta}${unit})`,
+    direction
+  };
+}
+function compareScanRecords(olderScan, newerScan) {
+  const prevNorm = olderScan.results?.normalized;
+  const currNorm = newerScan.results?.normalized;
+  if (!prevNorm || !currNorm || prevNorm.kind !== currNorm.kind) {
+    return null;
+  }
+  const prevAnalysis = analyzeScanResult(olderScan.tool, prevNorm);
+  const currAnalysis = analyzeScanResult(newerScan.tool, currNorm);
+  const prevIssueIds = new Set(prevAnalysis.findings.filter((f) => f.category !== "informational").map((f) => f.id));
+  const currIssueIds = new Set(currAnalysis.findings.filter((f) => f.category !== "informational").map((f) => f.id));
+  const newlyDetectedIssues = currAnalysis.findings.filter(
+    (f) => f.category !== "informational" && !prevIssueIds.has(f.id)
+  );
+  const resolvedIssues = prevAnalysis.findings.filter(
+    (f) => f.category !== "informational" && !currIssueIds.has(f.id)
+  );
+  const fieldChanges = [];
+  if (prevNorm.kind === "dns" && currNorm.kind === "dns") {
+    const p = prevNorm;
+    const c = currNorm;
+    const countDiff = numericDiff("Total DNS Records", p.totalRecords, c.totalRecords, "", false);
+    if (countDiff) fieldChanges.push(countDiff);
+    const pSet = new Set(p.records.map((r) => `${r.type}|${r.hostname}|${r.value}`));
+    const cSet = new Set(c.records.map((r) => `${r.type}|${r.hostname}|${r.value}`));
+    const added = c.records.filter((r) => !pSet.has(`${r.type}|${r.hostname}|${r.value}`));
+    const removed = p.records.filter((r) => !cSet.has(`${r.type}|${r.hostname}|${r.value}`));
+    if (added.length > 0 || removed.length > 0) {
+      fieldChanges.push({
+        field: "Changed DNS Records",
+        previous: `${removed.length} removed`,
+        current: `${added.length} added`,
+        direction: "changed"
+      });
+    } else {
+      fieldChanges.push({
+        field: "DNS Record Set",
+        previous: `${p.records.length} records`,
+        current: `${c.records.length} records (identical)`,
+        direction: "unchanged"
+      });
+    }
+  } else if (prevNorm.kind === "status" && currNorm.kind === "status") {
+    const p = prevNorm;
+    const c = currNorm;
+    fieldChanges.push({
+      field: "Website Availability",
+      previous: p.available ? "Reachable" : "Unavailable",
+      current: c.available ? "Reachable" : "Unavailable",
+      direction: p.available === c.available ? "unchanged" : c.available ? "improved" : "regressed"
+    });
+    if (p.httpStatus !== null && c.httpStatus !== null) {
+      fieldChanges.push({
+        field: "HTTP Status Code",
+        previous: String(p.httpStatus),
+        current: String(c.httpStatus),
+        direction: p.httpStatus === c.httpStatus ? "unchanged" : c.httpStatus < 400 && p.httpStatus >= 400 ? "improved" : c.httpStatus >= 400 && p.httpStatus < 400 ? "regressed" : "changed"
+      });
+    }
+    const rt = numericDiff("Response Time", p.responseTimeMs, c.responseTimeMs, " ms", true);
+    if (rt) fieldChanges.push(rt);
+  } else if (prevNorm.kind === "redirect" && currNorm.kind === "redirect") {
+    const p = prevNorm;
+    const c = currNorm;
+    const hops = numericDiff("Redirect Count", p.redirectCount, c.redirectCount, " hop(s)", true);
+    if (hops) fieldChanges.push(hops);
+    fieldChanges.push({
+      field: "Final Destination URL",
+      previous: p.finalUrl,
+      current: c.finalUrl,
+      direction: p.finalUrl === c.finalUrl ? "unchanged" : "changed"
+    });
+    fieldChanges.push({
+      field: "Redirect Loop",
+      previous: p.hasLoop ? "Detected" : "None",
+      current: c.hasLoop ? "Detected" : "None",
+      direction: p.hasLoop === c.hasLoop ? "unchanged" : c.hasLoop ? "regressed" : "improved"
+    });
+  } else if (prevNorm.kind === "brokenlink" && currNorm.kind === "brokenlink") {
+    const p = prevNorm;
+    const c = currNorm;
+    const tot = numericDiff("Total Links Audited", p.totalLinks, c.totalLinks, "", false);
+    if (tot) fieldChanges.push(tot);
+    const brk = numericDiff("Broken Links", p.brokenLinks, c.brokenLinks, "", true);
+    if (brk) fieldChanges.push(brk);
+    const prevBrokenSet = new Set(p.links.filter((l) => l.broken).map((l) => l.url));
+    const currBrokenSet = new Set(c.links.filter((l) => l.broken).map((l) => l.url));
+    const newlyBroken = [...currBrokenSet].filter((u) => !prevBrokenSet.has(u));
+    const fixedLinks = [...prevBrokenSet].filter((u) => !currBrokenSet.has(u));
+    if (newlyBroken.length > 0 || fixedLinks.length > 0) {
+      fieldChanges.push({
+        field: "Changed Broken URLs",
+        previous: `${fixedLinks.length} fixed`,
+        current: `${newlyBroken.length} newly broken`,
+        direction: newlyBroken.length > fixedLinks.length ? "regressed" : "improved"
+      });
+    }
+  } else if (prevNorm.kind === "openport" && currNorm.kind === "openport") {
+    const p = prevNorm;
+    const c = currNorm;
+    const pSet = new Set(p.openPorts.map((x) => `${x.port}/${x.protocol}`));
+    const cSet = new Set(c.openPorts.map((x) => `${x.port}/${x.protocol}`));
+    const opened = [...cSet].filter((x) => !pSet.has(x));
+    const closed = [...pSet].filter((x) => !cSet.has(x));
+    const cnt = numericDiff("Open Ports Count", p.openPorts.length, c.openPorts.length, "", true);
+    if (cnt) fieldChanges.push(cnt);
+    fieldChanges.push({
+      field: "Exposed Port Changes",
+      previous: closed.length > 0 ? `Closed: ${closed.join(", ")}` : "None closed",
+      current: opened.length > 0 ? `Newly open: ${opened.join(", ")}` : "None added",
+      direction: opened.length === 0 && closed.length === 0 ? "unchanged" : "changed"
+    });
+  } else if (prevNorm.kind === "tls" && currNorm.kind === "tls") {
+    const p = prevNorm;
+    const c = currNorm;
+    if (p.valid !== null && c.valid !== null) {
+      fieldChanges.push({
+        field: "Certificate Validity",
+        previous: p.valid ? "Valid" : "Invalid",
+        current: c.valid ? "Valid" : "Invalid",
+        direction: p.valid === c.valid ? "unchanged" : c.valid ? "improved" : "regressed"
+      });
+    }
+    if (p.issuer && c.issuer) {
+      fieldChanges.push({
+        field: "Certificate Issuer",
+        previous: p.issuer,
+        current: c.issuer,
+        direction: p.issuer === c.issuer ? "unchanged" : "changed"
+      });
+    }
+    const exp = numericDiff("Days Until Expiry", p.daysRemaining, c.daysRemaining, "d", false);
+    if (exp) fieldChanges.push(exp);
+  } else if (prevNorm.kind === "ping" && currNorm.kind === "ping") {
+    const p = prevNorm;
+    const c = currNorm;
+    fieldChanges.push({
+      field: "Host Reachability",
+      previous: p.reachable ? "Reachable" : "Unreachable",
+      current: c.reachable ? "Reachable" : "Unreachable",
+      direction: p.reachable === c.reachable ? "unchanged" : c.reachable ? "improved" : "regressed"
+    });
+    const avg = numericDiff("Average Latency", p.avgLatencyMs ?? p.responseTimeMs, c.avgLatencyMs ?? c.responseTimeMs, " ms", true);
+    if (avg) fieldChanges.push(avg);
+    const loss = numericDiff("Packet Loss", p.packetLossPercent, c.packetLossPercent, "%", true);
+    if (loss) fieldChanges.push(loss);
+  } else if (prevNorm.kind === "loadtime" && currNorm.kind === "loadtime") {
+    const p = prevNorm;
+    const c = currNorm;
+    const tot = numericDiff("Total Load Time", p.totalLoadTimeMs, c.totalLoadTimeMs, " ms", true);
+    if (tot) fieldChanges.push(tot);
+    const dns3 = numericDiff("DNS Lookup Time", p.dnsLookupTimeMs, c.dnsLookupTimeMs, " ms", true);
+    if (dns3) fieldChanges.push(dns3);
+    const ttfb = numericDiff("Server Response (TTFB)", p.serverResponseTimeMs, c.serverResponseTimeMs, " ms", true);
+    if (ttfb) fieldChanges.push(ttfb);
+    const dl = numericDiff("Download Time", p.downloadTimeMs, c.downloadTimeMs, " ms", true);
+    if (dl) fieldChanges.push(dl);
+  }
+  return {
+    tool: newerScan.tool,
+    target: newerScan.target,
+    previousScanId: olderScan.id,
+    currentScanId: newerScan.id,
+    previousTimestamp: toTimestampMs(olderScan.createdAt),
+    currentTimestamp: toTimestampMs(newerScan.createdAt),
+    newlyDetectedIssues,
+    resolvedIssues,
+    fieldChanges,
+    summaryNote: `Compared ${fieldChanges.length} shared metric(s): ${newlyDetectedIssues.length} newly detected issue(s), ${resolvedIssues.length} resolved issue(s).`
+  };
+}
+var init_comparisonEngine = __esm({
+  "src/shared/comparisonEngine.ts"() {
+    init_analysisEngine();
+  }
+});
+
+// src/server/subscriptions/subscriptionRoutes.ts
+import express4 from "express";
+function escapeHtml(raw) {
+  return raw.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+}
+function handlePolicyError(err, res, next) {
+  if (err instanceof SubscriptionPolicyError) {
+    res.status(err.statusCode).json({
+      ok: false,
+      code: err.code,
+      error: err.message
+    });
+    return;
+  }
+  next(err);
+}
+function rejectIfMaintenanceNonAdmin(req, res) {
+  const settings = getRuntimeState().settings;
+  if (!settings.maintenanceMode) return false;
+  const uid = req.user?.uid;
+  const email = req.user?.email;
+  if (uid && resolveAdminRoleRecord(uid, email)) {
+    return false;
+  }
+  res.status(503).json({
+    ok: false,
+    maintenanceMode: true,
+    error: settings.maintenanceMessage || "MeshPilot is currently undergoing scheduled maintenance."
+  });
+  return true;
+}
+function createSubscriptionRouter() {
+  const router = express4.Router();
+  router.get("/plans", (_req, res) => {
+    const plans = getActiveServerPlans();
+    const rz = getRazorpayPublicConfig();
+    res.json({
+      ok: true,
+      plans,
+      razorpayConfigured: rz.configured,
+      razorpayKeyId: rz.keyId
+    });
+  });
+  router.get("/subscription/me", requireAuth, (req, res, next) => {
+    try {
+      const entitlement = resolveEntitlementSnapshot(req.user.uid, req.user?.email || "");
+      res.json({ ok: true, entitlement });
+    } catch (err) {
+      handlePolicyError(err, res, next);
+    }
+  });
+  router.post(
+    "/subscriptions/checkout/order",
+    requireAuth,
+    async (req, res, next) => {
+      try {
+        if (rejectIfMaintenanceNonAdmin(req, res)) return;
+        const body = req.body ?? {};
+        const planId = typeof body.planId === "string" ? body.planId.trim() : "";
+        const billingCycle = body.billingCycle === "annual" ? "annual" : "monthly";
+        const couponCode = typeof body.couponCode === "string" ? body.couponCode.trim() : void 0;
+        if (!planId) {
+          res.status(400).json({ ok: false, error: "planId is required." });
+          return;
+        }
+        const result = await createRazorpayOrderForUser({
+          uid: req.user.uid,
+          userEmail: req.user?.email || "",
+          planId,
+          billingCycle,
+          couponCode
+        });
+        res.status(201).json({
+          ok: true,
+          order: result.order,
+          razorpayKeyId: result.razorpayKeyId,
+          amountPaise: result.amountPaise
+        });
+      } catch (err) {
+        handlePolicyError(err, res, next);
+      }
+    }
+  );
+  router.post(
+    "/subscriptions/checkout/verify",
+    requireAuth,
+    async (req, res, next) => {
+      try {
+        if (rejectIfMaintenanceNonAdmin(req, res)) return;
+        const body = req.body ?? {};
+        if ("status" in body || "planId" in body || "expiryDate" in body || "source" in body || "isPremium" in body) {
+          res.status(403).json({
+            ok: false,
+            error: "Client-supplied subscription plan or status overrides are forbidden."
+          });
+          return;
+        }
+        const orderId = typeof body.razorpay_order_id === "string" ? body.razorpay_order_id.trim() : "";
+        const paymentId = typeof body.razorpay_payment_id === "string" ? body.razorpay_payment_id.trim() : "";
+        const signature = typeof body.razorpay_signature === "string" ? body.razorpay_signature.trim() : "";
+        const result = await verifyRazorpayCheckoutPayment({
+          uid: req.user.uid,
+          userEmail: req.user?.email || "",
+          orderId,
+          paymentId,
+          signature
+        });
+        const entitlement = resolveEntitlementSnapshot(req.user.uid, req.user?.email || "");
+        res.json({
+          ok: true,
+          verified: true,
+          subscription: result.subscription,
+          payment: result.payment,
+          invoice: result.invoice,
+          entitlement
+        });
+      } catch (err) {
+        handlePolicyError(err, res, next);
+      }
+    }
+  );
+  router.post(
+    "/subscriptions/manage",
+    requireAuth,
+    (req, res, next) => {
+      try {
+        if (rejectIfMaintenanceNonAdmin(req, res)) return;
+        const body = req.body ?? {};
+        if ("planId" in body || "status" in body || "expiryDate" in body || "source" in body) {
+          res.status(403).json({
+            ok: false,
+            error: "Direct plan or status modification is prohibited. Complete checkout or contact support."
+          });
+          return;
+        }
+        const action = typeof body.action === "string" ? body.action.trim() : "";
+        if (action !== "cancel" && action !== "toggle_auto_renew" && action !== "revert_to_free") {
+          res.status(400).json({
+            ok: false,
+            error: "Invalid subscription action. Allowed: cancel, toggle_auto_renew, revert_to_free."
+          });
+          return;
+        }
+        manageCustomerSubscriptionSelfAction({
+          uid: req.user.uid,
+          userEmail: req.user?.email || "",
+          action,
+          autoRenew: typeof body.autoRenew === "boolean" ? body.autoRenew : void 0
+        });
+        const entitlement = resolveEntitlementSnapshot(req.user.uid, req.user?.email || "");
+        res.json({ ok: true, entitlement });
+      } catch (err) {
+        handlePolicyError(err, res, next);
+      }
+    }
+  );
+  router.get(
+    "/subscription/invoices/:invoiceId/download",
+    requireAuth,
+    (req, res) => {
+      const invoiceId = String(req.params.invoiceId || "").trim();
+      const state = getRuntimeState();
+      const invoice = state.invoices[invoiceId] ?? Object.values(state.invoices).find((i) => i.invoiceNumber === invoiceId);
+      if (!invoice) {
+        res.status(404).json({ ok: false, error: "Invoice not found." });
+        return;
+      }
+      const adminRec = resolveAdminRoleRecord(req.user.uid, req.user?.email);
+      const isSuperAdmin = Boolean(adminRec && adminRec.status === "active" && adminRec.role === "super_admin");
+      if (invoice.userId !== req.user.uid && !isSuperAdmin) {
+        res.status(403).json({ ok: false, error: "Access denied for this invoice." });
+        return;
+      }
+      if (req.query.format === "json") {
+        res.setHeader("Content-Type", "application/json");
+        res.setHeader(
+          "Content-Disposition",
+          `attachment; filename="${invoice.invoiceNumber}.json"`
+        );
+        res.send(JSON.stringify(invoice, null, 2));
+        return;
+      }
+      const html = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>MeshPilot Invoice ${escapeHtml(invoice.invoiceNumber)}</title>
+<style>
+  body { font-family: ui-sans-serif, system-ui, sans-serif; background: #f8fafc; color: #0f172a; margin: 0; padding: 32px; }
+  .card { max-width: 720px; margin: 0 auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 32px; }
+  .row { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+  h1 { margin: 0; font-size: 22px; }
+  .muted { color: #64748b; font-size: 13px; }
+  table { width: 100%; border-collapse: collapse; margin-top: 24px; font-size: 14px; }
+  th, td { text-align: left; padding: 12px 8px; border-bottom: 1px solid #e2e8f0; }
+  .right { text-align: right; font-family: ui-monospace, monospace; }
+  .total { font-weight: 700; font-size: 16px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div class="row">
+      <div>
+        <h1>MeshPilot Tax Invoice / Receipt</h1>
+        <div class="muted">Monitor. Secure. Optimize.</div>
+      </div>
+      <div class="right">
+        <div><strong>${escapeHtml(invoice.invoiceNumber)}</strong></div>
+        <div class="muted">Issued: ${escapeHtml(invoice.issuedAt.slice(0, 10))}</div>
+      </div>
+    </div>
+    <hr style="border:none;border-top:1px solid #e2e8f0;margin:20px 0;" />
+    <div class="row">
+      <div>
+        <div class="muted">Billed To</div>
+        <div><strong>${escapeHtml(invoice.userEmail || invoice.userId)}</strong></div>
+      </div>
+      <div class="right">
+        <div class="muted">Payment Reference</div>
+        <div>${escapeHtml(invoice.paymentId)}</div>
+        <div class="muted">Order: ${escapeHtml(invoice.orderId)}</div>
+      </div>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Description</th>
+          <th>Billing Cycle</th>
+          <th>Service Window</th>
+          <th class="right">Amount (INR)</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>MeshPilot ${escapeHtml(invoice.planName)} Plan</td>
+          <td>${escapeHtml(invoice.billingCycle)}</td>
+          <td>${escapeHtml(invoice.periodStart.slice(0, 10))} to ${escapeHtml(invoice.periodEnd.slice(0, 10))}</td>
+          <td class="right">INR ${invoice.subtotalInr}</td>
+        </tr>
+        ${invoice.discountInr > 0 ? `<tr><td colspan="3">Coupon Discount (${escapeHtml(invoice.couponCode || "")})</td><td class="right">-INR ${invoice.discountInr}</td></tr>` : ""}
+        <tr class="total">
+          <td colspan="3">Total Paid (${escapeHtml(invoice.status.toUpperCase())})</td>
+          <td class="right">INR ${invoice.totalInr}</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>`;
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader(
+        "Content-Disposition",
+        `attachment; filename="${invoice.invoiceNumber}.html"`
+      );
+      res.send(html);
+    }
+  );
+  router.get("/user/monitoring/websites", requireAuth, (req, res) => {
+    const entitlement = resolveEntitlementSnapshot(req.user.uid, req.user?.email || "");
+    const websites = listMonitoredWebsitesForUser(req.user.uid);
+    res.json({
+      ok: true,
+      websites,
+      limit: entitlement.features.monitoredWebsitesLimit,
+      monitoringEnabled: entitlement.features.monitoringEnabled
+    });
+  });
+  router.post(
+    "/user/monitoring/websites",
+    requireAuth,
+    (req, res, next) => {
+      try {
+        if (rejectIfMaintenanceNonAdmin(req, res)) return;
+        const body = req.body ?? {};
+        const domain = typeof body.domain === "string" ? body.domain : "";
+        const label = typeof body.label === "string" ? body.label : domain;
+        const scheduleFrequency = body.scheduleFrequency === "hourly" || body.scheduleFrequency === "daily" || body.scheduleFrequency === "weekly" || body.scheduleFrequency === "manual" ? body.scheduleFrequency : "daily";
+        const site = addMonitoredWebsiteForUser({
+          uid: req.user.uid,
+          userEmail: req.user?.email || "",
+          domain,
+          label,
+          scheduleFrequency
+        });
+        res.status(201).json({ ok: true, website: site });
+      } catch (err) {
+        handlePolicyError(err, res, next);
+      }
+    }
+  );
+  router.delete("/user/monitoring/websites/:siteId", requireAuth, (req, res) => {
+    const removed = removeMonitoredWebsiteForUser(req.user.uid, String(req.params.siteId || ""));
+    if (!removed) {
+      res.status(404).json({ ok: false, error: "Monitored website not found." });
+      return;
+    }
+    res.json({ ok: true });
+  });
+  router.post(
+    "/scans/compare",
+    requireAuth,
+    (req, res, next) => {
+      try {
+        if (rejectIfMaintenanceNonAdmin(req, res)) return;
+        assertHistoricalComparisonAccess(req.user.uid, req.user?.email);
+        const body = req.body ?? {};
+        const previous = body.previous;
+        const current = body.current;
+        if (!previous || !current || !previous.tool || !current.tool) {
+          res.status(400).json({ ok: false, error: "Both previous and current scans are required." });
+          return;
+        }
+        if (previous.userId && previous.userId !== req.user.uid || current.userId && current.userId !== req.user.uid) {
+          res.status(403).json({ ok: false, error: "Cannot compare scans outside your account." });
+          return;
+        }
+        const comparison = compareScanRecords(previous, current);
+        res.json({ ok: true, comparison });
+      } catch (err) {
+        handlePolicyError(err, res, next);
+      }
+    }
+  );
+  router.get(
+    "/admin/subscriptions/overview",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    (req, res) => {
+      const state = getRuntimeState();
+      const role = req.adminSession.role;
+      const callerRecord = resolveAdminRoleRecord(req.user.uid, req.user.email);
+      const assignedSet = new Set(callerRecord?.assignedUserIds ?? []);
+      for (const acc of getAllAuthAccounts()) {
+        ensureUserSubscription(acc.uid, acc.email);
+      }
+      for (const uid of Object.keys(state.userSubscriptions)) {
+        ensureUserSubscription(uid, state.userSubscriptions[uid]?.userEmail || "");
+      }
+      const plans = getAllServerPlans();
+      const planMap = new Map(plans.map((p) => [p.id, p]));
+      const allSubs = Object.values(state.userSubscriptions).filter((sub) => {
+        if (role === "admin") {
+          return assignedSet.has(sub.userId);
+        }
+        return true;
+      });
+      const enrichedSubscriptions = allSubs.map((sub) => {
+        const plan = planMap.get(sub.planId) ?? null;
+        const accStatus = getEffectiveAccountStatus(sub.userId);
+        const usage = getOrCreateUsageRecord(sub.userId);
+        const badge = getPremiumBadgeInfo({
+          subscription: sub,
+          plan,
+          accountStatus: accStatus
+        });
+        return {
+          ...sub,
+          accountStatus: accStatus,
+          badge,
+          usage
+        };
+      }).sort((a, b) => Date.parse(String(b.updatedAt || 0)) - Date.parse(String(a.updatedAt || 0)));
+      const verifiedPayments = role === "super_admin" ? state.paymentTransactions : role === "admin" ? state.paymentTransactions.filter((p) => assignedSet.has(p.userId)) : [];
+      const invoices = role === "super_admin" ? Object.values(state.invoices) : role === "admin" ? Object.values(state.invoices).filter((i) => assignedSet.has(i.userId)) : [];
+      const assignmentHistory = role === "admin" ? state.assignmentHistory.filter((h) => assignedSet.has(h.userId)) : state.assignmentHistory;
+      const statusHistory = role === "admin" ? state.statusHistory.filter((h) => assignedSet.has(h.userId)) : state.statusHistory;
+      const totalPaidRevenueInr = verifiedPayments.filter((p) => p.status === "captured" || p.status === "partially_refunded").reduce((sum, p) => sum + Math.max(0, (p.amountInr || 0) - (p.refundAmountInr || 0)), 0);
+      const metrics = {
+        totalSubscriptions: allSubs.length,
+        freeSubscriptions: allSubs.filter((s) => s.status === "free").length,
+        activePaidSubscriptions: enrichedSubscriptions.filter((s) => Boolean(s.badge)).length,
+        expiredSubscriptions: allSubs.filter((s) => s.status === "expired").length,
+        cancelledSubscriptions: allSubs.filter((s) => s.status === "cancelled").length,
+        pendingOrFailedCount: allSubs.filter(
+          (s) => s.status === "pending_payment" || s.status === "payment_failed"
+        ).length,
+        suspendedSubscriptions: allSubs.filter((s) => s.status === "suspended").length,
+        manuallyAssignedCount: allSubs.filter((s) => s.source === "admin_assigned").length,
+        verifiedPaymentRevenueInr: totalPaidRevenueInr
+      };
+      res.json({
+        ok: true,
+        metrics,
+        plans,
+        subscriptions: enrichedSubscriptions,
+        payments: verifiedPayments.slice(0, 200),
+        invoices: invoices.slice(0, 200),
+        assignmentHistory: assignmentHistory.slice(0, 200),
+        statusHistory: statusHistory.slice(0, 200)
+      });
+    }
+  );
+  router.post(
+    "/admin/subscriptions/assign",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin"]),
+    (req, res, next) => {
+      try {
+        const body = req.body ?? {};
+        const targetUserId = typeof body.userId === "string" ? body.userId.trim() : "";
+        const targetUserEmail = typeof body.userEmail === "string" ? body.userEmail.trim() : void 0;
+        const planId = typeof body.planId === "string" ? body.planId.trim() : "";
+        const actionType = typeof body.actionType === "string" ? body.actionType.trim() : "assign";
+        const billingCycle = body.billingCycle === "monthly" || body.billingCycle === "annual" || body.billingCycle === "manual" ? body.billingCycle : "manual";
+        const reason = typeof body.reason === "string" ? body.reason : "";
+        if (!targetUserId || !planId) {
+          res.status(400).json({ ok: false, error: "userId and planId are required." });
+          return;
+        }
+        const result = assignSubscriptionByAdmin({
+          actorUid: req.user.uid,
+          actorEmail: req.user.email || "admin@meshpilot.io",
+          actorRole: req.adminSession.role,
+          targetUserId,
+          targetUserEmail,
+          actionType,
+          planId,
+          billingCycle,
+          startDate: typeof body.startDate === "string" ? body.startDate : void 0,
+          expiryDate: typeof body.expiryDate === "string" ? body.expiryDate : void 0,
+          extendDays: typeof body.extendDays === "number" ? body.extendDays : void 0,
+          status: typeof body.status === "string" ? body.status : void 0,
+          autoRenew: typeof body.autoRenew === "boolean" ? body.autoRenew : void 0,
+          reason,
+          adminNotes: typeof body.adminNotes === "string" ? body.adminNotes : void 0
+        });
+        const assignedPlan = getAllServerPlans().find((p) => p.id === result.subscription.planId) ?? null;
+        const badge = getPremiumBadgeInfo({
+          subscription: result.subscription,
+          plan: assignedPlan,
+          accountStatus: getEffectiveAccountStatus(targetUserId)
+        });
+        res.json({
+          ok: true,
+          subscription: result.subscription,
+          badge,
+          assignment: result.assignment,
+          assignmentEntry: result.assignment
+        });
+      } catch (err) {
+        handlePolicyError(err, res, next);
+      }
+    }
+  );
+  router.get(
+    "/admin/plans",
+    requireAuth,
+    requireAdminRole(["super_admin", "admin", "support_admin"]),
+    (_req, res) => {
+      res.json({ ok: true, plans: getAllServerPlans() });
+    }
+  );
+  router.post(
+    "/admin/plans",
+    requireAuth,
+    requireAdminRole(["super_admin"]),
+    (req, res, next) => {
+      try {
+        const body = req.body ?? {};
+        if (!body.id || !body.name) {
+          res.status(400).json({ ok: false, error: "Plan id and name are required." });
+          return;
+        }
+        const saved = upsertServerPlan({ ...body, id: body.id.trim() });
+        res.status(201).json({ ok: true, plan: saved });
+      } catch (err) {
+        handlePolicyError(err, res, next);
+      }
+    }
+  );
+  router.put(
+    "/admin/plans/:planId",
+    requireAuth,
+    requireAdminRole(["super_admin"]),
+    (req, res, next) => {
+      try {
+        const planId = String(req.params.planId || "").trim();
+        const body = req.body ?? {};
+        if (!planId) {
+          res.status(400).json({ ok: false, error: "Valid planId parameter is required." });
+          return;
+        }
+        const saved = upsertServerPlan({ ...body, id: planId });
+        res.json({ ok: true, plan: saved });
+      } catch (err) {
+        handlePolicyError(err, res, next);
+      }
+    }
+  );
+  router.delete(
+    "/admin/plans/:planId",
+    requireAuth,
+    requireAdminRole(["super_admin"]),
+    (req, res, next) => {
+      try {
+        const planId = String(req.params.planId || "").trim();
+        const deleted = deleteServerPlan(planId);
+        if (!deleted) {
+          res.status(404).json({ ok: false, error: "Plan not found." });
+          return;
+        }
+        res.json({ ok: true });
+      } catch (err) {
+        handlePolicyError(err, res, next);
+      }
+    }
+  );
+  return router;
+}
+var init_subscriptionRoutes = __esm({
+  "src/server/subscriptions/subscriptionRoutes.ts"() {
+    init_auth();
+    init_adminAuth();
+    init_authService();
+    init_runtimeStore();
+    init_subscriptionPlans();
+    init_comparisonEngine();
+    init_subscriptionService();
   }
 });
 
@@ -7036,8 +13823,8 @@ var app_exports = {};
 __export(app_exports, {
   createApiApp: () => createApiApp
 });
-import crypto7 from "node:crypto";
-import express3 from "express";
+import crypto11 from "node:crypto";
+import express5 from "express";
 function firstHeaderValue(val) {
   const raw = Array.isArray(val) ? val[0] : val;
   return typeof raw === "string" ? raw.split(",")[0].trim() : "";
@@ -7048,10 +13835,11 @@ function enforcePlatformPolicy(tool) {
     const uid = req.user?.uid;
     const email = req.user?.email;
     if (uid) {
-      const status = getUserOperationalStatus(uid);
+      const status = getEffectiveAccountStatus(uid, findAccountByUid(uid));
       if (status === "suspended") {
         res.status(403).json({
           ok: false,
+          code: "ACCOUNT_SUSPENDED",
           error: "Account suspended."
         });
         return;
@@ -7059,6 +13847,7 @@ function enforcePlatformPolicy(tool) {
       if (status === "disabled") {
         res.status(403).json({
           ok: false,
+          code: "ACCOUNT_DISABLED",
           error: "Account disabled."
         });
         return;
@@ -7076,26 +13865,23 @@ function enforcePlatformPolicy(tool) {
       }
     }
     if (tool && uid) {
-      const sub = state.userSubscriptions[uid];
-      if (sub) {
-        if (sub.status === "suspended" || sub.status === "expired" || sub.status === "cancelled") {
-          res.status(403).json({
+      try {
+        const reservation = reserveScanQuota(uid, email, tool);
+        res.locals.scanReservation = reservation;
+        res.on("close", () => {
+          releaseScanReservation(reservation);
+        });
+      } catch (err) {
+        if (err instanceof SubscriptionPolicyError) {
+          res.status(err.statusCode).json({
             ok: false,
-            error: `Your subscription status (${sub.status}) does not permit executing scans. Contact billing or support.`
+            code: err.code,
+            error: err.message
           });
           return;
         }
-        const plan = state.plans[sub.planId];
-        if (plan && Array.isArray(plan.toolsIncluded) && plan.toolsIncluded.length > 0) {
-          const toolTitle = TOOL_TITLES2[tool];
-          if (!plan.toolsIncluded.includes(toolTitle) && !plan.toolsIncluded.includes(tool)) {
-            res.status(403).json({
-              ok: false,
-              error: `Your active "${plan.name}" plan does not include ${toolTitle}. Upgrade your plan to unlock this scanner.`
-            });
-            return;
-          }
-        }
+        next(err);
+        return;
       }
     }
     next();
@@ -7108,11 +13894,11 @@ function resolveRequestHostOrigin(req) {
   return `${proto}://${host}`;
 }
 function createApiApp() {
-  const app = express3();
+  const app = express5();
   app.set("trust proxy", 1);
   app.use((req, res, next) => {
     const incomingId = firstHeaderValue(req.headers["x-request-id"]);
-    const requestId = incomingId && /^[a-zA-Z0-9_-]{8,64}$/.test(incomingId) ? incomingId : crypto7.randomUUID();
+    const requestId = incomingId && /^[a-zA-Z0-9_-]{8,64}$/.test(incomingId) ? incomingId : crypto11.randomUUID();
     req.requestId = requestId;
     res.setHeader("X-Request-Id", requestId);
     next();
@@ -7159,20 +13945,42 @@ function createApiApp() {
     }
     next();
   });
+  const assignWritableBody = (req, value) => {
+    const descriptor = Object.getOwnPropertyDescriptor(req, "body");
+    if (descriptor && (typeof descriptor.get === "function" || descriptor.writable === false)) {
+      Object.defineProperty(req, "body", {
+        value,
+        writable: true,
+        configurable: true,
+        enumerable: true
+      });
+      return;
+    }
+    try {
+      req.body = value;
+    } catch {
+      Object.defineProperty(req, "body", {
+        value,
+        writable: true,
+        configurable: true,
+        enumerable: true
+      });
+    }
+  };
   app.use((req, res, next) => {
     const ctxReq = req;
-    if (req.readableEnded && req.body !== void 0) {
+    if (req.body !== void 0) {
       if (Buffer.isBuffer(req.body) || typeof req.body === "string") {
         const rawText = Buffer.isBuffer(req.body) ? req.body.toString("utf8") : req.body;
         ctxReq.rawBody = rawText;
         if (!rawText.trim()) {
-          req.body = {};
+          assignWritableBody(req, {});
           ctxReq._body = true;
           next();
           return;
         }
         try {
-          req.body = JSON.parse(rawText);
+          assignWritableBody(req, JSON.parse(rawText));
         } catch {
           res.status(400).json({
             ok: false,
@@ -7181,19 +13989,52 @@ function createApiApp() {
           });
           return;
         }
+      } else {
+        assignWritableBody(req, req.body);
       }
+      ctxReq._body = true;
+    } else if (req.readableEnded) {
+      assignWritableBody(req, {});
       ctxReq._body = true;
     }
     next();
   });
-  app.use(
-    express3.json({
-      limit: "2mb",
-      verify: (req, _res, buf) => {
-        req.rawBody = buf.toString("utf8");
-      }
-    })
-  );
+  const jsonBodyParser = express5.json({
+    limit: "2mb",
+    verify: (req, _res, buf) => {
+      req.rawBody = buf.toString("utf8");
+    }
+  });
+  const UPLOAD_ROUTE_PATHS = /* @__PURE__ */ new Set([
+    "/api/cms/careers/apply",
+    "/api/cms/security/report",
+    "/api/admin/cms/media"
+  ]);
+  app.use((req, res, next) => {
+    const ctxReq = req;
+    if (ctxReq._body || req.readableEnded || UPLOAD_ROUTE_PATHS.has(req.path)) {
+      next();
+      return;
+    }
+    jsonBodyParser(req, res, next);
+  });
+  const resolveSeoOrigin = (req) => {
+    const configured = process.env.APP_URL?.trim();
+    if (configured && /^https?:\/\//i.test(configured)) {
+      return configured.replace(/\/+$/, "");
+    }
+    return resolveRequestHostOrigin(req) || "https://meshpilot.vercel.app";
+  };
+  app.get("/sitemap.xml", (req, res) => {
+    res.setHeader("Content-Type", "application/xml; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(buildSitemapXml(resolveSeoOrigin(req)));
+  });
+  app.get("/robots.txt", (req, res) => {
+    res.setHeader("Content-Type", "text/plain; charset=utf-8");
+    res.setHeader("Cache-Control", "public, max-age=300");
+    res.send(buildRobotsTxt(resolveSeoOrigin(req)));
+  });
   app.get("/api/health", (_req, res) => {
     res.json({
       ok: true,
@@ -7203,6 +14044,8 @@ function createApiApp() {
   });
   app.use("/api", verifyCsrfMiddleware);
   app.use("/api", createAuthRouter());
+  app.use("/api", createSubscriptionRouter());
+  app.use("/api", createCmsRouter());
   app.use("/api", createAdminAndPlatformRouter());
   app.get("/api/settings/status", requireAuth, async (req, res) => {
     const gf = getGeekflareConfigStatus();
@@ -7266,6 +14109,7 @@ function createApiApp() {
     enforcePlatformPolicy("dns"),
     standardLimiter,
     async (req, res, next) => {
+      const reservation = res.locals.scanReservation;
       try {
         const result = await runWithScanTelemetryContext(
           {
@@ -7276,8 +14120,10 @@ function createApiApp() {
           },
           () => runDnsScan(req.body?.target, req.body?.options)
         );
+        if (reservation) commitScanReservation(reservation);
         res.json(result);
       } catch (err) {
+        if (reservation) releaseScanReservation(reservation);
         next(err);
       }
     }
@@ -7288,6 +14134,7 @@ function createApiApp() {
     enforcePlatformPolicy("status"),
     standardLimiter,
     async (req, res, next) => {
+      const reservation = res.locals.scanReservation;
       try {
         const result = await runWithScanTelemetryContext(
           {
@@ -7298,8 +14145,10 @@ function createApiApp() {
           },
           () => runSiteStatusScan(req.body?.target, req.body?.options)
         );
+        if (reservation) commitScanReservation(reservation);
         res.json(result);
       } catch (err) {
+        if (reservation) releaseScanReservation(reservation);
         next(err);
       }
     }
@@ -7310,6 +14159,7 @@ function createApiApp() {
     enforcePlatformPolicy("redirect"),
     standardLimiter,
     async (req, res, next) => {
+      const reservation = res.locals.scanReservation;
       try {
         const result = await runWithScanTelemetryContext(
           {
@@ -7320,8 +14170,10 @@ function createApiApp() {
           },
           () => runRedirectScan(req.body?.target, req.body?.options)
         );
+        if (reservation) commitScanReservation(reservation);
         res.json(result);
       } catch (err) {
+        if (reservation) releaseScanReservation(reservation);
         next(err);
       }
     }
@@ -7332,6 +14184,7 @@ function createApiApp() {
     enforcePlatformPolicy("brokenlink"),
     standardLimiter,
     async (req, res, next) => {
+      const reservation = res.locals.scanReservation;
       try {
         const result = await runWithScanTelemetryContext(
           {
@@ -7342,8 +14195,10 @@ function createApiApp() {
           },
           () => runBrokenLinkScan(req.body?.target, req.body?.options)
         );
+        if (reservation) commitScanReservation(reservation);
         res.json(result);
       } catch (err) {
+        if (reservation) releaseScanReservation(reservation);
         next(err);
       }
     }
@@ -7354,6 +14209,7 @@ function createApiApp() {
     enforcePlatformPolicy("openport"),
     openportLimiter,
     async (req, res, next) => {
+      const reservation = res.locals.scanReservation;
       try {
         const result = await runWithScanTelemetryContext(
           {
@@ -7364,8 +14220,10 @@ function createApiApp() {
           },
           () => runPortScan(req.body?.target, req.body?.authorizationConfirmed, req.body?.options)
         );
+        if (reservation) commitScanReservation(reservation);
         res.json(result);
       } catch (err) {
+        if (reservation) releaseScanReservation(reservation);
         next(err);
       }
     }
@@ -7376,6 +14234,7 @@ function createApiApp() {
     enforcePlatformPolicy("tls"),
     standardLimiter,
     async (req, res, next) => {
+      const reservation = res.locals.scanReservation;
       try {
         const result = await runWithScanTelemetryContext(
           {
@@ -7386,8 +14245,10 @@ function createApiApp() {
           },
           () => runTlsScan(req.body?.target, req.body?.options)
         );
+        if (reservation) commitScanReservation(reservation);
         res.json(result);
       } catch (err) {
+        if (reservation) releaseScanReservation(reservation);
         next(err);
       }
     }
@@ -7398,6 +14259,7 @@ function createApiApp() {
     enforcePlatformPolicy("ping"),
     standardLimiter,
     async (req, res, next) => {
+      const reservation = res.locals.scanReservation;
       try {
         const result = await runWithScanTelemetryContext(
           {
@@ -7408,8 +14270,10 @@ function createApiApp() {
           },
           () => runPingScan(req.body?.target, req.body?.options)
         );
+        if (reservation) commitScanReservation(reservation);
         res.json(result);
       } catch (err) {
+        if (reservation) releaseScanReservation(reservation);
         next(err);
       }
     }
@@ -7420,6 +14284,7 @@ function createApiApp() {
     enforcePlatformPolicy("loadtime"),
     standardLimiter,
     async (req, res, next) => {
+      const reservation = res.locals.scanReservation;
       try {
         const result = await runWithScanTelemetryContext(
           {
@@ -7430,8 +14295,10 @@ function createApiApp() {
           },
           () => runLoadTimeScan(req.body?.target, req.body?.options)
         );
+        if (reservation) commitScanReservation(reservation);
         res.json(result);
       } catch (err) {
+        if (reservation) releaseScanReservation(reservation);
         next(err);
       }
     }
@@ -7463,6 +14330,15 @@ function createApiApp() {
           error: "Invalid report job payload. Valid scanId, tool, target, format, and normalized telemetry are required."
         });
         return;
+      }
+      try {
+        assertAndConsumeReportQuota(uid, req.user?.email, format);
+      } catch (err) {
+        if (err instanceof SubscriptionPolicyError) {
+          res.status(err.statusCode).json({ ok: false, code: err.code, error: err.message });
+          return;
+        }
+        throw err;
       }
       const jobStatus = enqueueReportJob(
         uid,
@@ -7534,6 +14410,7 @@ function createApiApp() {
     aiLimiter,
     async (req, res, next) => {
       try {
+        assertAiAnalysisAccess(req.user.uid, req.user?.email);
         const { tool, target, normalized, summary } = req.body ?? {};
         if (!VALID_TOOLS2.has(tool) || typeof target !== "string" || !normalized || typeof summary !== "string") {
           res.status(400).json({ ok: false, error: "Invalid scan payload for AI analysis." });
@@ -7553,6 +14430,7 @@ function createApiApp() {
     aiLimiter,
     async (req, res, next) => {
       try {
+        assertAiAnalysisAccess(req.user.uid, req.user?.email);
         const { tool, target, summary, findingsCount } = req.body ?? {};
         if (!VALID_TOOLS2.has(tool) || typeof target !== "string" || typeof summary !== "string") {
           res.status(400).json({ ok: false, error: "Invalid scan payload for triage." });
@@ -7577,6 +14455,15 @@ function createApiApp() {
   app.use((err, req, res, _next) => {
     const requestId = req.requestId || "unknown";
     const endpoint = req.originalUrl || req.path;
+    if (err instanceof SubscriptionPolicyError) {
+      res.status(err.statusCode).json({
+        ok: false,
+        code: err.code,
+        error: err.message,
+        requestId
+      });
+      return;
+    }
     if (err instanceof TargetValidationError) {
       res.status(err.statusCode).json({ ok: false, error: err.message, requestId });
       return;
@@ -7658,6 +14545,10 @@ var init_app = __esm({
     init_reportJobManager();
     init_adminRoutes();
     init_authRoutes();
+    init_cmsRoutes();
+    init_cmsService();
+    init_subscriptionRoutes();
+    init_subscriptionService();
     init_authService();
     init_runtimeStore();
     VALID_TOOLS2 = /* @__PURE__ */ new Set([
@@ -7685,7 +14576,7 @@ var init_app = __esm({
 });
 
 // src/server/vercelHandler.ts
-import crypto8 from "node:crypto";
+import crypto12 from "node:crypto";
 var cachedApp = null;
 async function getApp() {
   if (cachedApp) return cachedApp;
@@ -7693,12 +14584,39 @@ async function getApp() {
   cachedApp = createApiApp2();
   return cachedApp;
 }
+function resolveEffectiveUrl(req) {
+  const rawUrl = typeof req.url === "string" && req.url.trim() ? req.url : "/";
+  const [pathname, search = ""] = rawUrl.split("?");
+  if (pathname !== "/api/index" && pathname !== "/api") {
+    return rawUrl;
+  }
+  const candidateHeaders = [
+    req.headers["x-forwarded-uri"],
+    req.headers["x-vercel-original-url"],
+    req.headers["x-invoke-path"],
+    req.headers["x-matched-path"]
+  ];
+  for (const h of candidateHeaders) {
+    const val = Array.isArray(h) ? h[0] : h;
+    if (typeof val === "string") {
+      const clean = val.trim();
+      if (clean.startsWith("/api/") && clean !== "/api/index" || clean === "/sitemap.xml" || clean === "/robots.txt") {
+        return search && !clean.includes("?") ? `${clean}?${search}` : clean;
+      }
+    }
+  }
+  return rawUrl;
+}
 async function handler(req, res) {
   const rawHeaderId = req.headers["x-request-id"];
   const headerId = Array.isArray(rawHeaderId) ? rawHeaderId[0] : rawHeaderId;
-  const requestId = typeof headerId === "string" && /^[a-zA-Z0-9_-]{8,64}$/.test(headerId.trim()) ? headerId.trim() : crypto8.randomUUID();
+  const requestId = typeof headerId === "string" && /^[a-zA-Z0-9_-]{8,64}$/.test(headerId.trim()) ? headerId.trim() : crypto12.randomUUID();
   if (!req.headers["x-request-id"]) {
     req.headers["x-request-id"] = requestId;
+  }
+  const normalizedUrl = resolveEffectiveUrl(req);
+  if (normalizedUrl !== req.url) {
+    req.url = normalizedUrl;
   }
   try {
     const app = await getApp();
@@ -7710,14 +14628,17 @@ async function handler(req, res) {
           resolve();
         }
       };
-      res.once("finish", finish);
-      res.once("close", finish);
-      res.once("error", (err) => {
-        if (!settled) {
-          settled = true;
-          reject(err);
-        }
-      });
+      const emitter = res;
+      if (typeof emitter.once === "function") {
+        emitter.once("finish", finish);
+        emitter.once("close", finish);
+        emitter.once("error", (err) => {
+          if (!settled) {
+            settled = true;
+            reject(err);
+          }
+        });
+      }
       app(req, res, (err) => {
         if (err && !res.headersSent) {
           if (!settled) {

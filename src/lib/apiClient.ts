@@ -2,13 +2,27 @@ import { auth } from './firebase.ts';
 import { buildApiUrl } from './apiBase.ts';
 import { getCsrfTokenFromCookie } from './authApiClient.ts';
 import type {
+  AnnouncementRecord,
+  ContactInquiryCategory,
+  EntitlementSnapshot,
+  MonitoredWebsiteRecord,
   NormalizedScanResult,
+  PaymentOrderRecord,
+  PaymentTransactionRecord,
+  PricingPlan,
   ReportFormat,
   ReportJobStatus,
   ScanAdvancedOptions,
+  ScanComparisonResult,
   ScanExecutionResponse,
+  ScanRecord,
   ScanToolId,
+  SupportTicketRecord,
+  SupportTicketReplyRecord,
   SystemSettingsStatus,
+  TicketPriority,
+  UserSubscriptionRecord,
+  InvoiceRecord,
 } from '../shared/types.ts';
 
 async function getOptionalBearerToken(): Promise<string | null> {
@@ -214,3 +228,231 @@ export async function generateAndDownloadReport(
   const downloadedBytes = await downloadReportJobFile(job.jobId, job.fileName);
   return { job, downloadedBytes };
 }
+
+export async function fetchPublicPlans(): Promise<{
+  plans: PricingPlan[];
+  razorpayConfigured: boolean;
+  razorpayKeyId: string | null;
+}> {
+  return apiRequest('/api/plans', { method: 'GET' });
+}
+
+export async function fetchMyEntitlement(): Promise<EntitlementSnapshot> {
+  const res = await apiRequest<{ ok: boolean; entitlement: EntitlementSnapshot }>(
+    '/api/subscription/me',
+    { method: 'GET' }
+  );
+  return res.entitlement;
+}
+
+export async function createCheckoutOrder(params: {
+  planId: string;
+  billingCycle: 'monthly' | 'annual';
+  couponCode?: string;
+}): Promise<{
+  ok: boolean;
+  order: PaymentOrderRecord;
+  razorpayKeyId: string;
+  amountPaise: number;
+}> {
+  return apiRequest('/api/subscriptions/checkout/order', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export async function verifyCheckoutPayment(params: {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}): Promise<{
+  ok: boolean;
+  verified: boolean;
+  subscription: UserSubscriptionRecord;
+  payment: PaymentTransactionRecord;
+  invoice: InvoiceRecord;
+  entitlement: EntitlementSnapshot;
+}> {
+  return apiRequest('/api/subscriptions/checkout/verify', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export async function manageMySubscription(params: {
+  action: 'cancel' | 'toggle_auto_renew' | 'revert_to_free';
+  autoRenew?: boolean;
+}): Promise<EntitlementSnapshot> {
+  const res = await apiRequest<{ ok: boolean; entitlement: EntitlementSnapshot }>(
+    '/api/subscriptions/manage',
+    {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }
+  );
+  return res.entitlement;
+}
+
+export async function downloadInvoiceFile(
+  invoiceId: string,
+  invoiceNumber: string,
+  format: 'html' | 'json' = 'html'
+): Promise<void> {
+  const token = await getOptionalBearerToken();
+  const response = await fetch(
+    buildApiUrl(
+      `/api/subscription/invoices/${encodeURIComponent(invoiceId)}/download?format=${format}`
+    ),
+    {
+      method: 'GET',
+      credentials: 'include',
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    }
+  );
+
+  if (!response.ok) {
+    let errMsg = `Invoice download failed (${response.status}).`;
+    try {
+      const json = (await response.json()) as { error?: string };
+      if (json.error) errMsg = json.error;
+    } catch {
+      // ignore
+    }
+    throw new Error(errMsg);
+  }
+
+  const blob = await response.blob();
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = objectUrl;
+  link.download = `${invoiceNumber}.${format}`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+}
+
+export async function fetchMyMonitoredWebsites(): Promise<{
+  websites: MonitoredWebsiteRecord[];
+  limit: number;
+  monitoringEnabled: boolean;
+}> {
+  return apiRequest('/api/user/monitoring/websites', { method: 'GET' });
+}
+
+export async function addMyMonitoredWebsite(params: {
+  domain: string;
+  label?: string;
+  scheduleFrequency?: MonitoredWebsiteRecord['scheduleFrequency'];
+}): Promise<MonitoredWebsiteRecord> {
+  const res = await apiRequest<{ ok: boolean; website: MonitoredWebsiteRecord }>(
+    '/api/user/monitoring/websites',
+    {
+      method: 'POST',
+      body: JSON.stringify(params),
+    }
+  );
+  return res.website;
+}
+
+export async function deleteMyMonitoredWebsite(siteId: string): Promise<void> {
+  await apiRequest<{ ok: boolean }>(
+    `/api/user/monitoring/websites/${encodeURIComponent(siteId)}`,
+    { method: 'DELETE' }
+  );
+}
+
+export async function compareScansApi(
+  previous: ScanRecord,
+  current: ScanRecord
+): Promise<ScanComparisonResult> {
+  const res = await apiRequest<{ ok: boolean; comparison: ScanComparisonResult }>(
+    '/api/scans/compare',
+    {
+      method: 'POST',
+      body: JSON.stringify({ previous, current }),
+    }
+  );
+  return res.comparison;
+}
+
+export async function submitPublicContactApi(params: {
+  name: string;
+  email: string;
+  category?: ContactInquiryCategory;
+  subject: string;
+  message: string;
+  website_hp?: string;
+}): Promise<string> {
+  const res = await apiRequest<{ ok: boolean; id: string }>('/api/public/contact', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+  return res.id;
+}
+
+export async function fetchMyTicketsApi(): Promise<SupportTicketRecord[]> {
+  const res = await apiRequest<{ ok: boolean; tickets: SupportTicketRecord[] }>('/api/user/tickets', {
+    method: 'GET',
+  });
+  return res.tickets;
+}
+
+export async function createMyTicketApi(params: {
+  subject: string;
+  category: SupportTicketRecord['category'];
+  priority: TicketPriority;
+  description: string;
+}): Promise<SupportTicketRecord> {
+  const res = await apiRequest<{ ok: boolean; ticket: SupportTicketRecord }>('/api/user/tickets', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+  return res.ticket;
+}
+
+export async function updateMyTicketStatusApi(
+  ticketId: string,
+  status: 'Open' | 'Closed'
+): Promise<SupportTicketRecord> {
+  const res = await apiRequest<{ ok: boolean; ticket: SupportTicketRecord }>(
+    `/api/user/tickets/${encodeURIComponent(ticketId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }
+  );
+  return res.ticket;
+}
+
+export async function fetchMyTicketRepliesApi(
+  ticketId: string
+): Promise<SupportTicketReplyRecord[]> {
+  const res = await apiRequest<{ ok: boolean; replies: SupportTicketReplyRecord[] }>(
+    `/api/user/tickets/${encodeURIComponent(ticketId)}/replies`,
+    { method: 'GET' }
+  );
+  return res.replies;
+}
+
+export async function replyMyTicketApi(
+  ticketId: string,
+  message: string
+): Promise<{ reply: SupportTicketReplyRecord; ticket: SupportTicketRecord }> {
+  return apiRequest(`/api/user/tickets/${encodeURIComponent(ticketId)}/replies`, {
+    method: 'POST',
+    body: JSON.stringify({ message }),
+  });
+}
+
+export async function fetchPublishedAnnouncementsApi(): Promise<AnnouncementRecord[]> {
+  const res = await apiRequest<{ ok: boolean; announcements: AnnouncementRecord[] }>(
+    '/api/user/announcements',
+    { method: 'GET' }
+  );
+  return res.announcements;
+}
+
+

@@ -10,6 +10,7 @@ import type {
   LoginActivityLogEntry,
   ReportRecord,
   ScanRecord,
+  UserProfileDetails,
 } from '../../shared/types.ts';
 import {
   getRuntimeState,
@@ -19,12 +20,37 @@ import {
   resolveAdminRoleRecord,
   ROOT_SUPER_ADMIN_EMAIL,
 } from '../admin/runtimeStore.ts';
+import { migrateUserBillingAndSubscriptionRecords } from '../subscriptions/subscriptionService.ts';
 import { logger } from '../lib/logger.ts';
 
 const AUTH_STATE_PATH = process.env.VERCEL
   ? path.join(os.tmpdir(), '.meshpilot-auth-state.json')
   : path.resolve(process.cwd(), '.meshpilot-auth-state.json');
-const EPHEMERAL_USER_SECRET = crypto.randomBytes(32).toString('hex');
+const FALLBACK_SECRET_PATH = process.env.VERCEL
+  ? path.join(os.tmpdir(), '.meshpilot-session-secret')
+  : path.resolve(process.cwd(), '.meshpilot-session-secret');
+
+function loadOrGenerateFallbackSecret(): string {
+  try {
+    if (fs.existsSync(FALLBACK_SECRET_PATH)) {
+      const existing = fs.readFileSync(FALLBACK_SECRET_PATH, 'utf8').trim();
+      if (/^[a-f0-9]{64}$/i.test(existing)) {
+        return existing;
+      }
+    }
+  } catch {
+    // Fallback to generating a fresh secret
+  }
+  const generated = crypto.randomBytes(32).toString('hex');
+  try {
+    fs.writeFileSync(FALLBACK_SECRET_PATH, generated, { encoding: 'utf8', mode: 0o600 });
+  } catch {
+    // Ignore read-only filesystem errors
+  }
+  return generated;
+}
+
+const EPHEMERAL_USER_SECRET = loadOrGenerateFallbackSecret();
 
 export const USER_SESSION_COOKIE = 'meshpilot_session';
 export const ADMIN_SESSION_COOKIE = 'meshpilot_admin_session';
@@ -54,6 +80,12 @@ export interface ServerAuthAccount {
   uid: string;
   email: string;
   displayName: string;
+  photoURL?: string;
+  phone?: string;
+  companyName?: string;
+  jobTitle?: string;
+  country?: string;
+  timezone?: string;
   passwordHash: string | null;
   emailVerified: boolean;
   verificationTokenHash?: string | null;
@@ -64,6 +96,7 @@ export interface ServerAuthAccount {
   updatedAt: string;
   lastLoginAt?: string;
   passwordUpdatedAt?: string;
+  revokedBefore?: number;
 }
 
 export interface ServerSessionRecord {
@@ -97,6 +130,7 @@ interface PersistedAuthState {
   accounts: Record<string, ServerAuthAccount>;
   sessions: Record<string, ServerSessionRecord>;
   revokedSessionIds: string[];
+  revokedBeforeByUid: Record<string, number>;
   passwordResets: Record<string, PasswordResetRecord>;
   loginActivityLogs: LoginActivityLogEntry[];
   cookieScans: Record<string, ScanRecord[]>;
@@ -108,6 +142,7 @@ function createEmptyAuthState(): PersistedAuthState {
     accounts: {},
     sessions: {},
     revokedSessionIds: [],
+    revokedBeforeByUid: {},
     passwordResets: {},
     loginActivityLogs: [],
     cookieScans: {},
@@ -128,6 +163,10 @@ function loadAuthState(): PersistedAuthState {
       revokedSessionIds: Array.isArray(parsed.revokedSessionIds)
         ? parsed.revokedSessionIds.slice(-1000)
         : [],
+      revokedBeforeByUid:
+        parsed.revokedBeforeByUid && typeof parsed.revokedBeforeByUid === 'object'
+          ? parsed.revokedBeforeByUid
+          : {},
       passwordResets:
         parsed.passwordResets && typeof parsed.passwordResets === 'object' ? parsed.passwordResets : {},
       loginActivityLogs: Array.isArray(parsed.loginActivityLogs)
@@ -310,6 +349,7 @@ export function upsertGoogleAccount(params: {
   email: string;
   displayName: string;
   emailVerified: boolean;
+  photoURL?: string;
 }): ServerAuthAccount {
   const normEmail = normalizeEmail(params.email);
   const existingByUid = authState.accounts[params.uid];
@@ -319,16 +359,57 @@ export function upsertGoogleAccount(params: {
   // Merge safely if an account existed for the same verified email under a local uid
   const target = existingByUid || existingByEmail;
   if (target) {
+    const oldUid = target.uid;
     target.email = normEmail;
     target.displayName = params.displayName || target.displayName;
+    if (params.photoURL && !target.photoURL) {
+      target.photoURL = params.photoURL;
+    }
     target.emailVerified = target.emailVerified || params.emailVerified;
     target.lastLoginAt = now;
     target.updatedAt = now;
-    if (target.uid !== params.uid && !existingByUid) {
-      // Keep alias reference clean without duplicating rows
-      delete authState.accounts[target.uid];
+    if (oldUid !== params.uid && !existingByUid) {
+      // Migrate account, cookie workspace, sessions, and subscription/billing records cleanly
+      delete authState.accounts[oldUid];
       target.uid = params.uid;
       authState.accounts[params.uid] = target;
+
+      if (authState.cookieScans[oldUid]) {
+        const currentScans = authState.cookieScans[params.uid] ?? [];
+        const seen = new Set(currentScans.map((s) => s.id));
+        authState.cookieScans[params.uid] = [
+          ...currentScans,
+          ...authState.cookieScans[oldUid]
+            .filter((s) => !seen.has(s.id))
+            .map((s) => ({ ...s, userId: params.uid })),
+        ].slice(0, 150);
+        delete authState.cookieScans[oldUid];
+      }
+      if (authState.cookieReports[oldUid]) {
+        const currentReports = authState.cookieReports[params.uid] ?? [];
+        const seen = new Set(currentReports.map((r) => r.id));
+        authState.cookieReports[params.uid] = [
+          ...currentReports,
+          ...authState.cookieReports[oldUid]
+            .filter((r) => !seen.has(r.id))
+            .map((r) => ({ ...r, userId: params.uid })),
+        ].slice(0, 150);
+        delete authState.cookieReports[oldUid];
+      }
+      for (const s of Object.values(authState.sessions)) {
+        if (s.uid === oldUid) {
+          s.uid = params.uid;
+        }
+      }
+      if (authState.revokedBeforeByUid[oldUid]) {
+        authState.revokedBeforeByUid[params.uid] = Math.max(
+          authState.revokedBeforeByUid[params.uid] ?? 0,
+          authState.revokedBeforeByUid[oldUid]
+        );
+        delete authState.revokedBeforeByUid[oldUid];
+      }
+
+      migrateUserBillingAndSubscriptionRecords(oldUid, params.uid, normEmail);
     }
     persistAuthState();
     return target;
@@ -338,6 +419,7 @@ export function upsertGoogleAccount(params: {
     uid: params.uid,
     email: normEmail,
     displayName: params.displayName || normEmail.split('@')[0],
+    ...(params.photoURL ? { photoURL: params.photoURL } : {}),
     passwordHash: null,
     emailVerified: params.emailVerified,
     status: getUserOperationalStatus(params.uid),
@@ -487,6 +569,25 @@ function formatSetCookie(
   return parts.join('; ');
 }
 
+function appendCookieHeader(res: Response, cookieValue: string): void {
+  const anyRes = res as unknown as {
+    append?: (field: string, value: string) => void;
+    getHeader?: (name: string) => number | string | string[] | undefined;
+    setHeader?: (name: string, value: string | string[]) => void;
+  };
+  if (typeof anyRes.append === 'function') {
+    anyRes.append('Set-Cookie', cookieValue);
+    return;
+  }
+  const prev = anyRes.getHeader?.('Set-Cookie');
+  const next = Array.isArray(prev)
+    ? [...prev, cookieValue]
+    : typeof prev === 'string' && prev
+    ? [prev, cookieValue]
+    : [cookieValue];
+  anyRes.setHeader?.('Set-Cookie', next);
+}
+
 export function setAuthCookies(
   req: Request,
   res: Response,
@@ -498,16 +599,16 @@ export function setAuthCookies(
   }
 ): void {
   const secure = isSecureRequest(req);
-  res.append(
-    'Set-Cookie',
+  appendCookieHeader(
+    res,
     formatSetCookie(params.cookieName, params.token, {
       httpOnly: true,
       secure,
       maxAgeSeconds: params.maxAgeSeconds,
     })
   );
-  res.append(
-    'Set-Cookie',
+  appendCookieHeader(
+    res,
     formatSetCookie(CSRF_COOKIE, params.csrfToken, {
       httpOnly: false,
       secure,
@@ -519,8 +620,8 @@ export function setAuthCookies(
 export function clearAuthCookies(req: Request, res: Response, cookieNames: string[]): void {
   const secure = isSecureRequest(req);
   for (const name of cookieNames) {
-    res.append(
-      'Set-Cookie',
+    appendCookieHeader(
+      res,
       formatSetCookie(name, '', {
         httpOnly: name !== CSRF_COOKIE,
         secure,
@@ -607,7 +708,11 @@ export function createServerSession(params: {
       : 14 * 24 * 60 * 60
     : baseMinutes * 60;
 
-  const nowMs = Date.now();
+  const revokedBefore = Math.max(
+    authState.revokedBeforeByUid[params.uid] ?? 0,
+    authState.accounts[params.uid]?.revokedBefore ?? 0
+  );
+  const nowMs = Math.max(Date.now(), revokedBefore + 5);
   const expSec = Math.floor((nowMs + durationSeconds * 1000) / 1000);
   const sid = `sid_${crypto.randomBytes(16).toString('hex')}`;
   const normalizedEmail = normalizeEmail(params.email);
@@ -664,6 +769,13 @@ export function createServerSession(params: {
   };
 }
 
+export function getUidRevokedBeforeMs(uid: string): number {
+  return Math.max(
+    authState.revokedBeforeByUid[uid] ?? 0,
+    authState.accounts[uid]?.revokedBefore ?? 0
+  );
+}
+
 export function resolveSessionFromCookie(
   req: Request,
   portal: 'user' | 'admin'
@@ -679,6 +791,12 @@ export function resolveSessionFromCookie(
   }
 
   if (authState.revokedSessionIds.includes(parsed.sid)) {
+    return { session: null as unknown as ServerSessionRecord, expired: true };
+  }
+
+  const revokedBefore = getUidRevokedBeforeMs(parsed.uid);
+  const issuedMs = Date.parse(parsed.createdAt || '');
+  if (revokedBefore > 0 && (!Number.isFinite(issuedMs) || issuedMs <= revokedBefore)) {
     return { session: null as unknown as ServerSessionRecord, expired: true };
   }
 
@@ -734,8 +852,18 @@ export function revokeSessionById(sid: string): void {
   persistAuthState();
 }
 
-export function revokeAllSessionsForUid(uid: string, portal?: 'user' | 'admin'): void {
+export function revokeAllSessionsForUid(uid: string, portal?: 'user' | 'admin'): number {
+  const revokedAtMs = Date.now();
   let changed = false;
+
+  if (!portal) {
+    authState.revokedBeforeByUid[uid] = Math.max(authState.revokedBeforeByUid[uid] ?? 0, revokedAtMs);
+    if (authState.accounts[uid]) {
+      authState.accounts[uid].revokedBefore = authState.revokedBeforeByUid[uid];
+    }
+    changed = true;
+  }
+
   for (const s of Object.values(authState.sessions)) {
     if (s.uid === uid && (!portal || s.portal === portal)) {
       s.revoked = true;
@@ -751,6 +879,232 @@ export function revokeAllSessionsForUid(uid: string, portal?: 'user' | 'admin'):
     }
     persistAuthState();
   }
+  return revokedAtMs;
+}
+
+export function ensureAccountRecordForIdentity(params: {
+  uid: string;
+  email: string;
+  displayName?: string;
+  emailVerified?: boolean;
+  provider?: 'password' | 'google';
+}): ServerAuthAccount {
+  const normEmail = normalizeEmail(params.email || '');
+  const existing =
+    authState.accounts[params.uid] || (normEmail ? findAccountByEmail(normEmail) : null);
+  if (existing) {
+    return existing;
+  }
+  const now = new Date().toISOString();
+  const created: ServerAuthAccount = {
+    uid: params.uid,
+    email: normEmail,
+    displayName: params.displayName?.trim() || normEmail.split('@')[0] || 'MeshPilot User',
+    passwordHash: null,
+    emailVerified: Boolean(params.emailVerified),
+    status: getUserOperationalStatus(params.uid),
+    provider: params.provider === 'google' ? 'google' : 'password',
+    createdAt: now,
+    updatedAt: now,
+    lastLoginAt: now,
+  };
+  authState.accounts[params.uid] = created;
+  persistAuthState();
+  return created;
+}
+
+export function toUserProfileDetails(
+  acc: ServerAuthAccount,
+  role: 'user' | AdminRole = 'user'
+): UserProfileDetails {
+  return {
+    uid: acc.uid,
+    email: acc.email,
+    displayName: acc.displayName,
+    ...(acc.photoURL ? { photoURL: acc.photoURL } : {}),
+    ...(acc.phone ? { phone: acc.phone } : {}),
+    ...(acc.companyName ? { companyName: acc.companyName } : {}),
+    ...(acc.jobTitle ? { jobTitle: acc.jobTitle } : {}),
+    ...(acc.country ? { country: acc.country } : {}),
+    ...(acc.timezone ? { timezone: acc.timezone } : {}),
+    emailVerified: acc.emailVerified,
+    provider: acc.provider,
+    status: getEffectiveAccountStatus(acc.uid, acc),
+    role,
+    hasPassword: Boolean(acc.passwordHash),
+    createdAt: acc.createdAt,
+    updatedAt: acc.updatedAt,
+    ...(acc.lastLoginAt ? { lastLoginAt: acc.lastLoginAt } : {}),
+    ...(acc.passwordUpdatedAt ? { passwordUpdatedAt: acc.passwordUpdatedAt } : {}),
+  };
+}
+
+export interface ProfileUpdatePatch {
+  displayName?: string;
+  photoURL?: string;
+  phone?: string;
+  companyName?: string;
+  jobTitle?: string;
+  country?: string;
+  timezone?: string;
+}
+
+export function updateUserProfileAccount(params: {
+  uid: string;
+  email: string;
+  displayName?: string;
+  emailVerified?: boolean;
+  provider?: 'password' | 'google';
+  patch: ProfileUpdatePatch;
+}): { ok: true; account: ServerAuthAccount } | { ok: false; statusCode: number; error: string } {
+  const acc = ensureAccountRecordForIdentity({
+    uid: params.uid,
+    email: params.email,
+    displayName: params.displayName,
+    emailVerified: params.emailVerified,
+    provider: params.provider,
+  });
+
+  if (params.patch.displayName !== undefined) {
+    const cleanName = params.patch.displayName.trim();
+    if (cleanName.length < 2 || cleanName.length > 128) {
+      return { ok: false, statusCode: 400, error: 'Display name must be between 2 and 128 characters.' };
+    }
+    acc.displayName = cleanName;
+  }
+
+  if (params.patch.photoURL !== undefined) {
+    const cleanPhoto = params.patch.photoURL.trim();
+    if (cleanPhoto) {
+      if (cleanPhoto.length > 512) {
+        return { ok: false, statusCode: 400, error: 'Avatar URL must not exceed 512 characters.' };
+      }
+      try {
+        const parsed = new URL(cleanPhoto);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return { ok: false, statusCode: 400, error: 'Avatar URL must use http or https.' };
+        }
+      } catch {
+        return { ok: false, statusCode: 400, error: 'Avatar URL must be a valid web URL.' };
+      }
+      acc.photoURL = cleanPhoto;
+    } else {
+      delete acc.photoURL;
+    }
+  }
+
+  if (params.patch.phone !== undefined) {
+    const cleanPhone = params.patch.phone.trim().slice(0, 32);
+    if (cleanPhone) acc.phone = cleanPhone;
+    else delete acc.phone;
+  }
+  if (params.patch.companyName !== undefined) {
+    const cleanCompany = params.patch.companyName.trim().slice(0, 120);
+    if (cleanCompany) acc.companyName = cleanCompany;
+    else delete acc.companyName;
+  }
+  if (params.patch.jobTitle !== undefined) {
+    const cleanTitle = params.patch.jobTitle.trim().slice(0, 120);
+    if (cleanTitle) acc.jobTitle = cleanTitle;
+    else delete acc.jobTitle;
+  }
+  if (params.patch.country !== undefined) {
+    const cleanCountry = params.patch.country.trim().slice(0, 80);
+    if (cleanCountry) acc.country = cleanCountry;
+    else delete acc.country;
+  }
+  if (params.patch.timezone !== undefined) {
+    const cleanTz = params.patch.timezone.trim().slice(0, 64);
+    if (cleanTz) acc.timezone = cleanTz;
+    else delete acc.timezone;
+  }
+
+  acc.updatedAt = new Date().toISOString();
+  for (const s of Object.values(authState.sessions)) {
+    if (s.uid === acc.uid) {
+      s.displayName = acc.displayName;
+    }
+  }
+  persistAuthState();
+  return { ok: true, account: acc };
+}
+
+export function changeUserAccountPassword(params: {
+  uid: string;
+  email: string;
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+  req: Request;
+}):
+  | {
+      ok: true;
+      account: ServerAuthAccount;
+      cookieToken: string;
+      csrfToken: string;
+      maxAgeSeconds?: number;
+    }
+  | { ok: false; statusCode: number; error: string } {
+  const acc = findAccountByUid(params.uid) || findAccountByEmail(params.email);
+  if (!acc || !acc.passwordHash) {
+    return {
+      ok: false,
+      statusCode: 400,
+      error:
+        'Password updates are available for email/password accounts. Google accounts manage credentials through Google Account Security.',
+    };
+  }
+  if (!params.currentPassword || !verifyPassword(params.currentPassword, acc.passwordHash)) {
+    return {
+      ok: false,
+      statusCode: 401,
+      error: 'Current password is incorrect.',
+    };
+  }
+  if (params.newPassword !== params.confirmPassword) {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: 'New password confirmation does not match.',
+    };
+  }
+  if (params.newPassword === params.currentPassword) {
+    return {
+      ok: false,
+      statusCode: 400,
+      error: 'New password must be different from your current password.',
+    };
+  }
+  const strengthErr = validatePasswordStrength(params.newPassword);
+  if (strengthErr) {
+    return { ok: false, statusCode: 400, error: strengthErr };
+  }
+
+  const nowIso = new Date().toISOString();
+  acc.passwordHash = hashPassword(params.newPassword);
+  acc.passwordUpdatedAt = nowIso;
+  acc.updatedAt = nowIso;
+
+  // Revoke all previously issued sessions, then immediately issue a rotated session for this client
+  revokeAllSessionsForUid(acc.uid);
+  const rotated = createServerSession({
+    uid: acc.uid,
+    email: acc.email,
+    displayName: acc.displayName,
+    portal: 'user',
+    role: 'user',
+    provider: 'password',
+    rememberMe: true,
+    req: params.req,
+  });
+
+  return {
+    ok: true,
+    account: acc,
+    cookieToken: rotated.cookieToken,
+    csrfToken: rotated.csrfToken,
+    maxAgeSeconds: rotated.maxAgeSeconds,
+  };
 }
 
 export function toAuthSessionUser(session: ServerSessionRecord, acc?: ServerAuthAccount | null): AuthSessionUser {
@@ -759,6 +1113,12 @@ export function toAuthSessionUser(session: ServerSessionRecord, acc?: ServerAuth
     uid: session.uid,
     email: session.email,
     displayName: acc?.displayName || session.displayName,
+    ...(acc?.photoURL ? { photoURL: acc.photoURL } : {}),
+    ...(acc?.phone ? { phone: acc.phone } : {}),
+    ...(acc?.companyName ? { companyName: acc.companyName } : {}),
+    ...(acc?.jobTitle ? { jobTitle: acc.jobTitle } : {}),
+    ...(acc?.country ? { country: acc.country } : {}),
+    ...(acc?.timezone ? { timezone: acc.timezone } : {}),
     role: session.role,
     provider: session.provider,
     emailVerified: acc?.emailVerified ?? true,
@@ -767,9 +1127,37 @@ export function toAuthSessionUser(session: ServerSessionRecord, acc?: ServerAuth
   };
 }
 
+export function toAuthSessionUserFromAccount(
+  acc: ServerAuthAccount,
+  role: 'user' | AdminRole = 'user',
+  expiresAt?: string
+): AuthSessionUser {
+  const status = getEffectiveAccountStatus(acc.uid, acc);
+  return {
+    uid: acc.uid,
+    email: acc.email,
+    displayName: acc.displayName,
+    ...(acc.photoURL ? { photoURL: acc.photoURL } : {}),
+    ...(acc.phone ? { phone: acc.phone } : {}),
+    ...(acc.companyName ? { companyName: acc.companyName } : {}),
+    ...(acc.jobTitle ? { jobTitle: acc.jobTitle } : {}),
+    ...(acc.country ? { country: acc.country } : {}),
+    ...(acc.timezone ? { timezone: acc.timezone } : {}),
+    role,
+    provider: acc.provider,
+    emailVerified: acc.emailVerified,
+    status,
+    expiresAt: expiresAt || new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString(),
+  };
+}
+
 // --- CSRF Protection for Cookie-Authenticated Mutations ---
 export function verifyCsrfMiddleware(req: Request, res: Response, next: NextFunction): void {
   if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    next();
+    return;
+  }
+  if (req.path === '/webhooks/razorpay' || req.originalUrl.startsWith('/api/webhooks/razorpay')) {
     next();
     return;
   }
@@ -1016,4 +1404,38 @@ export function deleteCookieUserReport(uid: string, reportId: string): void {
   const existing = authState.cookieReports[uid] ?? [];
   authState.cookieReports[uid] = existing.filter((r) => r.id !== reportId);
   persistAuthState();
+}
+
+export function getAllCookieScansAdmin(): ScanRecord[] {
+  return Object.values(authState.cookieScans).flat();
+}
+
+export function getAllCookieReportsAdmin(): ReportRecord[] {
+  return Object.values(authState.cookieReports).flat();
+}
+
+export function deleteCookieScanAdmin(scanId: string): boolean {
+  let deleted = false;
+  for (const [uid, list] of Object.entries(authState.cookieScans)) {
+    const next = list.filter((s) => s.id !== scanId);
+    if (next.length !== list.length) {
+      authState.cookieScans[uid] = next;
+      deleted = true;
+    }
+  }
+  if (deleted) persistAuthState();
+  return deleted;
+}
+
+export function deleteCookieReportAdmin(reportId: string): boolean {
+  let deleted = false;
+  for (const [uid, list] of Object.entries(authState.cookieReports)) {
+    const next = list.filter((r) => r.id !== reportId);
+    if (next.length !== list.length) {
+      authState.cookieReports[uid] = next;
+      deleted = true;
+    }
+  }
+  if (deleted) persistAuthState();
+  return deleted;
 }

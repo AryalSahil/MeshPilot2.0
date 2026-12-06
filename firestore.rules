@@ -80,8 +80,9 @@ service cloud.firestore {
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt'])
         && data.keys().hasOnly([
-          'uid', 'email', 'displayName', 'photoURL', 'status',
-          'internalNotes', 'assignedAdminId', 'emailVerified', 'planId',
+          'uid', 'email', 'displayName', 'photoURL',
+          'phone', 'companyName', 'jobTitle', 'country', 'timezone',
+          'status', 'internalNotes', 'assignedAdminId', 'emailVerified', 'planId',
           'createdAt', 'updatedAt'
         ])
         && data.uid is string
@@ -94,6 +95,11 @@ service cloud.firestore {
         && data.displayName.size() >= 1
         && data.displayName.size() <= 128
         && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 512))
+        && (!('phone' in data) || (data.phone is string && data.phone.size() <= 32))
+        && (!('companyName' in data) || (data.companyName is string && data.companyName.size() <= 120))
+        && (!('jobTitle' in data) || (data.jobTitle is string && data.jobTitle.size() <= 120))
+        && (!('country' in data) || (data.country is string && data.country.size() <= 80))
+        && (!('timezone' in data) || (data.timezone is string && data.timezone.size() <= 64))
         && (!('status' in data) || (data.status is string && data.status in ['active', 'suspended', 'disabled']))
         && (!('internalNotes' in data) || (data.internalNotes is string && data.internalNotes.size() <= 4000))
         && (!('assignedAdminId' in data) || (data.assignedAdminId is string && data.assignedAdminId.size() <= 128))
@@ -110,7 +116,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'uid', 'email', 'displayName', 'role', 'status',
-          'assignedUserIds', 'twoFactorEnabled', 'lastLoginAt',
+          'assignedUserIds', 'cmsPermissions', 'twoFactorEnabled', 'lastLoginAt',
           'createdByUid', 'inviteId', 'createdAt', 'updatedAt'
         ])
         && data.uid is string
@@ -129,6 +135,7 @@ service cloud.firestore {
         && data.assignedUserIds is list
         && data.assignedUserIds.size() <= 100
         && (data.assignedUserIds.size() == 0 || data.assignedUserIds[0] is string)
+        && (!('cmsPermissions' in data) || (data.cmsPermissions is list && data.cmsPermissions.size() <= 15 && (data.cmsPermissions.size() == 0 || data.cmsPermissions[0] is string)))
         && data.twoFactorEnabled is bool
         && (!('lastLoginAt' in data) || data.lastLoginAt is timestamp)
         && (!('createdByUid' in data) || (data.createdByUid is string && data.createdByUid.size() <= 128))
@@ -143,7 +150,7 @@ service cloud.firestore {
           'status', 'invitedByUid', 'invitedByEmail', 'createdAt', 'updatedAt'
         ])
         && data.keys().hasOnly([
-          'id', 'email', 'displayName', 'role', 'assignedUserIds',
+          'id', 'email', 'displayName', 'role', 'assignedUserIds', 'cmsPermissions',
           'status', 'invitedByUid', 'invitedByEmail', 'createdAt', 'updatedAt'
         ])
         && data.id is string
@@ -160,6 +167,7 @@ service cloud.firestore {
         && data.assignedUserIds is list
         && data.assignedUserIds.size() <= 100
         && (data.assignedUserIds.size() == 0 || data.assignedUserIds[0] is string)
+        && (!('cmsPermissions' in data) || (data.cmsPermissions is list && data.cmsPermissions.size() <= 15 && (data.cmsPermissions.size() == 0 || data.cmsPermissions[0] is string)))
         && data.status is string
         && data.status in ['pending', 'claimed', 'revoked']
         && data.invitedByUid is string
@@ -256,10 +264,13 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'name', 'audience', 'description', 'monthlyPriceInr', 'annualPriceInr',
-          'toolsIncluded', 'monthlyScanLimit', 'monitoredWebsitesLimit',
-          'scanHistoryDays', 'reportGenerationLimit', 'teamMembersLimit',
-          'apiAccessEnabled', 'reportAvailability', 'supportLevel',
-          'highlighted', 'sortOrder', 'active', 'status', 'updatedAt'
+          'planDurationDays', 'toolsIncluded', 'monthlyScanLimit', 'perToolScanLimits',
+          'monitoredWebsitesLimit', 'scanHistoryDays', 'reportGenerationLimit',
+          'allowedReportFormats', 'reportRetentionDays', 'teamMembersLimit',
+          'advancedAnalysisEnabled', 'historicalComparisonEnabled', 'reportsCenterEnabled',
+          'monitoringEnabled', 'apiAccessEnabled', 'apiRequestLimit', 'badgeLabel',
+          'reportAvailability', 'supportLevel', 'highlighted', 'sortOrder',
+          'active', 'status', 'updatedAt'
         ])
         && data.id is string
         && data.id == planId
@@ -275,19 +286,29 @@ service cloud.firestore {
         && data.monthlyPriceInr >= 0
         && data.annualPriceInr is number
         && data.annualPriceInr >= 0
+        && (!('planDurationDays' in data) || (data.planDurationDays is number && data.planDurationDays >= 1))
         && data.toolsIncluded is list
         && data.toolsIncluded.size() >= 1
         && data.toolsIncluded.size() <= 16
         && data.toolsIncluded[0] is string
         && data.monthlyScanLimit is number
         && data.monthlyScanLimit >= 0
+        && (!('perToolScanLimits' in data) || data.perToolScanLimits is map)
         && data.monitoredWebsitesLimit is number
         && data.monitoredWebsitesLimit >= 0
         && data.scanHistoryDays is number
         && data.scanHistoryDays >= 1
         && (!('reportGenerationLimit' in data) || (data.reportGenerationLimit is number && data.reportGenerationLimit >= 0))
+        && (!('allowedReportFormats' in data) || data.allowedReportFormats is list)
+        && (!('reportRetentionDays' in data) || (data.reportRetentionDays is number && data.reportRetentionDays >= 0))
         && (!('teamMembersLimit' in data) || (data.teamMembersLimit is number && data.teamMembersLimit >= 1))
+        && (!('advancedAnalysisEnabled' in data) || data.advancedAnalysisEnabled is bool)
+        && (!('historicalComparisonEnabled' in data) || data.historicalComparisonEnabled is bool)
+        && (!('reportsCenterEnabled' in data) || data.reportsCenterEnabled is bool)
+        && (!('monitoringEnabled' in data) || data.monitoringEnabled is bool)
         && (!('apiAccessEnabled' in data) || data.apiAccessEnabled is bool)
+        && (!('apiRequestLimit' in data) || (data.apiRequestLimit is number && data.apiRequestLimit >= 0))
+        && (!('badgeLabel' in data) || data.badgeLabel == null || (data.badgeLabel is string && data.badgeLabel.size() <= 48))
         && data.reportAvailability is string
         && data.reportAvailability.size() >= 1
         && data.reportAvailability.size() <= 120
@@ -309,8 +330,10 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'userId', 'userEmail', 'planId', 'planName',
-          'billingCycle', 'status', 'startDate', 'renewalDate',
-          'autoRenew', 'notes', 'updatedByEmail', 'createdAt', 'updatedAt'
+          'billingCycle', 'status', 'source', 'startDate', 'expiryDate', 'renewalDate',
+          'autoRenew', 'assignedByAdminUid', 'assignedByAdminEmail',
+          'assignmentDate', 'assignmentReason', 'adminNotes',
+          'notes', 'lastPaymentId', 'lastOrderId', 'updatedByEmail', 'createdAt', 'updatedAt'
         ])
         && data.id is string
         && data.id == subId
@@ -327,13 +350,22 @@ service cloud.firestore {
         && data.billingCycle is string
         && data.billingCycle in ['monthly', 'annual', 'manual']
         && data.status is string
-        && data.status in ['active', 'expired', 'cancelled', 'trial', 'suspended']
+        && data.status in ['free', 'active', 'pending_payment', 'expired', 'cancelled', 'suspended', 'payment_failed', 'trial']
+        && (!('source' in data) || (data.source is string && data.source in ['free_default', 'admin_assigned', 'payment']))
         && data.startDate is string
         && data.startDate.size() <= 64
+        && (!('expiryDate' in data) || (data.expiryDate is string && data.expiryDate.size() <= 64))
         && data.renewalDate is string
         && data.renewalDate.size() <= 64
         && data.autoRenew is bool
+        && (!('assignedByAdminUid' in data) || (data.assignedByAdminUid is string && data.assignedByAdminUid.size() <= 128))
+        && (!('assignedByAdminEmail' in data) || (data.assignedByAdminEmail is string && data.assignedByAdminEmail.size() <= 320))
+        && (!('assignmentDate' in data) || (data.assignmentDate is string && data.assignmentDate.size() <= 64))
+        && (!('assignmentReason' in data) || (data.assignmentReason is string && data.assignmentReason.size() <= 500))
+        && (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 1000))
         && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+        && (!('lastPaymentId' in data) || (data.lastPaymentId is string && data.lastPaymentId.size() <= 128))
+        && (!('lastOrderId' in data) || (data.lastOrderId is string && data.lastOrderId.size() <= 128))
         && (!('updatedByEmail' in data) || (data.updatedByEmail is string && data.updatedByEmail.size() <= 320))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
@@ -617,13 +649,16 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'id', 'platformName', 'supportEmail', 'brandTagline',
-          'registrationEnabled', 'maintenanceMode', 'maintenanceMessage',
-          'enforceEmailVerification', 'requireAdmin2FA', 'sessionTimeoutMinutes',
-          'maxFailedLogins', 'defaultApiTimeoutMs', 'reportRetentionDays',
-          'defaultReportFormats', 'emailAlertsEnabled', 'downtimeAlertsEnabled',
-          'tlsExpiryWarningDays', 'dnsChangeAlertsEnabled', 'brokenLinkAlertsEnabled',
-          'scanFailureAlertsEnabled', 'scheduledScanAlertsEnabled',
-          'updatedByEmail', 'updatedAt'
+          'registrationEnabled', 'maintenanceMode', 'maintenanceHeading',
+          'maintenanceMessage', 'maintenanceReason', 'maintenanceStartAt',
+          'maintenanceEndAt', 'maintenanceLatestUpdate', 'maintenanceProgressPercent',
+          'maintenanceRetryLater', 'maintenanceSupportUrl', 'maintenanceServiceStatuses',
+          'maintenanceUpdatedAt', 'enforceEmailVerification', 'requireAdmin2FA',
+          'sessionTimeoutMinutes', 'maxFailedLogins', 'defaultApiTimeoutMs',
+          'reportRetentionDays', 'defaultReportFormats', 'emailAlertsEnabled',
+          'downtimeAlertsEnabled', 'tlsExpiryWarningDays', 'dnsChangeAlertsEnabled',
+          'brokenLinkAlertsEnabled', 'scanFailureAlertsEnabled',
+          'scheduledScanAlertsEnabled', 'updatedByEmail', 'updatedAt'
         ])
         && data.id == settingId
         && settingId == 'global'
@@ -632,7 +667,17 @@ service cloud.firestore {
         && data.brandTagline is string && data.brandTagline.size() <= 160
         && data.registrationEnabled is bool
         && data.maintenanceMode is bool
+        && (!('maintenanceHeading' in data) || (data.maintenanceHeading is string && data.maintenanceHeading.size() <= 160))
         && data.maintenanceMessage is string && data.maintenanceMessage.size() <= 500
+        && (!('maintenanceReason' in data) || (data.maintenanceReason is string && data.maintenanceReason.size() <= 500))
+        && (!('maintenanceStartAt' in data) || (data.maintenanceStartAt is string && data.maintenanceStartAt.size() <= 64))
+        && (!('maintenanceEndAt' in data) || (data.maintenanceEndAt is string && data.maintenanceEndAt.size() <= 64))
+        && (!('maintenanceLatestUpdate' in data) || (data.maintenanceLatestUpdate is string && data.maintenanceLatestUpdate.size() <= 1000))
+        && (!('maintenanceProgressPercent' in data) || data.maintenanceProgressPercent == null || (data.maintenanceProgressPercent is number && data.maintenanceProgressPercent >= 0 && data.maintenanceProgressPercent <= 100))
+        && (!('maintenanceRetryLater' in data) || data.maintenanceRetryLater is bool)
+        && (!('maintenanceSupportUrl' in data) || (data.maintenanceSupportUrl is string && data.maintenanceSupportUrl.size() <= 300))
+        && (!('maintenanceServiceStatuses' in data) || (data.maintenanceServiceStatuses is map && data.maintenanceServiceStatuses.keys().size() <= 6))
+        && (!('maintenanceUpdatedAt' in data) || (data.maintenanceUpdatedAt is string && data.maintenanceUpdatedAt.size() <= 64))
         && data.enforceEmailVerification is bool
         && data.requireAdmin2FA is bool
         && data.sessionTimeoutMinutes is number && data.sessionTimeoutMinutes >= 5 && data.sessionTimeoutMinutes <= 1440
@@ -654,7 +699,7 @@ service cloud.firestore {
 
     function isValidContactSubmission(data, submissionId) {
       return data.keys().hasAll(['id', 'name', 'email', 'subject', 'message', 'status', 'createdAt'])
-        && data.keys().hasOnly(['id', 'name', 'email', 'subject', 'message', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'name', 'email', 'category', 'subject', 'message', 'status', 'createdAt'])
         && data.id is string
         && data.id == submissionId
         && isValidId(data.id)
@@ -665,6 +710,7 @@ service cloud.firestore {
         && data.email.size() >= 5
         && data.email.size() <= 320
         && data.email.matches('^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$')
+        && (!('category' in data) || (data.category is string && data.category in ['General Inquiry', 'Technical Support', 'Billing', 'Partnerships', 'Careers', 'Security Disclosure']))
         && data.subject is string
         && data.subject.size() >= 3
         && data.subject.size() <= 200
@@ -742,7 +788,11 @@ service cloud.firestore {
           && incoming().uid == existing().uid
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time
-          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'emailVerified', 'updatedAt']))
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'email', 'displayName', 'photoURL',
+            'phone', 'companyName', 'jobTitle', 'country', 'timezone',
+            'emailVerified', 'updatedAt'
+          ]))
         || (isSuperAdmin()
           && incoming().uid == existing().uid
           && incoming().createdAt == existing().createdAt
@@ -789,7 +839,7 @@ service cloud.firestore {
           (isSuperAdmin()
             && !(adminId == request.auth.uid && incoming().role != existing().role)
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'displayName', 'role', 'status', 'assignedUserIds', 'twoFactorEnabled', 'lastLoginAt', 'updatedAt'
+              'displayName', 'role', 'status', 'assignedUserIds', 'cmsPermissions', 'twoFactorEnabled', 'lastLoginAt', 'updatedAt'
             ]))
           || (isOwner(adminId)
             && hasActiveAdminRecord()
@@ -901,10 +951,13 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'name', 'audience', 'description', 'monthlyPriceInr', 'annualPriceInr',
-          'toolsIncluded', 'monthlyScanLimit', 'monitoredWebsitesLimit',
-          'scanHistoryDays', 'reportGenerationLimit', 'teamMembersLimit',
-          'apiAccessEnabled', 'reportAvailability', 'supportLevel',
-          'highlighted', 'sortOrder', 'active', 'status', 'updatedAt'
+          'planDurationDays', 'toolsIncluded', 'monthlyScanLimit', 'perToolScanLimits',
+          'monitoredWebsitesLimit', 'scanHistoryDays', 'reportGenerationLimit',
+          'allowedReportFormats', 'reportRetentionDays', 'teamMembersLimit',
+          'advancedAnalysisEnabled', 'historicalComparisonEnabled', 'reportsCenterEnabled',
+          'monitoringEnabled', 'apiAccessEnabled', 'apiRequestLimit', 'badgeLabel',
+          'reportAvailability', 'supportLevel', 'highlighted', 'sortOrder',
+          'active', 'status', 'updatedAt'
         ]);
       allow delete: if isSuperAdmin() && isValidId(planId);
     }
@@ -926,8 +979,11 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
-          'planId', 'planName', 'billingCycle', 'status', 'startDate',
-          'renewalDate', 'autoRenew', 'notes', 'updatedByEmail', 'updatedAt'
+          'planId', 'planName', 'billingCycle', 'status', 'source', 'startDate',
+          'expiryDate', 'renewalDate', 'autoRenew', 'assignedByAdminUid',
+          'assignedByAdminEmail', 'assignmentDate', 'assignmentReason',
+          'adminNotes', 'notes', 'lastPaymentId', 'lastOrderId',
+          'updatedByEmail', 'updatedAt'
         ]);
       allow delete: if isSuperAdmin() && isValidId(subscriptionId);
     }
@@ -1131,12 +1187,17 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'platformName', 'supportEmail', 'brandTagline', 'registrationEnabled',
-          'maintenanceMode', 'maintenanceMessage', 'enforceEmailVerification',
-          'requireAdmin2FA', 'sessionTimeoutMinutes', 'maxFailedLogins',
-          'defaultApiTimeoutMs', 'reportRetentionDays', 'defaultReportFormats',
-          'emailAlertsEnabled', 'downtimeAlertsEnabled', 'tlsExpiryWarningDays',
-          'dnsChangeAlertsEnabled', 'brokenLinkAlertsEnabled', 'scanFailureAlertsEnabled',
-          'scheduledScanAlertsEnabled', 'updatedByEmail', 'updatedAt'
+          'maintenanceMode', 'maintenanceHeading', 'maintenanceMessage',
+          'maintenanceReason', 'maintenanceStartAt', 'maintenanceEndAt',
+          'maintenanceLatestUpdate', 'maintenanceProgressPercent',
+          'maintenanceRetryLater', 'maintenanceSupportUrl',
+          'maintenanceServiceStatuses', 'maintenanceUpdatedAt',
+          'enforceEmailVerification', 'requireAdmin2FA', 'sessionTimeoutMinutes',
+          'maxFailedLogins', 'defaultApiTimeoutMs', 'reportRetentionDays',
+          'defaultReportFormats', 'emailAlertsEnabled', 'downtimeAlertsEnabled',
+          'tlsExpiryWarningDays', 'dnsChangeAlertsEnabled', 'brokenLinkAlertsEnabled',
+          'scanFailureAlertsEnabled', 'scheduledScanAlertsEnabled',
+          'updatedByEmail', 'updatedAt'
         ]);
       allow delete: if false;
     }
@@ -1155,6 +1216,8 @@ service cloud.firestore {
         && incoming().id == existing().id
         && incoming().name == existing().name
         && incoming().email == existing().email
+        && (!('category' in existing()) || incoming().category == existing().category)
+        && (!('category' in incoming()) || 'category' in existing())
         && incoming().subject == existing().subject
         && incoming().message == existing().message
         && incoming().createdAt == existing().createdAt

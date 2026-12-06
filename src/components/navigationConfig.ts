@@ -5,6 +5,8 @@ export type NavSectionId =
   | ScanToolId
   | 'reports'
   | 'history'
+  | 'subscription'
+  | 'profile'
   | 'settings';
 
 export interface NavItem {
@@ -25,6 +27,8 @@ export const SIDEBAR_NAV_ITEMS: NavItem[] = [
   { id: 'loadtime', label: 'Load Time', group: 'tools' },
   { id: 'reports', label: 'Reports', group: 'system' },
   { id: 'history', label: 'Scan History', group: 'system' },
+  { id: 'subscription', label: 'Billing & Plans', group: 'system' },
+  { id: 'profile', label: 'Profile', group: 'system' },
   { id: 'settings', label: 'Settings', group: 'system' },
 ];
 

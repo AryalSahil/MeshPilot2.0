@@ -13,11 +13,13 @@ import {
 import {
   getRuntimeState,
   resolveAdminRoleRecord,
+  resolveEffectiveCmsPermissions,
   ROOT_SUPER_ADMIN_EMAIL,
 } from '../admin/runtimeStore.ts';
 import {
   ADMIN_SESSION_COOKIE,
   appendLoginActivityLog,
+  changeUserAccountPassword,
   checkAuthLockout,
   clearAuthCookies,
   clearAuthFailures,
@@ -27,6 +29,7 @@ import {
   createServerSession,
   deleteCookieUserReport,
   deleteCookieUserScan,
+  ensureAccountRecordForIdentity,
   findAccountByEmail,
   findAccountByUid,
   getClientIp,
@@ -48,12 +51,19 @@ import {
   sendTransactionalAuthEmail,
   setAuthCookies,
   toAuthSessionUser,
+  toAuthSessionUserFromAccount,
+  toUserProfileDetails,
+  updateUserProfileAccount,
   upsertGoogleAccount,
   USER_SESSION_COOKIE,
   validatePasswordStrength,
   verifyEmailByToken,
   verifyPassword,
 } from './authService.ts';
+import {
+  ensureUserSubscription,
+  resolveEntitlementSnapshot,
+} from '../subscriptions/subscriptionService.ts';
 import type { AdminSessionInfo, ReportRecord, ScanRecord } from '../../shared/types.ts';
 
 // Dedicated sliding-window IP rate limiter for authentication & recovery routes
@@ -177,6 +187,7 @@ export function createAuthRouter(): Router {
       const acc = findAccountByUid(userRes.session.uid);
       const status = getEffectiveAccountStatus(userRes.session.uid, acc);
       if (status === 'active') {
+        ensureUserSubscription(userRes.session.uid, userRes.session.email);
         user = toAuthSessionUser(userRes.session, acc);
       } else {
         revokeSessionById(userRes.session.sid);
@@ -194,6 +205,7 @@ export function createAuthRouter(): Router {
         adminSession = {
           authenticated: true,
           role: record.role,
+          cmsPermissions: resolveEffectiveCmsPermissions(record.role, record.cmsPermissions),
           email: adm.email,
           uid: adm.uid,
           displayName: record.displayName || adm.displayName,
@@ -224,6 +236,17 @@ export function createAuthRouter(): Router {
       trace.logStage('AUTH_REQUEST_RECEIVED');
 
       const settings = getRuntimeState().settings;
+      if (settings.maintenanceMode) {
+        res.status(503).json({
+          ok: false,
+          maintenanceMode: true,
+          error:
+            settings.maintenanceMessage ||
+            'MeshPilot is currently undergoing scheduled maintenance. Please try again shortly.',
+          requestId: trace.requestId,
+        });
+        return;
+      }
       if (!settings.registrationEnabled) {
         res.status(403).json({
           ok: false,
@@ -279,6 +302,7 @@ export function createAuthRouter(): Router {
         password,
         requireEmailVerification: requireVerification,
       });
+      ensureUserSubscription(account.uid, account.email);
       trace.logStage('AUTH_PASSWORD_VERIFICATION_COMPLETED', { mode: 'password_hash_created' });
 
       if (requireVerification && rawVerificationToken) {
@@ -469,10 +493,23 @@ export function createAuthRouter(): Router {
         return;
       }
 
+      if (runtimeState.settings.maintenanceMode && !resolveAdminRoleRecord(account.uid, account.email)) {
+        res.status(503).json({
+          ok: false,
+          maintenanceMode: true,
+          error:
+            runtimeState.settings.maintenanceMessage ||
+            'MeshPilot is currently undergoing scheduled maintenance. Please try again later.',
+          requestId: trace.requestId,
+        });
+        return;
+      }
+
       clearAuthFailures('user', email);
       account.lastLoginAt = new Date().toISOString();
       account.updatedAt = account.lastLoginAt;
       persistAuthState();
+      ensureUserSubscription(account.uid, account.email);
 
       const { session, cookieToken, csrfToken, maxAgeSeconds } = createServerSession({
         uid: account.uid,
@@ -548,12 +585,20 @@ export function createAuthRouter(): Router {
         res.status(403).json({ ok: false, error: 'Account disabled.', requestId });
         return;
       }
+      if (code === 'auth/network-request-failed') {
+        res.status(503).json({
+          ok: false,
+          error: 'Authentication provider is temporarily unreachable. Please try again.',
+          requestId,
+        });
+        return;
+      }
       if (code.startsWith('auth/')) {
         res.status(401).json({ ok: false, error: 'Authentication failed. Please sign in again.', requestId });
         return;
       }
       trace.logFailure(err);
-      next(err);
+      res.status(401).json({ ok: false, error: 'Authentication failed. Please sign in again.', requestId });
       return;
     }
     trace.logStage('AUTH_PASSWORD_VERIFICATION_COMPLETED', { mode: 'firebase_id_token' });
@@ -609,7 +654,9 @@ export function createAuthRouter(): Router {
         email,
         displayName: decoded.name || email.split('@')[0],
         emailVerified: Boolean(decoded.email_verified),
+        photoURL: typeof decoded.picture === 'string' ? decoded.picture : undefined,
       });
+      ensureUserSubscription(account.uid, account.email);
 
       const { session, cookieToken, csrfToken, maxAgeSeconds } = createServerSession({
         uid: account.uid,
@@ -708,6 +755,27 @@ export function createAuthRouter(): Router {
     }
     clearAuthCookies(req, res, [USER_SESSION_COOKIE]);
     res.json({ ok: true });
+  }));
+
+  // --- Logout From All Active Sessions (Server-wide Token & Cookie Revocation) ---
+  router.post('/auth/logout-all', requireAuth, safeRoute<AuthRequest>((req: AuthRequest, res: Response) => {
+    const uid = req.user!.uid;
+    const email = req.user?.email || '';
+    const adminRec = resolveAdminRoleRecord(uid, email);
+    revokeAllSessionsForUid(uid);
+    appendLoginActivityLog({
+      uid,
+      email: email || 'unknown',
+      portal: 'user',
+      role: adminRec?.role || 'user',
+      method: 'logout',
+      outcome: 'success',
+      reason: 'Signed out from all active sessions.',
+      ip: getClientIp(req),
+      userAgent: getClientUserAgent(req),
+    });
+    clearAuthCookies(req, res, [USER_SESSION_COOKIE, ADMIN_SESSION_COOKIE]);
+    res.json({ ok: true, message: 'All active sessions have been signed out.' });
   }));
 
   // --- Customer Password Recovery (/forgot-password) ---
@@ -1004,6 +1072,7 @@ export function createAuthRouter(): Router {
         authenticated: true,
         sessionToken: authResult.sessionToken,
         role: authResult.role,
+        cmsPermissions: resolveEffectiveCmsPermissions(authResult.role, adminRecord.cmsPermissions),
         email,
         uid: resolvedUid,
         displayName: adminRecord.displayName,
@@ -1140,10 +1209,192 @@ export function createAuthRouter(): Router {
     })
   );
 
+  // --- User Profile Management & Password Update (Strictly Rejects Privilege Escalation) ---
+  router.get('/user/profile', requireAuth, safeRoute<AuthRequest>((req: AuthRequest, res: Response) => {
+    const uid = req.user!.uid;
+    const email = req.user?.email || '';
+    const acc = ensureAccountRecordForIdentity({
+      uid,
+      email,
+      displayName: req.user?.name,
+      emailVerified: Boolean(req.user?.email_verified),
+      provider: req.cookieSession ? req.cookieSession.provider : 'google',
+    });
+    const adminRec = resolveAdminRoleRecord(uid, email);
+    const role = adminRec && adminRec.status === 'active' ? adminRec.role : 'user';
+    const entitlement = resolveEntitlementSnapshot(uid, email);
+    res.json({
+      ok: true,
+      profile: toUserProfileDetails(acc, role),
+      user: toAuthSessionUserFromAccount(acc, role),
+      entitlement,
+    });
+  }));
+
+  router.patch('/user/profile', requireAuth, safeRoute<AuthRequest>((req: AuthRequest, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const forbiddenFields = [
+      'uid',
+      'role',
+      'planId',
+      'plan',
+      'planName',
+      'status',
+      'accountStatus',
+      'subscriptionStatus',
+      'badge',
+      'paymentStatus',
+      'assignedAdminId',
+      'internalNotes',
+      'source',
+      'expiryDate',
+      'renewalDate',
+      'isPremium',
+      'emailVerified',
+      'passwordHash',
+    ];
+    for (const field of forbiddenFields) {
+      if (field in body) {
+        res.status(403).json({
+          ok: false,
+          code: 'PRIVILEGE_ESCALATION_BLOCKED',
+          error: `Field "${field}" cannot be modified by user profile updates.`,
+        });
+        return;
+      }
+    }
+    if ('email' in body) {
+      const reqEmail = typeof body.email === 'string' ? normalizeEmail(body.email) : '';
+      const selfEmail = normalizeEmail(req.user?.email || '');
+      if (reqEmail !== selfEmail) {
+        res.status(403).json({
+          ok: false,
+          code: 'PRIVILEGE_ESCALATION_BLOCKED',
+          error: 'Email address cannot be modified directly via profile settings.',
+        });
+        return;
+      }
+    }
+
+    const result = updateUserProfileAccount({
+      uid: req.user!.uid,
+      email: req.user?.email || '',
+      displayName: req.user?.name,
+      emailVerified: Boolean(req.user?.email_verified),
+      provider: req.cookieSession ? req.cookieSession.provider : 'google',
+      patch: {
+        ...(body.displayName !== undefined ? { displayName: String(body.displayName) } : {}),
+        ...(body.photoURL !== undefined ? { photoURL: String(body.photoURL ?? '') } : {}),
+        ...(body.phone !== undefined ? { phone: String(body.phone ?? '') } : {}),
+        ...(body.companyName !== undefined ? { companyName: String(body.companyName ?? '') } : {}),
+        ...(body.jobTitle !== undefined ? { jobTitle: String(body.jobTitle ?? '') } : {}),
+        ...(body.country !== undefined ? { country: String(body.country ?? '') } : {}),
+        ...(body.timezone !== undefined ? { timezone: String(body.timezone ?? '') } : {}),
+      },
+    });
+
+    if (!result.ok) {
+      res.status(result.statusCode).json({ ok: false, error: result.error });
+      return;
+    }
+
+    const adminRec = resolveAdminRoleRecord(req.user!.uid, req.user?.email);
+    const role = adminRec && adminRec.status === 'active' ? adminRec.role : 'user';
+    res.json({
+      ok: true,
+      profile: toUserProfileDetails(result.account, role),
+      user: toAuthSessionUserFromAccount(result.account, role),
+    });
+  }));
+
+  router.post(
+    '/user/change-password',
+    strictLimiter,
+    requireAuth,
+    safeRoute<AuthRequest>((req: AuthRequest, res: Response) => {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const currentPassword = typeof body.currentPassword === 'string' ? body.currentPassword : '';
+      const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+      const confirmPassword = typeof body.confirmPassword === 'string' ? body.confirmPassword : '';
+
+      const result = changeUserAccountPassword({
+        uid: req.user!.uid,
+        email: req.user?.email || '',
+        currentPassword,
+        newPassword,
+        confirmPassword,
+        req,
+      });
+
+      if (!result.ok) {
+        res.status(result.statusCode).json({ ok: false, error: result.error });
+        return;
+      }
+
+      if (req.cookieSession) {
+        setAuthCookies(req, res, {
+          cookieName: USER_SESSION_COOKIE,
+          token: result.cookieToken,
+          csrfToken: result.csrfToken,
+          maxAgeSeconds: result.maxAgeSeconds,
+        });
+      }
+
+      appendLoginActivityLog({
+        uid: result.account.uid,
+        email: result.account.email,
+        portal: 'user',
+        role: 'user',
+        method: 'password_reset',
+        outcome: 'success',
+        reason: 'Password updated from profile settings; prior sessions revoked.',
+        ip: getClientIp(req),
+        userAgent: getClientUserAgent(req),
+      });
+
+      const adminRec = resolveAdminRoleRecord(req.user!.uid, req.user?.email);
+      const role = adminRec && adminRec.status === 'active' ? adminRec.role : 'user';
+      res.json({
+        ok: true,
+        message: 'Password updated successfully. Other active sessions have been signed out.',
+        profile: toUserProfileDetails(result.account, role),
+        user: toAuthSessionUserFromAccount(result.account, role),
+      });
+    })
+  );
+
   // --- Cookie-User Workspace Persistence Endpoints (when Firebase client auth is not used) ---
   router.get('/user/workspace', requireAuth, safeRoute<AuthRequest>((req: AuthRequest, res: Response) => {
     const ws = getCookieUserWorkspace(req.user!.uid);
-    res.json({ ok: true, scans: ws.scans, reports: ws.reports });
+    const entitlement = resolveEntitlementSnapshot(req.user!.uid, req.user?.email || '');
+    const nowMs = Date.now();
+    const scanCutoffMs = nowMs - Math.max(1, entitlement.features.scanHistoryDays) * 24 * 60 * 60 * 1000;
+    const reportRetention = entitlement.features.reportRetentionDays;
+    const reportCutoffMs =
+      reportRetention > 0 ? nowMs - reportRetention * 24 * 60 * 60 * 1000 : Number.POSITIVE_INFINITY;
+
+    const retainedScans = ws.scans.filter((s) => {
+      const ms = typeof s.createdAt === 'string' ? Date.parse(s.createdAt) : Number(s.createdAt) || 0;
+      return !ms || ms >= scanCutoffMs;
+    });
+    const retainedReports =
+      entitlement.features.reportsCenterEnabled && reportRetention > 0
+        ? ws.reports.filter((r) => {
+            const ms = typeof r.createdAt === 'string' ? Date.parse(r.createdAt) : Number(r.createdAt) || 0;
+            return !ms || ms >= reportCutoffMs;
+          })
+        : [];
+
+    res.json({
+      ok: true,
+      scans: retainedScans,
+      reports: retainedReports,
+      retention: {
+        scanHistoryDays: entitlement.features.scanHistoryDays,
+        reportRetentionDays: reportRetention,
+        hiddenScansCount: Math.max(0, ws.scans.length - retainedScans.length),
+      },
+    });
   }));
 
   router.post('/user/scans', requireAuth, safeRoute<AuthRequest>((req: AuthRequest, res: Response) => {
@@ -1166,6 +1417,15 @@ export function createAuthRouter(): Router {
   }));
 
   router.post('/user/reports', requireAuth, safeRoute<AuthRequest>((req: AuthRequest, res: Response) => {
+    const entitlement = resolveEntitlementSnapshot(req.user!.uid, req.user?.email || '');
+    if (!entitlement.features.reportsCenterEnabled) {
+      res.status(403).json({
+        ok: false,
+        code: 'REPORTS_LOCKED',
+        error: `Report archiving is not permitted on the "${entitlement.plan.name}" plan.`,
+      });
+      return;
+    }
     const report = req.body?.report as ReportRecord | undefined;
     if (!report || typeof report.id !== 'string' || !report.tool || !report.target) {
       res.status(400).json({ ok: false, error: 'Valid report payload is required.' });

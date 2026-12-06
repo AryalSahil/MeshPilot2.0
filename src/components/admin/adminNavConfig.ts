@@ -16,6 +16,7 @@ export type AdminSectionId =
   | 'tickets'
   | 'coupons'
   | 'announcements'
+  | 'cms'
   | 'logs'
   | 'health'
   | 'settings';
@@ -133,6 +134,14 @@ export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
     group: 'Support & Governance',
     allowedRoles: ['super_admin', 'admin', 'support_admin'],
     description: 'Publish targeted maintenance or feature notices across plans or user groups.',
+  },
+  {
+    id: 'cms',
+    label: 'Content & Company CMS',
+    group: 'Support & Governance',
+    allowedRoles: ['super_admin', 'admin', 'support_admin'],
+    description:
+      'Manage blog posts, guides, FAQs, changelog, legal policies, careers, partners, security reports, and inquiries.',
   },
   {
     id: 'logs',

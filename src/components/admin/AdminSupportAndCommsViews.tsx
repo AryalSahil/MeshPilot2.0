@@ -1,7 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  CheckCircle2,
-  Loader2,
   Megaphone,
   MessageSquare,
   Plus,
@@ -9,10 +7,17 @@ import {
   Send,
   Tag,
   Trash2,
-  X,
 } from 'lucide-react';
 import {
+  addAdminTicketReplyApi,
+  deleteAdminAnnouncementApi,
+  deleteAdminCouponApi,
+  fetchAdminTicketRepliesApi,
+  saveAdminAnnouncementApi,
+  saveAdminCouponApi,
   syncCouponsOnServer,
+  updateAdminContactStatusApi,
+  updateAdminTicketApi,
   validateCouponCodeOnServer,
 } from '../../lib/adminApiClient.ts';
 import {
@@ -21,6 +26,7 @@ import {
   deleteAnnouncementAdmin,
   deleteCouponAdmin,
   fetchTicketReplies,
+  hasVerifiedFirebaseClientSession,
   saveAnnouncementAdmin,
   saveCouponAdmin,
   updateContactSubmissionStatusAdmin,
@@ -41,6 +47,14 @@ import type {
   TicketPriority,
   TicketStatus,
 } from '../../shared/types.ts';
+import {
+  MP_INPUT_CLASS,
+  MP_SELECT_CLASS,
+  MpBadge,
+  MpButton,
+  MpCard,
+  MpModal,
+} from '../ui/MonochromePrimitives.tsx';
 import { ADMIN_ROLE_LABELS } from './adminNavConfig.ts';
 import { AdminEmptyState, ConfirmationModal, formatDateTime, formatInr } from './adminUi.tsx';
 
@@ -93,6 +107,21 @@ export function AdminTicketsView({
     });
   }, [tickets, search, statusFilter, priorityFilter]);
 
+  const loadMergedReplies = async (ticketId: string): Promise<SupportTicketReplyRecord[]> => {
+    const [serverList, fsList] = await Promise.all([
+      fetchAdminTicketRepliesApi(ticketId).catch(() => [] as SupportTicketReplyRecord[]),
+      hasVerifiedFirebaseClientSession()
+        ? fetchTicketReplies(ticketId, false).catch(() => [] as SupportTicketReplyRecord[])
+        : Promise.resolve([] as SupportTicketReplyRecord[]),
+    ]);
+    const map = new Map<string, SupportTicketReplyRecord>();
+    for (const r of fsList) map.set(r.id, r);
+    for (const r of serverList) map.set(r.id, r);
+    return Array.from(map.values()).sort(
+      (a, b) => timestampToMillis(a.createdAt) - timestampToMillis(b.createdAt)
+    );
+  };
+
   const openTicketModal = async (ticket: SupportTicketRecord) => {
     setActiveTicket(ticket);
     setNextStatusDraft(ticket.status);
@@ -100,7 +129,7 @@ export function AdminTicketsView({
     setIsInternalNote(false);
     setLoadingReplies(true);
     try {
-      const list = await fetchTicketReplies(ticket.id, false);
+      const list = await loadMergedReplies(ticket.id);
       setReplies(list);
     } catch (err) {
       onToast('error', err instanceof Error ? err.message : 'Unable to load replies.');
@@ -114,15 +143,31 @@ export function AdminTicketsView({
     if (!activeTicket || !replyMessage.trim()) return;
     setSendingReply(true);
     try {
+      const cleanMessage = replyMessage.trim();
+      const nextStatus = isInternalNote ? undefined : nextStatusDraft;
+      let savedOnServer = false;
+      try {
+        await addAdminTicketReplyApi(activeTicket.id, {
+          message: cleanMessage,
+          isInternal: isInternalNote,
+          nextStatus,
+        });
+        savedOnServer = true;
+      } catch (err) {
+        if (!hasVerifiedFirebaseClientSession()) throw err;
+      }
+
       await addTicketReply({
         ticketId: activeTicket.id,
         authorUid: session.uid,
         authorEmail: session.email,
         authorName: ADMIN_ROLE_LABELS[session.role],
         authorRole: session.role,
-        message: replyMessage.trim(),
+        message: cleanMessage,
         isInternal: isInternalNote,
-        nextStatus: isInternalNote ? undefined : nextStatusDraft,
+        nextStatus,
+      }).catch((err) => {
+        if (!savedOnServer) throw err;
       });
       await appendAuditLog({
         actorUid: session.uid,
@@ -134,9 +179,9 @@ export function AdminTicketsView({
         summary: `${isInternalNote ? 'Added internal note' : 'Replied'} on ticket "${
           activeTicket.subject
         }"`,
-      });
+      }).catch(() => {});
       setReplyMessage('');
-      const refreshed = await fetchTicketReplies(activeTicket.id, false);
+      const refreshed = await loadMergedReplies(activeTicket.id);
       setReplies(refreshed);
       await onRefresh();
       onToast('success', isInternalNote ? 'Internal note saved.' : 'Reply delivered to customer.');
@@ -157,7 +202,16 @@ export function AdminTicketsView({
     >
   ) => {
     try {
-      await updateSupportTicketAdmin(ticketId, patch);
+      let savedOnServer = false;
+      try {
+        await updateAdminTicketApi(ticketId, patch);
+        savedOnServer = true;
+      } catch (err) {
+        if (!hasVerifiedFirebaseClientSession()) throw err;
+      }
+      await updateSupportTicketAdmin(ticketId, patch).catch((err) => {
+        if (!savedOnServer) throw err;
+      });
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
@@ -166,7 +220,7 @@ export function AdminTicketsView({
         targetType: 'supportTicket',
         targetId: ticketId,
         summary: `Updated ticket metadata: ${JSON.stringify(patch)}`,
-      });
+      }).catch(() => {});
       if (activeTicket?.id === ticketId) {
         setActiveTicket({ ...activeTicket, ...patch });
       }
@@ -180,7 +234,16 @@ export function AdminTicketsView({
   const handleMarkInquiryReviewed = async (inq: ContactSubmission) => {
     try {
       const next = inq.status === 'new' ? 'reviewed' : 'new';
-      await updateContactSubmissionStatusAdmin(inq.id, next);
+      let savedOnServer = false;
+      try {
+        await updateAdminContactStatusApi(inq.id, next);
+        savedOnServer = true;
+      } catch (err) {
+        if (!hasVerifiedFirebaseClientSession()) throw err;
+      }
+      await updateContactSubmissionStatusAdmin(inq.id, next).catch((err) => {
+        if (!savedOnServer) throw err;
+      });
       await onRefresh();
       onToast('success', `Marked inquiry from ${inq.email} as ${next}.`);
     } catch (err) {
@@ -191,48 +254,42 @@ export function AdminTicketsView({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex p-1 rounded-xl bg-[#111827] border border-slate-800">
-          <button
-            type="button"
+        <div className="inline-flex p-1 rounded-xl bg-white border border-[#E5E5E5] gap-1">
+          <MpButton
+            variant={tab === 'tickets' ? 'primary' : 'ghost'}
+            size="sm"
             onClick={() => setTab('tickets')}
-            className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors ${
-              tab === 'tickets' ? 'bg-emerald-600 text-white' : 'text-slate-400 hover:text-slate-100'
-            }`}
           >
             Support Tickets ({tickets.length})
-          </button>
-          <button
-            type="button"
+          </MpButton>
+          <MpButton
+            variant={tab === 'inquiries' ? 'primary' : 'ghost'}
+            size="sm"
             onClick={() => setTab('inquiries')}
-            className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors ${
-              tab === 'inquiries'
-                ? 'bg-emerald-600 text-white'
-                : 'text-slate-400 hover:text-slate-100'
-            }`}
           >
             Public Contact Inquiries ({inquiries.length})
-          </button>
+          </MpButton>
         </div>
       </div>
 
       {tab === 'tickets' ? (
         <>
-          <div className="bg-[#111827] border border-slate-800/80 rounded-xl p-4 flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
+          <MpCard className="p-4 flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
             <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+              <Search className="w-4 h-4 text-[#888888] absolute left-3 top-2.5" />
               <input
                 type="text"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search tickets by subject, customer email, or category..."
-                className="w-full pl-9 pr-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
+                className={`${MP_INPUT_CLASS} pl-9 pr-3 py-2 text-xs`}
               />
             </div>
             <div className="flex flex-wrap gap-2">
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as 'all' | TicketStatus)}
-                className="px-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-200"
+                className={`${MP_SELECT_CLASS} text-xs`}
               >
                 <option value="all">All Statuses</option>
                 <option value="Open">Open</option>
@@ -244,7 +301,7 @@ export function AdminTicketsView({
               <select
                 value={priorityFilter}
                 onChange={(e) => setPriorityFilter(e.target.value as 'all' | TicketPriority)}
-                className="px-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-200"
+                className={`${MP_SELECT_CLASS} text-xs`}
               >
                 <option value="all">All Priorities</option>
                 <option value="Urgent">Urgent</option>
@@ -253,7 +310,7 @@ export function AdminTicketsView({
                 <option value="Low">Low</option>
               </select>
             </div>
-          </div>
+          </MpCard>
 
           {filteredTickets.length === 0 ? (
             <AdminEmptyState
@@ -261,11 +318,11 @@ export function AdminTicketsView({
               description="Customer tickets opened inside Dashboard Settings -> Support Tickets appear here in real time."
             />
           ) : (
-            <div className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden">
+            <MpCard className="overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="border-b border-slate-800/80 bg-[#0C1322] text-slate-400">
+                    <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
                       <th className="py-3 px-4 font-semibold">Subject / Category</th>
                       <th className="py-3 px-4 font-semibold">Customer</th>
                       <th className="py-3 px-4 font-semibold">Priority</th>
@@ -275,50 +332,58 @@ export function AdminTicketsView({
                       <th className="py-3 px-4 font-semibold text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/60">
+                  <tbody className="divide-y divide-[#EFEFEF]">
                     {filteredTickets.map((t) => (
-                      <tr key={t.id} className="hover:bg-slate-800/30">
+                      <tr key={t.id} className="hover:bg-[#F7F7F7]/70 transition-colors">
                         <td className="py-3 px-4">
-                          <div className="font-semibold text-slate-100">{t.subject}</div>
-                          <div className="text-[11px] font-mono text-slate-400">{t.category}</div>
+                          <div className="font-semibold text-[#111111]">{t.subject}</div>
+                          <div className="text-[11px] font-mono text-[#666666]">{t.category}</div>
                         </td>
-                        <td className="py-3 px-4 font-mono text-slate-300">{t.userEmail}</td>
+                        <td className="py-3 px-4 font-mono text-[#111111]">{t.userEmail}</td>
                         <td className="py-3 px-4">
-                          <span
-                            className={`font-medium ${
+                          <MpBadge
+                            tone={
                               t.priority === 'Urgent'
-                                ? 'text-red-400'
+                                ? 'black'
                                 : t.priority === 'High'
-                                ? 'text-amber-400'
-                                : 'text-slate-300'
-                            }`}
+                                  ? 'dark'
+                                  : 'soft'
+                            }
                           >
                             {t.priority}
-                          </span>
+                          </MpBadge>
                         </td>
-                        <td className="py-3 px-4 text-emerald-400 font-medium">{t.status}</td>
-                        <td className="py-3 px-4 font-mono text-slate-400">
+                        <td className="py-3 px-4">
+                          <MpBadge
+                            tone={
+                              t.status === 'Resolved' || t.status === 'Closed' ? 'soft' : 'outline'
+                            }
+                          >
+                            {t.status}
+                          </MpBadge>
+                        </td>
+                        <td className="py-3 px-4 font-mono text-[#666666]">
                           {t.assignedAdminEmail || 'Unassigned'}
                         </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-400 whitespace-nowrap">
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-[#666666] whitespace-nowrap">
                           {formatDateTime(timestampToMillis(t.updatedAt))}
                         </td>
                         <td className="py-3 px-4 text-right">
-                          <button
-                            type="button"
+                          <MpButton
+                            variant="secondary"
+                            size="xs"
                             onClick={() => void openTicketModal(t)}
-                            className="px-3 py-1 rounded-md bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 inline-flex items-center gap-1"
                           >
                             <MessageSquare className="w-3 h-3" />
                             <span>Open Thread</span>
-                          </button>
+                          </MpButton>
                         </td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
               </div>
-            </div>
+            </MpCard>
           )}
         </>
       ) : inquiries.length === 0 ? (
@@ -327,232 +392,212 @@ export function AdminTicketsView({
           description="Messages submitted from the public Contact page are listed here."
         />
       ) : (
-        <div className="bg-[#111827] border border-slate-800/80 rounded-xl divide-y divide-slate-800/60">
+        <MpCard className="divide-y divide-[#EFEFEF]">
           {inquiries.map((inq) => (
-            <div key={inq.id} className="p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4 text-xs">
+            <div
+              key={inq.id}
+              className="p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4 text-xs"
+            >
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-sm text-slate-100">{inq.subject}</span>
-                  <span
-                    className={`font-mono text-[11px] ${
-                      inq.status === 'new' ? 'text-blue-400' : 'text-emerald-400'
-                    }`}
-                  >
-                    {inq.status}
-                  </span>
+                  <span className="font-semibold text-sm text-[#111111]">{inq.subject}</span>
+                  <MpBadge tone={inq.status === 'new' ? 'black' : 'soft'}>{inq.status}</MpBadge>
                 </div>
-                <div className="font-mono text-slate-400">
+                <div className="font-mono text-[#666666]">
                   {inq.name} &lt;{inq.email}&gt; · {formatDateTime(timestampToMillis(inq.createdAt))}
                 </div>
-                <p className="text-slate-300 leading-relaxed max-w-3xl">{inq.message}</p>
+                <p className="text-[#111111] leading-relaxed max-w-3xl">{inq.message}</p>
               </div>
-              <button
-                type="button"
+              <MpButton
+                variant="secondary"
+                size="xs"
                 onClick={() => void handleMarkInquiryReviewed(inq)}
-                className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 whitespace-nowrap shrink-0"
               >
                 {inq.status === 'new' ? 'Mark Reviewed' : 'Reopen'}
-              </button>
+              </MpButton>
             </div>
           ))}
-        </div>
+        </MpCard>
       )}
 
       {/* Ticket Thread Modal */}
-      {activeTicket && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setActiveTicket(null)}
-        >
-          <div
-            className="max-w-3xl w-full max-h-[90vh] flex flex-col bg-[#111827] border border-slate-800 rounded-xl overflow-hidden text-xs"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-6 py-4 border-b border-slate-800 flex items-start justify-between gap-4">
-              <div>
-                <h3 className="text-base font-semibold text-slate-100">{activeTicket.subject}</h3>
-                <div className="font-mono text-slate-400 mt-0.5">
-                  {activeTicket.userName} ({activeTicket.userEmail}) · {activeTicket.category}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setActiveTicket(null)}
-                className="text-slate-400 hover:text-slate-200"
-              >
-                <X className="w-4 h-4" />
-              </button>
+      <MpModal
+        open={Boolean(activeTicket)}
+        onClose={() => setActiveTicket(null)}
+        title={activeTicket?.subject}
+        subtitle={
+          activeTicket
+            ? `${activeTicket.userName} (${activeTicket.userEmail}) · ${activeTicket.category}`
+            : undefined
+        }
+        maxWidthClass="max-w-3xl"
+      >
+        {activeTicket && (
+          <div className="p-6 space-y-5 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
+              <label className="space-y-1">
+                <span className="text-[#666666] block font-medium">Status</span>
+                <select
+                  value={activeTicket.status}
+                  onChange={(e) =>
+                    void handleUpdateTicketMeta(activeTicket.id, {
+                      status: e.target.value as TicketStatus,
+                    })
+                  }
+                  className={`${MP_SELECT_CLASS} w-full py-1.5 text-xs`}
+                >
+                  <option value="Open">Open</option>
+                  <option value="In Progress">In Progress</option>
+                  <option value="Waiting for Customer">Waiting for Customer</option>
+                  <option value="Resolved">Resolved</option>
+                  <option value="Closed">Closed</option>
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-[#666666] block font-medium">Priority</span>
+                <select
+                  value={activeTicket.priority}
+                  onChange={(e) =>
+                    void handleUpdateTicketMeta(activeTicket.id, {
+                      priority: e.target.value as TicketPriority,
+                    })
+                  }
+                  className={`${MP_SELECT_CLASS} w-full py-1.5 text-xs`}
+                >
+                  <option value="Low">Low</option>
+                  <option value="Medium">Medium</option>
+                  <option value="High">High</option>
+                  <option value="Urgent">Urgent</option>
+                </select>
+              </label>
+
+              <label className="space-y-1">
+                <span className="text-[#666666] block font-medium">Assigned Staff</span>
+                <select
+                  value={activeTicket.assignedAdminUid || ''}
+                  onChange={(e) => {
+                    const adm = admins.find((a) => a.uid === e.target.value);
+                    void handleUpdateTicketMeta(activeTicket.id, {
+                      assignedAdminUid: adm?.uid || '',
+                      assignedAdminEmail: adm?.email || '',
+                    });
+                  }}
+                  className={`${MP_SELECT_CLASS} w-full py-1.5 text-xs`}
+                >
+                  <option value="">Unassigned</option>
+                  {admins.map((a) => (
+                    <option key={a.uid} value={a.uid}>
+                      {a.displayName} ({a.email})
+                    </option>
+                  ))}
+                </select>
+              </label>
             </div>
 
-            <div className="p-6 overflow-y-auto space-y-5 flex-1">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-[#090E1A] border border-slate-800">
-                <label className="space-y-1">
-                  <span className="text-slate-400 block">Status</span>
-                  <select
-                    value={activeTicket.status}
-                    onChange={(e) =>
-                      void handleUpdateTicketMeta(activeTicket.id, {
-                        status: e.target.value as TicketStatus,
-                      })
-                    }
-                    className="w-full px-2.5 py-1.5 bg-[#111827] border border-slate-800 rounded text-slate-100"
-                  >
-                    <option value="Open">Open</option>
-                    <option value="In Progress">In Progress</option>
-                    <option value="Waiting for Customer">Waiting for Customer</option>
-                    <option value="Resolved">Resolved</option>
-                    <option value="Closed">Closed</option>
-                  </select>
-                </label>
+            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-1.5">
+              <div className="text-[#666666] font-semibold">Original Customer Description</div>
+              <p className="text-[#111111] whitespace-pre-wrap leading-relaxed">
+                {activeTicket.description}
+              </p>
+            </div>
 
-                <label className="space-y-1">
-                  <span className="text-slate-400 block">Priority</span>
-                  <select
-                    value={activeTicket.priority}
-                    onChange={(e) =>
-                      void handleUpdateTicketMeta(activeTicket.id, {
-                        priority: e.target.value as TicketPriority,
-                      })
-                    }
-                    className="w-full px-2.5 py-1.5 bg-[#111827] border border-slate-800 rounded text-slate-100"
-                  >
-                    <option value="Low">Low</option>
-                    <option value="Medium">Medium</option>
-                    <option value="High">High</option>
-                    <option value="Urgent">Urgent</option>
-                  </select>
-                </label>
-
-                <label className="space-y-1">
-                  <span className="text-slate-400 block">Assigned Staff</span>
-                  <select
-                    value={activeTicket.assignedAdminUid || ''}
-                    onChange={(e) => {
-                      const adm = admins.find((a) => a.uid === e.target.value);
-                      void handleUpdateTicketMeta(activeTicket.id, {
-                        assignedAdminUid: adm?.uid || '',
-                        assignedAdminEmail: adm?.email || '',
-                      });
-                    }}
-                    className="w-full px-2.5 py-1.5 bg-[#111827] border border-slate-800 rounded text-slate-100"
-                  >
-                    <option value="">Unassigned</option>
-                    {admins.map((a) => (
-                      <option key={a.uid} value={a.uid}>
-                        {a.displayName} ({a.email})
-                      </option>
-                    ))}
-                  </select>
-                </label>
+            <div className="space-y-3">
+              <div className="font-semibold text-[#111111]">
+                Conversation & Internal Notes ({replies.length})
               </div>
-
-              <div className="p-4 rounded-xl bg-[#090E1A] border border-slate-800 space-y-1.5">
-                <div className="text-slate-400 font-semibold">Original Customer Description</div>
-                <p className="text-slate-200 whitespace-pre-wrap leading-relaxed">
-                  {activeTicket.description}
-                </p>
-              </div>
-
-              <div className="space-y-3">
-                <div className="font-semibold text-slate-300">
-                  Conversation & Internal Notes ({replies.length})
-                </div>
-                {loadingReplies ? (
-                  <div className="text-slate-500">Loading thread...</div>
-                ) : replies.length === 0 ? (
-                  <div className="text-slate-500">No replies yet.</div>
-                ) : (
-                  replies.map((rep) => (
-                    <div
-                      key={rep.id}
-                      className={`p-3.5 rounded-xl border space-y-1 ${
-                        rep.isInternal
-                          ? 'bg-amber-950/20 border-amber-500/40'
-                          : rep.authorRole === 'customer'
-                          ? 'bg-[#090E1A] border-slate-800'
-                          : 'bg-emerald-950/15 border-emerald-500/30'
-                      }`}
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="font-semibold text-slate-100">
-                          {rep.authorName} ({rep.authorEmail})
-                          {rep.isInternal && (
-                            <span className="ml-2 text-amber-400 font-mono">[Internal Note]</span>
-                          )}
-                        </span>
-                        <span className="font-mono text-slate-500">
-                          {formatDateTime(timestampToMillis(rep.createdAt))}
-                        </span>
-                      </div>
-                      <p className="text-slate-200 whitespace-pre-wrap leading-relaxed">
-                        {rep.message}
-                      </p>
+              {loadingReplies ? (
+                <div className="text-[#888888]">Loading thread...</div>
+              ) : replies.length === 0 ? (
+                <div className="text-[#888888]">No replies yet.</div>
+              ) : (
+                replies.map((rep) => (
+                  <div
+                    key={rep.id}
+                    className={`p-3.5 rounded-xl border space-y-1 ${
+                      rep.isInternal
+                        ? 'bg-[#F7F7F7] border-black border-dashed text-[#111111]'
+                        : rep.authorRole === 'customer'
+                          ? 'bg-white border-[#E5E5E5] text-[#111111]'
+                          : 'bg-[#111111] border-[#111111] text-white'
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold">
+                        {rep.authorName} ({rep.authorEmail})
+                        {rep.isInternal && (
+                          <span className="ml-2 font-mono text-[11px] opacity-80">[Internal Note]</span>
+                        )}
+                      </span>
+                      <span
+                        className={`font-mono ${
+                          rep.isInternal || rep.authorRole === 'customer'
+                            ? 'text-[#888888]'
+                            : 'text-[#AAAAAA]'
+                        }`}
+                      >
+                        {formatDateTime(timestampToMillis(rep.createdAt))}
+                      </span>
                     </div>
-                  ))
+                    <p className="whitespace-pre-wrap leading-relaxed">{rep.message}</p>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <form onSubmit={handleSendReply} className="space-y-3 pt-3 border-t border-[#E5E5E5]">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <label className="flex items-center gap-2 cursor-pointer text-[#111111] font-medium">
+                  <input
+                    type="checkbox"
+                    checked={isInternalNote}
+                    onChange={(e) => setIsInternalNote(e.target.checked)}
+                    className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                  />
+                  <span>Internal Admin Note (hidden from customer)</span>
+                </label>
+                {!isInternalNote && (
+                  <select
+                    value={nextStatusDraft}
+                    onChange={(e) => setNextStatusDraft(e.target.value as TicketStatus)}
+                    className={`${MP_SELECT_CLASS} py-1.5 text-xs`}
+                  >
+                    <option value="In Progress">Set Status: In Progress</option>
+                    <option value="Waiting for Customer">Set Status: Waiting for Customer</option>
+                    <option value="Resolved">Set Status: Resolved</option>
+                    <option value="Closed">Set Status: Closed</option>
+                  </select>
                 )}
               </div>
 
-              <form onSubmit={handleSendReply} className="space-y-3 pt-3 border-t border-slate-800">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <label className="flex items-center gap-2 cursor-pointer text-amber-300">
-                    <input
-                      type="checkbox"
-                      checked={isInternalNote}
-                      onChange={(e) => setIsInternalNote(e.target.checked)}
-                      className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-amber-500"
-                    />
-                    <span>Internal Admin Note (hidden from customer)</span>
-                  </label>
-                  {!isInternalNote && (
-                    <select
-                      value={nextStatusDraft}
-                      onChange={(e) => setNextStatusDraft(e.target.value as TicketStatus)}
-                      className="px-2.5 py-1.5 bg-[#090E1A] border border-slate-800 rounded text-slate-200"
-                    >
-                      <option value="In Progress">Set Status: In Progress</option>
-                      <option value="Waiting for Customer">Set Status: Waiting for Customer</option>
-                      <option value="Resolved">Set Status: Resolved</option>
-                      <option value="Closed">Set Status: Closed</option>
-                    </select>
-                  )}
-                </div>
+              <textarea
+                rows={3}
+                required
+                value={replyMessage}
+                onChange={(e) => setReplyMessage(e.target.value)}
+                placeholder={
+                  isInternalNote
+                    ? 'Write an internal note for admins & support staff...'
+                    : 'Write your reply to the customer...'
+                }
+                className={`${MP_INPUT_CLASS} py-2 text-xs`}
+              />
 
-                <textarea
-                  rows={3}
-                  required
-                  value={replyMessage}
-                  onChange={(e) => setReplyMessage(e.target.value)}
-                  placeholder={
-                    isInternalNote
-                      ? 'Write an internal note for admins & support staff...'
-                      : 'Write your reply to the customer...'
-                  }
-                  className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100 focus:outline-none focus:border-emerald-500"
-                />
-
-                <div className="flex justify-end">
-                  <button
-                    type="submit"
-                    disabled={sendingReply}
-                    className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg font-semibold text-white ${
-                      isInternalNote
-                        ? 'bg-amber-600 hover:bg-amber-500'
-                        : 'bg-emerald-600 hover:bg-emerald-500'
-                    }`}
-                  >
-                    {sendingReply ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Send className="w-3.5 h-3.5" />
-                    )}
-                    <span>{isInternalNote ? 'Save Internal Note' : 'Send Reply'}</span>
-                  </button>
-                </div>
-              </form>
-            </div>
+              <div className="flex justify-end">
+                <MpButton
+                  type="submit"
+                  variant={isInternalNote ? 'outline' : 'primary'}
+                  size="sm"
+                  loading={sendingReply}
+                >
+                  {!sendingReply && <Send className="w-3.5 h-3.5" />}
+                  <span>{isInternalNote ? 'Save Internal Note' : 'Send Reply'}</span>
+                </MpButton>
+              </div>
+            </form>
           </div>
-        </div>
-      )}
+        )}
+      </MpModal>
     </div>
   );
 }
@@ -588,7 +633,6 @@ export function AdminCouponsView({
   const [selectedPlanIds, setSelectedPlanIds] = useState<string[]>([]);
   const [saving, setSaving] = useState(false);
 
-  // Live Validator Tester
   const [testCode, setTestCode] = useState('');
   const [testPlanId, setTestPlanId] = useState(plans[1]?.id || plans[0]?.id || 'plan_starter');
   const [testAmount, setTestAmount] = useState(699);
@@ -619,19 +663,19 @@ export function AdminCouponsView({
         createdByUid: session.uid,
         isNew: true,
       };
-      await saveCouponAdmin(newRec);
-      await syncCouponsOnServer([...coupons, newRec as unknown as CouponCodeRecord]);
+      const saved = await saveAdminCouponApi(newRec as unknown as Partial<CouponCodeRecord>);
+      await saveCouponAdmin({ ...newRec, id: saved.id }).catch(() => {});
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
         actorRole: session.role,
         action: 'coupon.created',
         targetType: 'coupon',
-        targetId: id,
+        targetId: saved.id,
         summary: `Created coupon ${cleanCode} (${discountValue}${
           discountType === 'percentage' ? '%' : ' INR'
         } off)`,
-      });
+      }).catch(() => {});
       setCode('');
       setSelectedPlanIds([]);
       onToast('success', `Created & synced coupon ${cleanCode}.`);
@@ -646,8 +690,8 @@ export function AdminCouponsView({
   const handleToggleActive = async (c: CouponCodeRecord) => {
     try {
       const updated = { ...c, active: !c.active };
-      await saveCouponAdmin({ ...updated, isNew: false });
-      await syncCouponsOnServer(coupons.map((x) => (x.id === c.id ? updated : x)));
+      await saveAdminCouponApi(updated);
+      await saveCouponAdmin({ ...updated, isNew: false }).catch(() => {});
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
@@ -656,7 +700,7 @@ export function AdminCouponsView({
         targetType: 'coupon',
         targetId: c.id,
         summary: `${updated.active ? 'Enabled' : 'Disabled'} coupon ${c.code}`,
-      });
+      }).catch(() => {});
       onToast('success', `Coupon ${c.code} ${updated.active ? 'enabled' : 'disabled'}.`);
       await onRefresh();
     } catch (err) {
@@ -667,8 +711,17 @@ export function AdminCouponsView({
   const handleDelete = async () => {
     if (!confirmDelete) return;
     try {
-      await deleteCouponAdmin(confirmDelete.id);
-      await syncCouponsOnServer(coupons.filter((c) => c.id !== confirmDelete.id));
+      let deletedOnServer = false;
+      try {
+        await deleteAdminCouponApi(confirmDelete.id);
+        deletedOnServer = true;
+      } catch (err) {
+        if (!hasVerifiedFirebaseClientSession()) throw err;
+      }
+      await deleteCouponAdmin(confirmDelete.id).catch((err) => {
+        if (!deletedOnServer) throw err;
+      });
+      await syncCouponsOnServer(coupons.filter((c) => c.id !== confirmDelete.id)).catch(() => {});
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
@@ -677,7 +730,7 @@ export function AdminCouponsView({
         targetType: 'coupon',
         targetId: confirmDelete.id,
         summary: `Deleted coupon ${confirmDelete.code}`,
-      });
+      }).catch(() => {});
       onToast('success', `Deleted coupon ${confirmDelete.code}.`);
       setConfirmDelete(null);
       await onRefresh();
@@ -711,10 +764,10 @@ export function AdminCouponsView({
     <div className="space-y-6">
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Create Coupon */}
-        <section className="lg:col-span-2 bg-[#111827] border border-slate-800/80 rounded-xl p-5 space-y-4">
+        <MpCard className="lg:col-span-2 p-5 space-y-4">
           <div className="flex items-center gap-2">
-            <Tag className="w-4 h-4 text-emerald-400" />
-            <h3 className="text-sm font-semibold text-slate-100">Create Discount Coupon</h3>
+            <Tag className="w-4 h-4 text-[#111111]" />
+            <h3 className="text-sm font-semibold text-[#111111]">Create Discount Coupon</h3>
           </div>
           <form onSubmit={handleCreateCoupon} className="space-y-3 text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -724,12 +777,12 @@ export function AdminCouponsView({
                 value={code}
                 onChange={(e) => setCode(e.target.value.toUpperCase())}
                 placeholder="CODE e.g. LAUNCH25"
-                className="px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg font-mono text-slate-100 uppercase"
+                className={`${MP_INPUT_CLASS} py-2 text-xs font-mono uppercase`}
               />
               <select
                 value={discountType}
                 onChange={(e) => setDiscountType(e.target.value as 'percentage' | 'fixed')}
-                className="px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
+                className={`${MP_SELECT_CLASS} text-xs`}
               >
                 <option value="percentage">Percentage (%)</option>
                 <option value="fixed">Fixed Amount (INR ₹)</option>
@@ -740,49 +793,49 @@ export function AdminCouponsView({
                 value={discountValue}
                 onChange={(e) => setDiscountValue(Math.max(1, Number(e.target.value) || 1))}
                 placeholder="Discount value"
-                className="px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg font-mono text-slate-100"
+                className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
               />
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <label className="space-y-1">
-                <span className="text-slate-400 block">Min Purchase (INR)</span>
+                <span className="text-[#666666] block">Min Purchase (INR)</span>
                 <input
                   type="number"
                   min={0}
                   value={minPurchaseInr}
                   onChange={(e) => setMinPurchaseInr(Math.max(0, Number(e.target.value) || 0))}
-                  className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg font-mono text-slate-100"
+                  className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-slate-400 block">Max Redemptions</span>
+                <span className="text-[#666666] block">Max Redemptions</span>
                 <input
                   type="number"
                   min={1}
                   value={maxRedemptions}
                   onChange={(e) => setMaxRedemptions(Math.max(1, Number(e.target.value) || 1))}
-                  className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg font-mono text-slate-100"
+                  className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-slate-400 block">Expiry Date</span>
+                <span className="text-[#666666] block">Expiry Date</span>
                 <input
                   type="date"
                   required
                   value={expiresAt}
                   onChange={(e) => setExpiresAt(e.target.value)}
-                  className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg font-mono text-slate-100"
+                  className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
                 />
               </label>
             </div>
 
             {plans.length > 0 && (
               <div className="space-y-1.5">
-                <span className="text-slate-400 block">
+                <span className="text-[#666666] block">
                   Applicable Plans (leave empty for all paid plans)
                 </span>
-                <div className="flex flex-wrap gap-3 p-3 rounded-lg bg-[#090E1A] border border-slate-800">
+                <div className="flex flex-wrap gap-3 p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
                   {plans.map((p) => (
                     <label key={p.id} className="flex items-center gap-1.5 cursor-pointer">
                       <input
@@ -793,9 +846,9 @@ export function AdminCouponsView({
                             e.target.checked ? [...prev, p.id] : prev.filter((id) => id !== p.id)
                           )
                         }
-                        className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 text-emerald-500"
+                        className="h-3.5 w-3.5 rounded border-[#CCCCCC] accent-black"
                       />
-                      <span className="text-slate-300">{p.name}</span>
+                      <span className="text-[#111111]">{p.name}</span>
                     </label>
                   ))}
                 </div>
@@ -803,33 +856,29 @@ export function AdminCouponsView({
             )}
 
             <div className="flex justify-end">
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
-              >
-                {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+              <MpButton type="submit" variant="primary" size="sm" loading={saving}>
+                {!saving && <Plus className="w-3.5 h-3.5" />}
                 <span>Create Coupon</span>
-              </button>
+              </MpButton>
             </div>
           </form>
-        </section>
+        </MpCard>
 
         {/* Backend Coupon Validation Probe */}
-        <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 space-y-4">
-          <h3 className="text-sm font-semibold text-slate-100">Test Backend Coupon Validation</h3>
+        <MpCard className="p-5 space-y-4">
+          <h3 className="text-sm font-semibold text-[#111111]">Test Backend Coupon Validation</h3>
           <form onSubmit={handleValidateTest} className="space-y-3 text-xs">
             <input
               type="text"
               value={testCode}
               onChange={(e) => setTestCode(e.target.value.toUpperCase())}
               placeholder="Coupon code"
-              className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg font-mono text-slate-100"
+              className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
             />
             <select
               value={testPlanId}
               onChange={(e) => setTestPlanId(e.target.value)}
-              className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
+              className={`${MP_SELECT_CLASS} w-full text-xs`}
             >
               {plans.map((p) => (
                 <option key={p.id} value={p.id}>
@@ -843,37 +892,34 @@ export function AdminCouponsView({
               value={testAmount}
               onChange={(e) => setTestAmount(Number(e.target.value) || 0)}
               placeholder="Purchase Amount (INR)"
-              className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg font-mono text-slate-100"
+              className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
             />
-            <button
-              type="submit"
-              className="w-full px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-100 font-medium"
-            >
+            <MpButton type="submit" variant="secondary" size="sm" fullWidth>
               Validate via /api/coupons/validate
-            </button>
+            </MpButton>
             {testOutcome && (
-              <div className="p-3 rounded-lg bg-[#090E1A] border border-slate-800 font-mono text-emerald-300">
+              <div className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] font-mono text-[#111111]">
                 {testOutcome}
               </div>
             )}
           </form>
-        </section>
+        </MpCard>
       </div>
 
       {/* Coupons Table */}
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-800/80">
-          <h3 className="text-sm font-semibold text-slate-100">
+      <MpCard className="overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E5E5E5]">
+          <h3 className="text-sm font-semibold text-[#111111]">
             Active & Archived Coupons ({coupons.length})
           </h3>
         </div>
         {coupons.length === 0 ? (
-          <div className="p-6 text-xs text-slate-500">No promotional coupons created yet.</div>
+          <div className="p-6 text-xs text-[#888888]">No promotional coupons created yet.</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-slate-800/80 bg-[#0C1322] text-slate-400">
+                <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
                   <th className="py-3 px-4 font-semibold">Code</th>
                   <th className="py-3 px-4 font-semibold">Discount</th>
                   <th className="py-3 px-4 font-semibold">Redemptions</th>
@@ -882,43 +928,43 @@ export function AdminCouponsView({
                   <th className="py-3 px-4 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-[#EFEFEF]">
                 {coupons.map((c) => (
-                  <tr key={c.id} className="hover:bg-slate-800/30">
-                    <td className="py-3 px-4 font-mono font-semibold text-emerald-400">{c.code}</td>
-                    <td className="py-3 px-4 font-mono text-slate-100">
+                  <tr key={c.id} className="hover:bg-[#F7F7F7]/70 transition-colors">
+                    <td className="py-3 px-4 font-mono font-semibold text-[#111111]">{c.code}</td>
+                    <td className="py-3 px-4 font-mono text-[#111111]">
                       {c.discountType === 'percentage'
                         ? `${c.discountValue}% off`
                         : `${formatInr(c.discountValue)} off`}
                     </td>
-                    <td className="py-3 px-4 font-mono tabular-nums text-slate-300">
+                    <td className="py-3 px-4 font-mono tabular-nums text-[#666666]">
                       {c.redemptionCount} / {c.maxRedemptions}
                     </td>
-                    <td className="py-3 px-4 font-mono text-slate-400">
+                    <td className="py-3 px-4 font-mono text-[#666666]">
                       {c.expiresAt ? c.expiresAt.slice(0, 10) : '—'}
                     </td>
                     <td className="py-3 px-4">
-                      <span className={c.active ? 'text-emerald-400' : 'text-slate-500'}>
+                      <MpBadge tone={c.active ? 'black' : 'outline'}>
                         {c.active ? 'Active' : 'Inactive'}
-                      </span>
+                      </MpBadge>
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
+                        <MpButton
+                          variant="secondary"
+                          size="xs"
                           onClick={() => void handleToggleActive(c)}
-                          className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200"
                         >
                           {c.active ? 'Disable' : 'Enable'}
-                        </button>
-                        <button
-                          type="button"
+                        </MpButton>
+                        <MpButton
+                          variant="ghost"
+                          size="xs"
                           onClick={() => setConfirmDelete(c)}
-                          className="p-1.5 text-slate-500 hover:text-red-400"
                           aria-label={`Delete ${c.code}`}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                        </MpButton>
                       </div>
                     </td>
                   </tr>
@@ -927,29 +973,29 @@ export function AdminCouponsView({
             </table>
           </div>
         )}
-      </section>
+      </MpCard>
 
       {redemptions.length > 0 && (
-        <section className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden">
-          <div className="px-5 py-4 border-b border-slate-800/80">
-            <h3 className="text-sm font-semibold text-slate-100">
+        <MpCard className="overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#E5E5E5]">
+            <h3 className="text-sm font-semibold text-[#111111]">
               Redemption History ({redemptions.length})
             </h3>
           </div>
-          <div className="divide-y divide-slate-800/60 text-xs">
+          <div className="divide-y divide-[#EFEFEF] text-xs">
             {redemptions.map((r) => (
               <div key={r.id} className="px-5 py-3 flex items-center justify-between gap-2">
                 <div>
-                  <span className="font-mono text-emerald-400">{r.code}</span> ·{' '}
-                  <span className="font-mono text-slate-300">{r.userEmail}</span>
+                  <span className="font-mono font-semibold text-[#111111]">{r.code}</span> ·{' '}
+                  <span className="font-mono text-[#666666]">{r.userEmail}</span>
                 </div>
-                <div className="font-mono text-slate-400">
+                <div className="font-mono text-[#666666]">
                   Saved {formatInr(r.discountAppliedInr)} · {formatDateTime(timestampToMillis(r.createdAt))}
                 </div>
               </div>
             ))}
           </div>
-        </section>
+        </MpCard>
       )}
 
       <ConfirmationModal
@@ -1001,7 +1047,7 @@ export function AdminAnnouncementsView({
     setSaving(true);
     try {
       const id = `ann_${Date.now()}`;
-      await saveAnnouncementAdmin({
+      const payload = {
         id,
         title: title.trim(),
         message: message.trim(),
@@ -1013,17 +1059,18 @@ export function AdminAnnouncementsView({
         status,
         createdByUid: session.uid,
         createdByEmail: session.email,
-        isNew: true,
-      });
+      };
+      const saved = await saveAdminAnnouncementApi(payload);
+      await saveAnnouncementAdmin({ ...payload, id: saved.id, isNew: true }).catch(() => {});
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
         actorRole: session.role,
         action: 'announcement.created',
         targetType: 'announcement',
-        targetId: id,
+        targetId: saved.id,
         summary: `Created announcement "${title.trim()}" (${status}, target=${targetType})`,
-      });
+      }).catch(() => {});
       setTitle('');
       setMessage('');
       setTargetPlanIds([]);
@@ -1043,7 +1090,9 @@ export function AdminAnnouncementsView({
     nextStatus: AnnouncementRecord['status']
   ) => {
     try {
-      await saveAnnouncementAdmin({ ...ann, status: nextStatus, isNew: false });
+      const updated = { ...ann, status: nextStatus };
+      await saveAdminAnnouncementApi(updated);
+      await saveAnnouncementAdmin({ ...updated, isNew: false }).catch(() => {});
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
@@ -1052,7 +1101,7 @@ export function AdminAnnouncementsView({
         targetType: 'announcement',
         targetId: ann.id,
         summary: `Marked announcement "${ann.title}" as ${nextStatus}`,
-      });
+      }).catch(() => {});
       onToast('success', `Announcement marked ${nextStatus}.`);
       await onRefresh();
     } catch (err) {
@@ -1062,7 +1111,16 @@ export function AdminAnnouncementsView({
 
   const handleDelete = async (ann: AnnouncementRecord) => {
     try {
-      await deleteAnnouncementAdmin(ann.id);
+      let deletedOnServer = false;
+      try {
+        await deleteAdminAnnouncementApi(ann.id);
+        deletedOnServer = true;
+      } catch (err) {
+        if (!hasVerifiedFirebaseClientSession()) throw err;
+      }
+      await deleteAnnouncementAdmin(ann.id).catch((err) => {
+        if (!deletedOnServer) throw err;
+      });
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
@@ -1071,7 +1129,7 @@ export function AdminAnnouncementsView({
         targetType: 'announcement',
         targetId: ann.id,
         summary: `Deleted announcement "${ann.title}"`,
-      });
+      }).catch(() => {});
       onToast('success', 'Announcement removed.');
       await onRefresh();
     } catch (err) {
@@ -1081,10 +1139,10 @@ export function AdminAnnouncementsView({
 
   return (
     <div className="space-y-6">
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 space-y-4">
+      <MpCard className="p-5 space-y-4">
         <div className="flex items-center gap-2">
-          <Megaphone className="w-4 h-4 text-emerald-400" />
-          <h3 className="text-sm font-semibold text-slate-100">Publish Platform Announcement</h3>
+          <Megaphone className="w-4 h-4 text-[#111111]" />
+          <h3 className="text-sm font-semibold text-[#111111]">Publish Platform Announcement</h3>
         </div>
         <form onSubmit={handlePublish} className="space-y-3 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1094,12 +1152,12 @@ export function AdminAnnouncementsView({
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Announcement title (e.g. Scheduled TLS Engine Upgrade)"
-              className="sm:col-span-2 px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
+              className={`${MP_INPUT_CLASS} sm:col-span-2 py-2 text-xs`}
             />
             <select
               value={severity}
               onChange={(e) => setSeverity(e.target.value as AnnouncementRecord['severity'])}
-              className="px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
+              className={`${MP_SELECT_CLASS} text-xs`}
             >
               <option value="info">Severity: Info</option>
               <option value="warning">Severity: Warning</option>
@@ -1113,16 +1171,16 @@ export function AdminAnnouncementsView({
             value={message}
             onChange={(e) => setMessage(e.target.value)}
             placeholder="Write the message shown inside customer dashboards..."
-            className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
+            className={`${MP_INPUT_CLASS} py-2 text-xs`}
           />
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <label className="space-y-1">
-              <span className="text-slate-400 block">Audience Target</span>
+              <span className="text-[#666666] block">Audience Target</span>
               <select
                 value={targetType}
                 onChange={(e) => setTargetType(e.target.value as AnnouncementRecord['targetType'])}
-                className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
+                className={`${MP_SELECT_CLASS} w-full text-xs`}
               >
                 <option value="all">All Users</option>
                 <option value="plans">Specific Plans</option>
@@ -1130,29 +1188,29 @@ export function AdminAnnouncementsView({
               </select>
             </label>
             <label className="space-y-1">
-              <span className="text-slate-400 block">Initial Status</span>
+              <span className="text-[#666666] block">Initial Status</span>
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value as AnnouncementRecord['status'])}
-                className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
+                className={`${MP_SELECT_CLASS} w-full text-xs`}
               >
                 <option value="published">Publish Immediately</option>
                 <option value="draft">Save as Draft</option>
               </select>
             </label>
             <label className="space-y-1">
-              <span className="text-slate-400 block">Auto-Expire Date (optional)</span>
+              <span className="text-[#666666] block">Auto-Expire Date (optional)</span>
               <input
                 type="date"
                 value={expiresAt}
                 onChange={(e) => setExpiresAt(e.target.value)}
-                className="w-full px-3 py-2 bg-[#090E1A] border border-slate-800 rounded-lg font-mono text-slate-100"
+                className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
               />
             </label>
           </div>
 
           {targetType === 'plans' && (
-            <div className="flex flex-wrap gap-3 p-3 rounded-lg bg-[#090E1A] border border-slate-800">
+            <div className="flex flex-wrap gap-3 p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
               {plans.map((p) => (
                 <label key={p.id} className="flex items-center gap-1.5 cursor-pointer">
                   <input
@@ -1163,16 +1221,16 @@ export function AdminAnnouncementsView({
                         e.target.checked ? [...prev, p.id] : prev.filter((id) => id !== p.id)
                       )
                     }
-                    className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 text-emerald-500"
+                    className="h-3.5 w-3.5 rounded border-[#CCCCCC] accent-black"
                   />
-                  <span className="text-slate-300">{p.name}</span>
+                  <span className="text-[#111111]">{p.name}</span>
                 </label>
               ))}
             </div>
           )}
 
           {targetType === 'users' && (
-            <div className="max-h-32 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-3 rounded-lg bg-[#090E1A] border border-slate-800">
+            <div className="max-h-32 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
               {users.map((u) => (
                 <label key={u.uid} className="flex items-center gap-1.5 cursor-pointer truncate">
                   <input
@@ -1183,93 +1241,82 @@ export function AdminAnnouncementsView({
                         e.target.checked ? [...prev, u.uid] : prev.filter((id) => id !== u.uid)
                       )
                     }
-                    className="h-3.5 w-3.5 rounded border-slate-600 bg-slate-900 text-emerald-500"
+                    className="h-3.5 w-3.5 rounded border-[#CCCCCC] accent-black"
                   />
-                  <span className="font-mono text-slate-300 truncate">{u.email}</span>
+                  <span className="font-mono text-[#111111] truncate">{u.email}</span>
                 </label>
               ))}
             </div>
           )}
 
           <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
-            >
-              {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
-              <span>Save Announcement</span>
-            </button>
+            <MpButton type="submit" variant="primary" size="sm" loading={saving}>
+              Save Announcement
+            </MpButton>
           </div>
         </form>
-      </section>
+      </MpCard>
 
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-800/80">
-          <h3 className="text-sm font-semibold text-slate-100">
+      <MpCard className="overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E5E5E5]">
+          <h3 className="text-sm font-semibold text-[#111111]">
             Announcements ({announcements.length})
           </h3>
         </div>
         {announcements.length === 0 ? (
-          <div className="p-6 text-xs text-slate-500">No announcements published yet.</div>
+          <div className="p-6 text-xs text-[#888888]">No announcements published yet.</div>
         ) : (
-          <div className="divide-y divide-slate-800/60 text-xs">
+          <div className="divide-y divide-[#EFEFEF] text-xs">
             {announcements.map((a) => (
               <div key={a.id} className="p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-slate-100">{a.title}</span>
-                    <span
-                      className={`font-mono ${
-                        a.severity === 'critical'
-                          ? 'text-red-400'
-                          : a.severity === 'warning'
-                          ? 'text-amber-400'
-                          : 'text-blue-400'
-                      }`}
-                    >
-                      [{a.severity}]
-                    </span>
-                    <span className="font-mono text-emerald-400">{a.status}</span>
+                    <span className="text-sm font-semibold text-[#111111]">{a.title}</span>
+                    <MpBadge tone={a.severity === 'critical' ? 'black' : 'soft'}>
+                      {a.severity}
+                    </MpBadge>
+                    <MpBadge tone={a.status === 'published' ? 'dark' : 'outline'}>
+                      {a.status}
+                    </MpBadge>
                   </div>
-                  <p className="text-slate-300 leading-relaxed">{a.message}</p>
-                  <div className="font-mono text-slate-500">
+                  <p className="text-[#111111] leading-relaxed">{a.message}</p>
+                  <div className="font-mono text-[#888888]">
                     Target: {a.targetType} · By {a.createdByEmail}
                     {a.expiresAt ? ` · Expires ${a.expiresAt.slice(0, 10)}` : ''}
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">
                   {a.status !== 'published' ? (
-                    <button
-                      type="button"
+                    <MpButton
+                      variant="primary"
+                      size="xs"
                       onClick={() => void handleStatusChange(a, 'published')}
-                      className="px-2.5 py-1 rounded-md bg-emerald-600/20 text-emerald-300"
                     >
                       Publish
-                    </button>
+                    </MpButton>
                   ) : (
-                    <button
-                      type="button"
+                    <MpButton
+                      variant="secondary"
+                      size="xs"
                       onClick={() => void handleStatusChange(a, 'expired')}
-                      className="px-2.5 py-1 rounded-md bg-amber-600/20 text-amber-300"
                     >
                       Expire
-                    </button>
+                    </MpButton>
                   )}
-                  <button
-                    type="button"
+                  <MpButton
+                    variant="ghost"
+                    size="xs"
                     onClick={() => void handleDelete(a)}
                     aria-label={`Delete ${a.title}`}
-                    className="p-1.5 text-slate-500 hover:text-red-400"
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  </MpButton>
                 </div>
               </div>
             ))}
           </div>
         )}
-      </section>
+      </MpCard>
     </div>
   );
 }

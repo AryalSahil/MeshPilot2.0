@@ -1,5 +1,6 @@
 import React from 'react';
-import { AlertTriangle, CheckCircle2, Info, Loader2, X } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
+import { MP_INPUT_CLASS, MpButton, MpCard, MpModal } from '../ui/MonochromePrimitives.tsx';
 
 export function formatInr(amount: number): string {
   return `₹${new Intl.NumberFormat('en-IN').format(Math.round(amount || 0))}`;
@@ -39,87 +40,68 @@ export function ConfirmationModal({
   onConfirm,
   onCancel,
 }: ConfirmationModalProps) {
-  if (!open) return null;
   const confirmDisabled =
     busy || (requireTypedText ? typedValue.trim() !== requireTypedText : false);
 
-  const btnStyle =
-    tone === 'danger'
-      ? 'bg-red-600 hover:bg-red-500 text-white'
-      : tone === 'warning'
-      ? 'bg-amber-600 hover:bg-amber-500 text-white'
-      : 'bg-emerald-600 hover:bg-emerald-500 text-white';
-
   return (
-    <div
-      className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
-      onClick={onCancel}
-    >
-      <div
-        className="max-w-md w-full bg-[#111827] border border-slate-800 rounded-xl p-6 space-y-4"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <MpModal open={open} onClose={onCancel} maxWidthClass="max-w-md">
+      <div className="p-6 space-y-4 text-[#111111]">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <AlertTriangle
-              className={`w-5 h-5 shrink-0 ${
+            <div
+              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
                 tone === 'danger'
-                  ? 'text-red-400'
-                  : tone === 'warning'
-                  ? 'text-amber-400'
-                  : 'text-emerald-400'
+                  ? 'bg-black text-white border-black'
+                  : 'bg-[#F7F7F7] text-[#111111] border-[#E5E5E5]'
               }`}
-            />
-            <h3 className="text-base font-semibold text-slate-100">{title}</h3>
+            >
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+            </div>
+            <h3 className="text-base font-semibold text-[#111111]">{title}</h3>
           </div>
           <button
             type="button"
             onClick={onCancel}
             aria-label="Close confirmation"
-            className="text-slate-400 hover:text-slate-200 p-1"
+            className="p-1.5 rounded-lg text-[#666666] hover:text-black hover:bg-[#F7F7F7] transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <p className="text-xs text-slate-300 leading-relaxed">{description}</p>
+        <p className="text-xs text-[#666666] leading-relaxed">{description}</p>
 
         {requireTypedText && onTypedChange && (
           <div className="space-y-1.5">
-            <label className="block text-xs text-slate-400">
-              Type <span className="font-mono text-slate-200">{requireTypedText}</span> to confirm:
+            <label className="block text-xs text-[#666666]">
+              Type <span className="font-mono font-semibold text-[#111111]">{requireTypedText}</span> to confirm:
             </label>
             <input
               type="text"
               value={typedValue}
               onChange={(e) => onTypedChange(e.target.value)}
               placeholder={requireTypedText}
-              className="w-full px-3 py-2 text-xs font-mono bg-[#090E1A] border border-slate-700 rounded-lg text-slate-100 focus:outline-none focus:border-red-500"
+              className={`${MP_INPUT_CLASS} py-2 text-xs font-mono`}
             />
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-800/80">
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={busy}
-            className="px-4 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 transition-colors"
-          >
+        <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#E5E5E5]">
+          <MpButton variant="secondary" size="sm" onClick={onCancel} disabled={busy}>
             {cancelLabel}
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
+          </MpButton>
+          <MpButton
+            variant="primary"
+            size="sm"
+            loading={busy}
             disabled={confirmDisabled}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg disabled:opacity-50 transition-colors ${btnStyle}`}
+            onClick={onConfirm}
           >
-            {busy && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            <span>{confirmLabel}</span>
-          </button>
+            {confirmLabel}
+          </MpButton>
         </div>
       </div>
-    </div>
+    </MpModal>
   );
 }
 
@@ -133,14 +115,14 @@ export function AdminEmptyState({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="p-8 rounded-xl bg-[#111827] border border-slate-800/80 text-center space-y-3">
-      <div className="w-9 h-9 rounded-lg bg-[#090E1A] border border-slate-800 flex items-center justify-center mx-auto">
-        <Info className="w-4 h-4 text-slate-400" />
+    <MpCard className="p-10 text-center space-y-3">
+      <div className="w-10 h-10 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] flex items-center justify-center mx-auto">
+        <Info className="w-4 h-4 text-[#666666]" />
       </div>
-      <div className="text-sm font-semibold text-slate-200">{title}</div>
-      <p className="text-xs text-slate-400 max-w-md mx-auto leading-relaxed">{description}</p>
+      <div className="text-sm font-semibold text-[#111111]">{title}</div>
+      <p className="text-xs text-[#666666] max-w-md mx-auto leading-relaxed">{description}</p>
       {action && <div className="pt-1">{action}</div>}
-    </div>
+    </MpCard>
   );
 }
 
@@ -159,17 +141,17 @@ export function HorizontalDistributionChart({
 }) {
   const maxVal = Math.max(1, ...items.map((i) => i.value));
   const barColor =
-    accent === 'blue' ? 'bg-blue-500' : accent === 'amber' ? 'bg-amber-500' : 'bg-emerald-500';
+    accent === 'blue' ? 'bg-[#333333]' : accent === 'amber' ? 'bg-[#666666]' : 'bg-black';
 
   return (
-    <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 space-y-4">
+    <MpCard className="p-5 space-y-4">
       <div>
-        <h3 className="text-sm font-semibold text-slate-100">{title}</h3>
-        {subtitle && <p className="text-xs text-slate-400 mt-0.5">{subtitle}</p>}
+        <h3 className="text-sm font-semibold text-[#111111]">{title}</h3>
+        {subtitle && <p className="text-xs text-[#666666] mt-0.5">{subtitle}</p>}
       </div>
 
       {items.length === 0 ? (
-        <div className="py-6 text-center text-xs text-slate-500">
+        <div className="py-6 text-center text-xs text-[#888888]">
           No persisted records available for this distribution yet.
         </div>
       ) : (
@@ -177,23 +159,26 @@ export function HorizontalDistributionChart({
           {items.map((item) => {
             const pct = Math.max(2, Math.round((item.value / maxVal) * 100));
             return (
-              <div key={item.label} className="space-y-1 text-xs">
+              <div key={item.label} className="space-y-1.5 text-xs">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-slate-300 truncate">{item.label}</span>
+                  <span className="text-[#111111] font-medium truncate">{item.label}</span>
                   <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
-                    {item.secondary && <span className="text-slate-500">{item.secondary}</span>}
-                    <span className="text-slate-100 font-medium">{valueFormatter(item.value)}</span>
+                    {item.secondary && <span className="text-[#888888]">{item.secondary}</span>}
+                    <span className="text-[#111111] font-semibold">{valueFormatter(item.value)}</span>
                   </div>
                 </div>
-                <div className="h-2 rounded-full bg-[#090E1A] overflow-hidden border border-slate-800/60">
-                  <div className={`h-full rounded-full ${barColor}`} style={{ width: `${pct}%` }} />
+                <div className="h-2 rounded-full bg-[#F7F7F7] overflow-hidden border border-[#E5E5E5]">
+                  <div
+                    className={`h-full rounded-full transition-all duration-500 ${barColor}`}
+                    style={{ width: `${pct}%` }}
+                  />
                 </div>
               </div>
             );
           })}
         </div>
       )}
-    </section>
+    </MpCard>
   );
 }
 
@@ -202,7 +187,7 @@ export function TimelineColumnChart({
   subtitle,
   buckets,
   valueFormatter = (v) => String(v),
-  barColor = '#10B981',
+  barColor = '#111111',
 }: {
   title: string;
   subtitle?: string;
@@ -212,25 +197,26 @@ export function TimelineColumnChart({
 }) {
   const maxVal = Math.max(1, ...buckets.map((b) => b.value));
   const total = buckets.reduce((acc, b) => acc + b.value, 0);
+  const resolvedBarColor = barColor.startsWith('#') ? barColor : '#111111';
 
   return (
-    <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 space-y-4">
+    <MpCard className="p-5 space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-slate-100">{title}</h3>
-          {subtitle && <p className="text-xs text-slate-400 mt-0.5">{subtitle}</p>}
+          <h3 className="text-sm font-semibold text-[#111111]">{title}</h3>
+          {subtitle && <p className="text-xs text-[#666666] mt-0.5">{subtitle}</p>}
         </div>
-        <span className="font-mono text-xs text-slate-300 tabular-nums shrink-0">
+        <span className="font-mono text-xs font-medium text-[#111111] tabular-nums shrink-0">
           Total: {valueFormatter(total)}
         </span>
       </div>
 
       {buckets.length === 0 ? (
-        <div className="h-36 flex items-center justify-center text-xs text-slate-500">
+        <div className="h-36 flex items-center justify-center text-xs text-[#888888]">
           No historical points recorded yet.
         </div>
       ) : (
-        <div className="h-36 flex items-end gap-2 pt-4 border-b border-slate-800/80 pb-2">
+        <div className="h-36 flex items-end gap-2 pt-4 border-b border-[#E5E5E5] pb-2">
           {buckets.map((b) => {
             const hPct = b.value === 0 ? 4 : Math.max(8, Math.round((b.value / maxVal) * 100));
             return (
@@ -239,19 +225,19 @@ export function TimelineColumnChart({
                 className="flex-1 flex flex-col items-center justify-end gap-1.5 h-full min-w-0"
                 title={`${b.label}: ${valueFormatter(b.value)}`}
               >
-                <span className="text-[10px] font-mono text-slate-400 tabular-nums truncate">
+                <span className="text-[10px] font-mono text-[#666666] tabular-nums truncate">
                   {b.value > 0 ? valueFormatter(b.value) : '0'}
                 </span>
                 <div className="w-full flex-1 flex items-end justify-center">
                   <div
-                    className="w-full max-w-[32px] rounded-t-md transition-all"
+                    className="w-full max-w-[32px] rounded-t-md transition-all duration-300"
                     style={{
                       height: `${hPct}%`,
-                      backgroundColor: b.value > 0 ? barColor : '#1E293B',
+                      backgroundColor: b.value > 0 ? resolvedBarColor : '#EAEAEA',
                     }}
                   />
                 </div>
-                <span className="text-[10px] font-mono text-slate-500 truncate w-full text-center">
+                <span className="text-[10px] font-mono text-[#888888] truncate w-full text-center">
                   {b.label}
                 </span>
               </div>
@@ -259,7 +245,7 @@ export function TimelineColumnChart({
           })}
         </div>
       )}
-    </section>
+    </MpCard>
   );
 }
 
@@ -282,25 +268,29 @@ export function ToastStack({
       {toasts.map((t) => (
         <div
           key={t.id}
-          className={`p-3.5 rounded-xl border text-xs flex items-start justify-between gap-3 shadow-lg ${
+          className={`p-3.5 rounded-xl border text-xs flex items-start justify-between gap-3 shadow-[0_14px_34px_rgba(0,0,0,0.14)] ${
             t.tone === 'success'
-              ? 'bg-[#0C1322] border-emerald-500/50 text-emerald-200'
-              : 'bg-[#0C1322] border-red-500/50 text-red-200'
+              ? 'bg-[#111111] border-black text-white'
+              : 'bg-white border-black text-[#111111]'
           }`}
         >
-          <div className="flex items-start gap-2">
+          <div className="flex items-start gap-2.5">
             {t.tone === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-4 h-4 text-white shrink-0 mt-0.5" />
             ) : (
-              <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+              <AlertTriangle className="w-4 h-4 text-black shrink-0 mt-0.5" />
             )}
-            <span className="leading-relaxed">{t.message}</span>
+            <span className="leading-relaxed font-medium">{t.message}</span>
           </div>
           <button
             type="button"
             onClick={() => onDismiss(t.id)}
             aria-label="Dismiss notification"
-            className="text-slate-400 hover:text-slate-200 shrink-0"
+            className={`shrink-0 p-0.5 rounded transition-colors cursor-pointer ${
+              t.tone === 'success'
+                ? 'text-[#AAAAAA] hover:text-white'
+                : 'text-[#666666] hover:text-black'
+            }`}
           >
             <X className="w-3.5 h-3.5" />
           </button>

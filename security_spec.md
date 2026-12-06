@@ -36,3 +36,23 @@
 10. **Cross-User Scan List Scraping**: Authenticated user A running a collection `list` query on `/scans` without `where('userId', '==', uid_a)`.
 11. **User PII Collection Scraping**: Any user attempting `list` on `/users` or `get` on `/users/other_uid`.
 12. **Unattested Authorized Target**: Creating `/authorizedTargets/t_01` with `attestation: false`.
+
+## 3. Subscription, Plan & Payment Isolation Invariants
+
+5. **Pricing Plan Catalog (`pricingPlans/{planId}`)**:
+   - Publicly readable only for `active == true` tiers; all administrative plan mutations require `isSuperAdmin()` (`admin` and `support_admin` are blocked).
+6. **Subscription Records (`subscriptions/{subscriptionId}`)**:
+   - Users may only read their own subscription records (`existing().userId == request.auth.uid`); customers cannot self-create, self-upgrade, extend, or mutate subscription `planId`, `status`, `source`, or `expiryDate` in Firestore (`allow create, update: if isAdminOrSuper()`).
+   - Valid statuses are bounded to `['free', 'active', 'pending_payment', 'expired', 'cancelled', 'suspended', 'payment_failed', 'trial']` and sources to `['free_default', 'admin_assigned', 'payment']`.
+7. **Payment Transactions (`paymentTransactions/{txId}`)**:
+   - Client creates are unconditionally denied (`allow create: if false`); only verified backend Razorpay verification/webhook flows persist captures, and only `isSuperAdmin()` can append refund metadata.
+8. **Customer Self-Upgrade Prevention (`users/{userId}`)**:
+   - Customer updates are constrained via `affectedKeys().hasOnly(['email', 'displayName', 'photoURL', 'emailVerified', 'updatedAt'])`, blocking client writes to `planId` or `status`.
+
+## 4. Subscription Adversarial Payloads (Expected: `PERMISSION_DENIED`)
+
+13. **Customer Self-Upgrade on Subscription**: Authenticated customer creating or updating `/subscriptions/sub_01` with `planId: "plan_pro"`, `status: "active"`.
+14. **Customer Profile Plan Spoofing**: Customer updating `/users/{uid}` with `planId: "plan_agency"`.
+15. **Regular Admin Editing Global Plan**: Non-super `admin` attempting `set` or `update` on `/pricingPlans/plan_pro`.
+16. **Fake Payment Fabrication**: Customer or Admin attempting `create` on `/paymentTransactions/tx_fake_01` with `status: "captured"`.
+

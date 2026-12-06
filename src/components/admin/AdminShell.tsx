@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   ArrowLeft,
   Bell,
+  BookOpen,
   ClipboardList,
   CreditCard,
   FileText,
@@ -10,7 +11,6 @@ import {
   KeyRound,
   Layers,
   LayoutDashboard,
-  Loader2,
   Lock,
   LogOut,
   Megaphone,
@@ -26,8 +26,13 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { doc, getDoc } from 'firebase/firestore';
 import {
+  type AdminSubscriptionOverviewResponse,
+  type EnrichedAdminSubscription,
   fetchAdminApiConfigStatus,
+  fetchAdminSubscriptionsOverview,
+  fetchAdminWorkspaceOverview,
   fetchGlobalSettingsFromServer,
   syncAdminDirectoryOnServer,
   syncCouponsOnServer,
@@ -57,6 +62,9 @@ import {
   fetchCouponRedemptionsAdmin,
   fetchSystemSettingsFirestore,
 } from '../../lib/adminStore.ts';
+import { auth, db } from '../../lib/firebase.ts';
+import { timestampToMillis } from '../../lib/firestoreStore.ts';
+import { useGsapPageTransition } from '../../lib/gsapAnimations.ts';
 import { DEFAULT_PRICING_PLANS } from '../../lib/publicStore.ts';
 import type {
   AdminInviteRecord,
@@ -70,6 +78,7 @@ import type {
   CouponCodeRecord,
   CouponRedemptionRecord,
   CustomerProfileRecord,
+  InvoiceRecord,
   LoginActivityLogEntry,
   MonitoredWebsiteRecord,
   NotificationLogRecord,
@@ -77,13 +86,22 @@ import type {
   PricingPlan,
   ReportRecord,
   ScanRecord,
+  SubscriptionAssignmentHistoryEntry,
+  SubscriptionStatusHistoryEntry,
   SupportTicketRecord,
   SystemSettingsConfig,
   UserSubscriptionRecord,
 } from '../../shared/types.ts';
+import { MpBadge, MpButton, MpSkeleton } from '../ui/MonochromePrimitives.tsx';
 import {
-  AdminPlansView,
+  ADMIN_NAV_ITEMS,
+  ADMIN_ROLE_LABELS,
+  type AdminSectionId,
+} from './adminNavConfig.ts';
+import { AdminCmsViews } from './AdminCmsViews.tsx';
+import {
   AdminPaymentsView,
+  AdminPlansView,
   AdminRevenueView,
   AdminSubscriptionsView,
 } from './AdminBillingViews.tsx';
@@ -106,11 +124,6 @@ import {
   AdminTicketsView,
 } from './AdminSupportAndCommsViews.tsx';
 import { AdminAdministratorsView, AdminUsersView } from './AdminUsersAndAdminsView.tsx';
-import {
-  ADMIN_NAV_ITEMS,
-  ADMIN_ROLE_LABELS,
-  type AdminSectionId,
-} from './adminNavConfig.ts';
 import { type AdminToast, ToastStack } from './adminUi.tsx';
 
 interface AdminShellProps {
@@ -118,6 +131,7 @@ interface AdminShellProps {
   onLockAdminSession: () => void;
   onSignOut: () => Promise<void>;
   onGoPublic: () => void;
+  onPublicSettingsChanged?: (settings: SystemSettingsConfig) => void;
 }
 
 const DEFAULT_SETTINGS_FALLBACK: SystemSettingsConfig = {
@@ -127,8 +141,18 @@ const DEFAULT_SETTINGS_FALLBACK: SystemSettingsConfig = {
   brandTagline: 'Monitor. Secure. Optimize.',
   registrationEnabled: true,
   maintenanceMode: false,
+  maintenanceHeading: '',
   maintenanceMessage:
-    'MeshPilot is undergoing scheduled maintenance. Diagnostic scanners will resume shortly.',
+    'MeshPilot is currently undergoing scheduled maintenance. We are improving our infrastructure and services to deliver a faster, more reliable experience.',
+  maintenanceReason: '',
+  maintenanceStartAt: '',
+  maintenanceEndAt: '',
+  maintenanceLatestUpdate: '',
+  maintenanceProgressPercent: null,
+  maintenanceRetryLater: true,
+  maintenanceSupportUrl: '/contact',
+  maintenanceServiceStatuses: {},
+  maintenanceUpdatedAt: '',
   enforceEmailVerification: true,
   requireAdmin2FA: false,
   sessionTimeoutMinutes: 120,
@@ -178,6 +202,8 @@ function renderNavIcon(id: AdminSectionId) {
       return <MessageSquare className={cls} />;
     case 'announcements':
       return <Megaphone className={cls} />;
+    case 'cms':
+      return <BookOpen className={cls} />;
     case 'logs':
       return <ClipboardList className={cls} />;
     case 'health':
@@ -187,17 +213,46 @@ function renderNavIcon(id: AdminSectionId) {
   }
 }
 
+async function canUseVerifiedFirebaseAdmin(session: AdminSessionInfo): Promise<boolean> {
+  const user = auth.currentUser;
+  if (!user || !user.emailVerified) return false;
+  const userEmail = (user.email || '').trim().toLowerCase();
+  if (!userEmail || userEmail !== session.email.trim().toLowerCase()) return false;
+  if (userEmail === 'sahil265064@gmail.com') return true;
+  try {
+    const snap = await getDoc(doc(db, 'adminUsers', user.uid));
+    return snap.exists() && snap.data()?.status === 'active';
+  } catch {
+    return false;
+  }
+}
+
+function mergeByKey<T>(primary: T[], secondary: T[], getKey: (item: T) => string): T[] {
+  const map = new Map<string, T>();
+  for (const item of secondary) {
+    map.set(getKey(item), item);
+  }
+  for (const item of primary) {
+    map.set(getKey(item), item);
+  }
+  return Array.from(map.values());
+}
+
 export function AdminShell({
   session,
   onLockAdminSession,
   onSignOut,
   onGoPublic,
+  onPublicSettingsChanged,
 }: AdminShellProps) {
   const [activeSection, setActiveSection] = useState<AdminSectionId>('overview');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [toasts, setToasts] = useState<AdminToast[]>([]);
+
+  const contentRef = useRef<HTMLDivElement>(null);
+  useGsapPageTransition(contentRef, activeSection);
 
   // Datasets
   const [users, setUsers] = useState<CustomerProfileRecord[]>([]);
@@ -206,6 +261,11 @@ export function AdminShell({
   const [scans, setScans] = useState<ScanRecord[]>([]);
   const [reports, setReports] = useState<ReportRecord[]>([]);
   const [subscriptions, setSubscriptions] = useState<UserSubscriptionRecord[]>([]);
+  const [enrichedSubscriptions, setEnrichedSubscriptions] = useState<EnrichedAdminSubscription[]>([]);
+  const [invoices, setInvoices] = useState<InvoiceRecord[]>([]);
+  const [assignmentHistory, setAssignmentHistory] = useState<SubscriptionAssignmentHistoryEntry[]>([]);
+  const [statusHistory, setStatusHistory] = useState<SubscriptionStatusHistoryEntry[]>([]);
+  const [adminSubMetrics, setAdminSubMetrics] = useState<AdminSubscriptionOverviewResponse['metrics'] | null>(null);
   const [plans, setPlans] = useState<PricingPlan[]>(DEFAULT_PRICING_PLANS);
   const [payments, setPayments] = useState<PaymentTransactionRecord[]>([]);
   const [websites, setWebsites] = useState<MonitoredWebsiteRecord[]>([]);
@@ -251,6 +311,8 @@ export function AdminShell({
       const isAdminOrSuper = session.role === 'super_admin' || session.role === 'admin';
 
       try {
+        const useFirestoreAdmin = await canUseVerifiedFirebaseAdmin(session);
+
         const [
           usersRes,
           subsRes,
@@ -274,89 +336,270 @@ export function AdminShell({
           fsSettingsRes,
           serverUsersRes,
           loginLogsRes,
+          subOverviewRes,
+          workspaceOverviewRes,
         ] = await Promise.all([
-          fetchAllCustomerProfiles().catch(() => [] as CustomerProfileRecord[]),
-          fetchAllSubscriptionsAdmin().catch(() => [] as UserSubscriptionRecord[]),
-          fetchAllPlansAdmin().catch(() => [] as PricingPlan[]),
-          fetchAllSupportTicketsAdmin().catch(() => [] as SupportTicketRecord[]),
-          fetchAllContactSubmissionsAdmin().catch(() => [] as ContactSubmission[]),
-          fetchAllAnnouncementsAdmin().catch(() => [] as AnnouncementRecord[]),
-          isAdminOrSuper ? fetchAllAdminUsers().catch(() => [] as AdminUserRecord[]) : Promise.resolve([]),
-          isAdminOrSuper ? fetchAllScansAdmin().catch(() => [] as ScanRecord[]) : Promise.resolve([]),
-          isAdminOrSuper ? fetchAllReportsAdmin().catch(() => [] as ReportRecord[]) : Promise.resolve([]),
-          isAdminOrSuper
+          useFirestoreAdmin
+            ? fetchAllCustomerProfiles().catch(() => [] as CustomerProfileRecord[])
+            : Promise.resolve([] as CustomerProfileRecord[]),
+          useFirestoreAdmin
+            ? fetchAllSubscriptionsAdmin().catch(() => [] as UserSubscriptionRecord[])
+            : Promise.resolve([] as UserSubscriptionRecord[]),
+          useFirestoreAdmin
+            ? fetchAllPlansAdmin().catch(() => [] as PricingPlan[])
+            : Promise.resolve([] as PricingPlan[]),
+          useFirestoreAdmin
+            ? fetchAllSupportTicketsAdmin().catch(() => [] as SupportTicketRecord[])
+            : Promise.resolve([] as SupportTicketRecord[]),
+          useFirestoreAdmin
+            ? fetchAllContactSubmissionsAdmin().catch(() => [] as ContactSubmission[])
+            : Promise.resolve([] as ContactSubmission[]),
+          useFirestoreAdmin
+            ? fetchAllAnnouncementsAdmin().catch(() => [] as AnnouncementRecord[])
+            : Promise.resolve([] as AnnouncementRecord[]),
+          useFirestoreAdmin && isAdminOrSuper
+            ? fetchAllAdminUsers().catch(() => [] as AdminUserRecord[])
+            : Promise.resolve([] as AdminUserRecord[]),
+          useFirestoreAdmin && isAdminOrSuper
+            ? fetchAllScansAdmin().catch(() => [] as ScanRecord[])
+            : Promise.resolve([] as ScanRecord[]),
+          useFirestoreAdmin && isAdminOrSuper
+            ? fetchAllReportsAdmin().catch(() => [] as ReportRecord[])
+            : Promise.resolve([] as ReportRecord[]),
+          useFirestoreAdmin && isAdminOrSuper
             ? fetchAllMonitoredWebsitesAdmin().catch(() => [] as MonitoredWebsiteRecord[])
-            : Promise.resolve([]),
-          isAdminOrSuper
+            : Promise.resolve([] as MonitoredWebsiteRecord[]),
+          useFirestoreAdmin && isAdminOrSuper
             ? fetchAllNotificationLogsAdmin().catch(() => [] as NotificationLogRecord[])
-            : Promise.resolve([]),
-          isAdminOrSuper
+            : Promise.resolve([] as NotificationLogRecord[]),
+          useFirestoreAdmin && isAdminOrSuper
             ? fetchAllApiUsageSummaries().catch(() => [] as ApiUsageSummary[])
-            : Promise.resolve([]),
-          isSuper ? fetchAllAdminInvites().catch(() => [] as AdminInviteRecord[]) : Promise.resolve([]),
-          isSuper
+            : Promise.resolve([] as ApiUsageSummary[]),
+          useFirestoreAdmin && isSuper
+            ? fetchAllAdminInvites().catch(() => [] as AdminInviteRecord[])
+            : Promise.resolve([] as AdminInviteRecord[]),
+          useFirestoreAdmin && isSuper
             ? fetchAllPaymentsAdmin().catch(() => [] as PaymentTransactionRecord[])
-            : Promise.resolve([]),
-          isSuper ? fetchAllCouponsAdmin().catch(() => [] as CouponCodeRecord[]) : Promise.resolve([]),
-          isSuper
+            : Promise.resolve([] as PaymentTransactionRecord[]),
+          useFirestoreAdmin && isSuper
+            ? fetchAllCouponsAdmin().catch(() => [] as CouponCodeRecord[])
+            : Promise.resolve([] as CouponCodeRecord[]),
+          useFirestoreAdmin && isSuper
             ? fetchCouponRedemptionsAdmin().catch(() => [] as CouponRedemptionRecord[])
-            : Promise.resolve([]),
-          isSuper ? fetchAllAuditLogs().catch(() => [] as AuditLogRecord[]) : Promise.resolve([]),
+            : Promise.resolve([] as CouponRedemptionRecord[]),
+          useFirestoreAdmin && isSuper
+            ? fetchAllAuditLogs().catch(() => [] as AuditLogRecord[])
+            : Promise.resolve([] as AuditLogRecord[]),
           isSuper ? fetchAdminApiConfigStatus().catch(() => null) : Promise.resolve(null),
           isSuper ? fetchGlobalSettingsFromServer().catch(() => null) : Promise.resolve(null),
-          isSuper ? fetchSystemSettingsFirestore().catch(() => null) : Promise.resolve(null),
+          useFirestoreAdmin && isSuper
+            ? fetchSystemSettingsFirestore().catch(() => null)
+            : Promise.resolve(null),
           fetchAdminServerUserDirectory(session.sessionToken).catch(() => [] as CustomerProfileRecord[]),
           isAdminOrSuper
             ? fetchAdminLoginActivityLogs(session.sessionToken).catch(
                 () => [] as LoginActivityLogEntry[]
               )
-            : Promise.resolve([]),
+            : Promise.resolve([] as LoginActivityLogEntry[]),
+          isAdminOrSuper ? fetchAdminSubscriptionsOverview().catch(() => null) : Promise.resolve(null),
+          fetchAdminWorkspaceOverview().catch(() => null),
         ]);
 
         const mergedUsersMap = new Map<string, CustomerProfileRecord>();
-        for (const su of serverUsersRes) {
-          mergedUsersMap.set(su.uid, su);
-        }
         for (const fu of usersRes) {
-          const prev = mergedUsersMap.get(fu.uid);
-          mergedUsersMap.set(fu.uid, prev ? { ...prev, ...fu } : fu);
+          mergedUsersMap.set(fu.uid, fu);
+        }
+        for (const su of serverUsersRes) {
+          const prev = mergedUsersMap.get(su.uid);
+          mergedUsersMap.set(su.uid, prev ? { ...prev, ...su } : su);
         }
         setUsers(Array.from(mergedUsersMap.values()));
-        setSubscriptions(subsRes);
-        const effectivePlans = plansRes.length > 0 ? plansRes : DEFAULT_PRICING_PLANS;
+
+        const planMergeMap = new Map<string, PricingPlan>();
+        for (const defPlan of DEFAULT_PRICING_PLANS) {
+          planMergeMap.set(defPlan.id, defPlan);
+        }
+        for (const fp of plansRes) {
+          planMergeMap.set(fp.id, fp);
+        }
+        if (subOverviewRes?.plans && subOverviewRes.plans.length > 0) {
+          for (const sp of subOverviewRes.plans) {
+            planMergeMap.set(sp.id, sp);
+          }
+        }
+        const effectivePlans = Array.from(planMergeMap.values()).sort(
+          (a, b) => a.sortOrder - b.sortOrder
+        );
         setPlans(effectivePlans);
-        setTickets(ticketsRes);
-        setInquiries(inquiriesRes);
-        setAnnouncements(announcementsRes);
+
+        const mergedEnrichedMap = new Map<string, EnrichedAdminSubscription>();
+        const emptyUsage = {
+          id: '',
+          userId: '',
+          periodKey: '',
+          totalScans: 0,
+          perToolScans: {
+            dns: 0,
+            status: 0,
+            redirect: 0,
+            brokenlink: 0,
+            openport: 0,
+            tls: 0,
+            ping: 0,
+            loadtime: 0,
+          },
+          reportsGenerated: 0,
+          apiRequests: 0,
+          updatedAt: '',
+        };
+        for (const fsSub of subsRes) {
+          mergedEnrichedMap.set(fsSub.userId, {
+            ...fsSub,
+            accountStatus: mergedUsersMap.get(fsSub.userId)?.status || 'active',
+            badge: null,
+            usage: { ...emptyUsage, userId: fsSub.userId },
+          });
+        }
+        if (subOverviewRes?.subscriptions) {
+          for (const svSub of subOverviewRes.subscriptions) {
+            mergedEnrichedMap.set(svSub.userId, svSub);
+          }
+        }
+        const mergedEnrichedList = Array.from(mergedEnrichedMap.values());
+        setEnrichedSubscriptions(mergedEnrichedList);
+        setSubscriptions(mergedEnrichedList);
+
+        if (subOverviewRes) {
+          setAdminSubMetrics(subOverviewRes.metrics);
+          setInvoices(subOverviewRes.invoices || []);
+          setAssignmentHistory(subOverviewRes.assignmentHistory || []);
+          setStatusHistory(subOverviewRes.statusHistory || []);
+        } else {
+          setAdminSubMetrics(null);
+          setInvoices([]);
+          setAssignmentHistory([]);
+          setStatusHistory([]);
+        }
+
+        const mergedTickets = mergeByKey(
+          workspaceOverviewRes?.tickets || [],
+          ticketsRes,
+          (t) => t.id
+        ).sort((a, b) => timestampToMillis(b.updatedAt) - timestampToMillis(a.updatedAt));
+        setTickets(mergedTickets);
+
+        const mergedInquiries = mergeByKey(
+          workspaceOverviewRes?.inquiries || [],
+          inquiriesRes,
+          (i) => i.id
+        ).sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
+        setInquiries(mergedInquiries);
+
+        const mergedAnnouncements = mergeByKey(
+          workspaceOverviewRes?.announcements || [],
+          announcementsRes,
+          (a) => a.id
+        ).sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
+        setAnnouncements(mergedAnnouncements);
 
         if (isAdminOrSuper) {
-          setAdmins(adminsRes);
-          setScans(scansRes);
-          setReports(reportsRes);
-          setWebsites(websitesRes);
-          setNotificationLogs(notifRes);
-          setApiUsageSummaries(apiUsageRes);
+          const mergedAdmins = mergeByKey(
+            workspaceOverviewRes?.admins || [],
+            adminsRes,
+            (a) => a.uid
+          );
+          setAdmins(mergedAdmins);
+
+          const mergedScans = mergeByKey(
+            workspaceOverviewRes?.scans || [],
+            scansRes,
+            (s) => s.id
+          ).sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
+          setScans(mergedScans);
+
+          const mergedReports = mergeByKey(
+            workspaceOverviewRes?.reports || [],
+            reportsRes,
+            (r) => r.id
+          ).sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
+          setReports(mergedReports);
+
+          const mergedWebsites = mergeByKey(
+            workspaceOverviewRes?.websites || [],
+            websitesRes,
+            (w) => w.id
+          );
+          setWebsites(mergedWebsites);
+
+          const mergedNotifLogs = mergeByKey(
+            workspaceOverviewRes?.notificationLogs || [],
+            notifRes,
+            (n) => n.id
+          ).sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
+          setNotificationLogs(mergedNotifLogs);
+
+          const mergedUsage = mergeByKey(
+            workspaceOverviewRes?.apiUsageSummaries || [],
+            apiUsageRes,
+            (u) => u.userId
+          );
+          setApiUsageSummaries(mergedUsage);
           setLoginLogs(loginLogsRes);
         }
 
         if (isSuper) {
-          setInvites(invitesRes);
-          setPayments(paymentsRes);
-          setCoupons(couponsRes);
-          setRedemptions(redemptionsRes);
-          setAuditLogs(auditRes);
+          const mergedInvites = mergeByKey(
+            workspaceOverviewRes?.invites || [],
+            invitesRes,
+            (i) => i.id
+          );
+          setInvites(mergedInvites);
+
+          const paymentMap = new Map<string, PaymentTransactionRecord>();
+          for (const fp of paymentsRes) {
+            paymentMap.set(fp.transactionId || fp.id, fp);
+          }
+          if (subOverviewRes?.payments) {
+            for (const sp of subOverviewRes.payments) {
+              paymentMap.set(sp.transactionId || sp.id, sp);
+            }
+          }
+          setPayments(Array.from(paymentMap.values()));
+
+          const mergedCoupons = mergeByKey(
+            workspaceOverviewRes?.coupons || [],
+            couponsRes,
+            (c) => c.id
+          );
+          setCoupons(mergedCoupons);
+
+          const mergedRedemptions = mergeByKey(
+            workspaceOverviewRes?.couponRedemptions || [],
+            redemptionsRes,
+            (r) => r.id
+          ).sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
+          setRedemptions(mergedRedemptions);
+
+          const mergedAuditLogs = mergeByKey(
+            workspaceOverviewRes?.auditLogs || [],
+            auditRes,
+            (l) => l.id
+          ).sort((a, b) => timestampToMillis(b.createdAt) - timestampToMillis(a.createdAt));
+          setAuditLogs(mergedAuditLogs);
+
           if (apiStatusRes) {
             setApiLogs(apiStatusRes.logs);
             setLastCreditsRemaining(apiStatusRes.summary.lastCreditsRemaining);
           }
-          const resolvedSettings = fsSettingsRes || serverSettingsRes;
+          const resolvedSettings = serverSettingsRes || fsSettingsRes;
           if (resolvedSettings) {
             setSettings(resolvedSettings);
           }
 
-          // Synchronize plans, coupons, and admin directory into Express runtime enforcement state
-          void syncPlansOnServer(effectivePlans).catch(() => {});
-          if (couponsRes.length > 0) {
+          if (plansRes.length > 0 && (!subOverviewRes?.plans || subOverviewRes.plans.length === 0)) {
+            void syncPlansOnServer(effectivePlans).catch(() => {});
+          }
+          if (couponsRes.length > 0 && !(workspaceOverviewRes?.coupons?.length)) {
             void syncCouponsOnServer(couponsRes).catch(() => {});
           }
           for (const adm of adminsRes) {
@@ -368,6 +611,7 @@ export function AdminShell({
               role: adm.role,
               status: adm.status,
               assignedUserIds: adm.assignedUserIds || [],
+              ...(adm.cmsPermissions ? { cmsPermissions: adm.cmsPermissions } : {}),
             }).catch(() => {});
           }
         }
@@ -378,7 +622,7 @@ export function AdminShell({
         setRefreshing(false);
       }
     },
-    [session.role, pushToast]
+    [session, pushToast]
   );
 
   useEffect(() => {
@@ -408,19 +652,19 @@ export function AdminShell({
   }, [permittedNavItems]);
 
   const sidebarBody = (
-    <div className="flex flex-col h-full bg-[#0C1322] border-r border-slate-800/80 w-[260px]">
-      <div className="h-16 px-4 border-b border-slate-800/80 flex items-center justify-between gap-2">
+    <div className="flex flex-col h-full bg-white border-r border-[#E5E5E5] w-[264px]">
+      <div className="h-16 px-4 border-b border-[#E5E5E5] flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-black border border-slate-700/80 overflow-hidden shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-black border border-[#E5E5E5] overflow-hidden shrink-0">
             <img
               src="/assets/aistudio/logo-128_8b9eedd3.png"
               alt="MeshPilot logo"
-              className="w-full h-full object-cover"
+              className="w-full h-full object-cover grayscale contrast-125"
             />
           </div>
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-slate-100 truncate">MeshPilot Admin</div>
-            <div className="text-[11px] font-mono text-emerald-400 truncate">
+            <div className="text-sm font-semibold text-[#111111] truncate">MeshPilot Admin</div>
+            <div className="text-[11px] font-mono text-[#666666] truncate">
               {ADMIN_ROLE_LABELS[session.role]}
             </div>
           </div>
@@ -428,7 +672,7 @@ export function AdminShell({
         <button
           type="button"
           onClick={() => setMobileNavOpen(false)}
-          className="lg:hidden p-1.5 text-slate-400 hover:text-white"
+          className="lg:hidden p-1.5 rounded-md text-[#666666] hover:text-black hover:bg-[#F7F7F7] cursor-pointer"
           aria-label="Close navigation"
         >
           <X className="w-4 h-4" />
@@ -438,7 +682,7 @@ export function AdminShell({
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
         {navGroups.map((group) => (
           <div key={group.name} className="space-y-1">
-            <div className="px-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+            <div className="px-2.5 text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
               {group.name}
             </div>
             {group.items.map((item) => {
@@ -451,10 +695,10 @@ export function AdminShell({
                     setActiveSection(item.id);
                     setMobileNavOpen(false);
                   }}
-                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors text-left ${
+                  className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all duration-150 text-left cursor-pointer ${
                     active
-                      ? 'bg-emerald-600/15 text-emerald-300 border border-emerald-500/30'
-                      : 'text-slate-300 hover:text-white hover:bg-slate-800/60 border border-transparent'
+                      ? 'bg-black text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
+                      : 'text-[#666666] hover:text-black hover:bg-[#F7F7F7]'
                   }`}
                 >
                   {renderNavIcon(item.id)}
@@ -466,46 +710,39 @@ export function AdminShell({
         ))}
       </nav>
 
-      <div className="p-3 border-t border-slate-800/80 space-y-2 text-xs">
-        <button
-          type="button"
-          onClick={onGoPublic}
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-lg bg-[#090E1A] hover:bg-slate-800 text-slate-300 border border-slate-800"
-        >
+      <div className="p-3 border-t border-[#E5E5E5] space-y-2 text-xs shrink-0">
+        <MpButton variant="outline" size="sm" fullWidth onClick={onGoPublic}>
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>Back to MeshPilot Site</span>
-        </button>
+        </MpButton>
         <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={onLockAdminSession}
-            className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200"
-          >
+          <MpButton variant="secondary" size="sm" className="flex-1" onClick={onLockAdminSession}>
             <Lock className="w-3.5 h-3.5" />
             <span>Lock</span>
-          </button>
-          <button
-            type="button"
+          </MpButton>
+          <MpButton
+            variant="outline"
+            size="sm"
+            className="flex-1"
             onClick={() => void onSignOut()}
-            className="flex-1 flex items-center justify-center gap-1.5 px-2.5 py-2 rounded-lg bg-red-950/30 hover:bg-red-900/40 text-red-300 border border-red-900/50"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>Sign Out</span>
-          </button>
+          </MpButton>
         </div>
       </div>
     </div>
   );
 
   return (
-    <div className="min-h-screen bg-[#090E1A] text-slate-100 flex">
+    <div className="min-h-screen bg-[#F7F7F7] text-[#111111] flex">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:block shrink-0 sticky top-0 h-screen">{sidebarBody}</aside>
 
       {/* Mobile Drawer */}
       {mobileNavOpen && (
         <div
-          className="fixed inset-0 z-50 lg:hidden bg-black/70 flex"
+          className="fixed inset-0 z-50 lg:hidden bg-black/50 backdrop-blur-[2px] flex"
           onClick={() => setMobileNavOpen(false)}
         >
           <div onClick={(e) => e.stopPropagation()}>{sidebarBody}</div>
@@ -513,47 +750,41 @@ export function AdminShell({
       )}
 
       <div className="flex-1 flex flex-col min-w-0">
-        {/* Top Breadcrumb Bar */}
-        <header className="h-16 px-4 sm:px-6 lg:px-8 border-b border-slate-800/80 bg-[#0C1322] flex items-center justify-between gap-4 sticky top-0 z-30">
+        {/* Top Header Bar */}
+        <header className="h-16 px-4 sm:px-6 lg:px-8 border-b border-[#E5E5E5] bg-white/95 backdrop-blur-sm flex items-center justify-between gap-4 sticky top-0 z-30">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open admin navigation"
-              className="lg:hidden p-2 rounded-lg bg-slate-800 text-slate-200"
+              className="lg:hidden p-2 rounded-lg bg-[#F7F7F7] hover:bg-[#EDEDED] border border-[#E5E5E5] text-[#111111] cursor-pointer"
             >
               <Menu className="w-4 h-4" />
             </button>
             <div className="min-w-0">
-              <div className="text-sm font-semibold text-slate-100 truncate">
+              <h1 className="text-sm font-semibold text-[#111111] truncate">
                 {currentNav?.label}
-              </div>
-              <div className="text-xs text-slate-400 truncate hidden sm:block">
+              </h1>
+              <p className="text-xs text-[#666666] truncate hidden sm:block">
                 {currentNav?.description}
-              </div>
+              </p>
             </div>
           </div>
 
           <div className="flex items-center gap-3 shrink-0 text-xs">
-            <div className="hidden md:flex flex-col items-end">
-              <span className="font-mono text-slate-200">{session.email}</span>
-              <span className="font-mono text-[11px] text-emerald-400">
-                {ADMIN_ROLE_LABELS[session.role]}
-              </span>
+            <div className="hidden md:flex items-center gap-2.5">
+              <span className="font-mono text-[#666666]">{session.email}</span>
+              <MpBadge tone="soft">{ADMIN_ROLE_LABELS[session.role]}</MpBadge>
             </div>
-            <button
-              type="button"
-              disabled={refreshing}
+            <MpButton
+              variant="outline"
+              size="sm"
+              loading={refreshing}
               onClick={() => void loadAllPermittedData(true)}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
             >
-              {refreshing ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <RefreshCw className="w-3.5 h-3.5" />
-              )}
+              {!refreshing && <RefreshCw className="w-3.5 h-3.5" />}
               <span className="hidden sm:inline">Refresh</span>
-            </button>
+            </MpButton>
           </div>
         </header>
 
@@ -562,16 +793,13 @@ export function AdminShell({
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 {Array.from({ length: 4 }).map((_, i) => (
-                  <div
-                    key={i}
-                    className="h-28 rounded-xl bg-[#111827] border border-slate-800/80 animate-pulse"
-                  />
+                  <MpSkeleton key={i} className="h-28 rounded-xl" />
                 ))}
               </div>
-              <div className="h-72 rounded-xl bg-[#111827] border border-slate-800/80 animate-pulse" />
+              <MpSkeleton className="h-72 rounded-xl" />
             </div>
           ) : (
-            <>
+            <div ref={contentRef} className="space-y-6">
               {activeSection === 'overview' && (
                 <AdminOverviewView
                   role={session.role}
@@ -586,6 +814,7 @@ export function AdminShell({
                   apiUsageSummaries={apiUsageSummaries}
                   apiLogs={apiLogs}
                   lastCreditsRemaining={lastCreditsRemaining}
+                  adminSubMetrics={adminSubMetrics}
                   onNavigate={setActiveSection}
                 />
               )}
@@ -598,6 +827,8 @@ export function AdminShell({
                   scans={scans}
                   reports={reports}
                   subscriptions={subscriptions}
+                  enrichedSubscriptions={enrichedSubscriptions}
+                  plans={plans}
                   apiUsageSummaries={apiUsageSummaries}
                   onRefresh={() => loadAllPermittedData(true)}
                   onToast={pushToast}
@@ -621,6 +852,11 @@ export function AdminShell({
                   users={users}
                   admins={admins}
                   subscriptions={subscriptions}
+                  enrichedSubscriptions={enrichedSubscriptions}
+                  metrics={adminSubMetrics}
+                  invoices={invoices}
+                  assignmentHistory={assignmentHistory}
+                  statusHistory={statusHistory}
                   plans={plans}
                   onRefresh={() => loadAllPermittedData(true)}
                   onToast={pushToast}
@@ -731,6 +967,10 @@ export function AdminShell({
                 />
               )}
 
+              {activeSection === 'cms' && (
+                <AdminCmsViews session={session} onToast={pushToast} />
+              )}
+
               {activeSection === 'logs' && session.role === 'super_admin' && (
                 <AdminAuditLogsView logs={auditLogs} loginLogs={loginLogs} />
               )}
@@ -738,7 +978,10 @@ export function AdminShell({
               {activeSection === 'health' && session.role !== 'support_admin' && (
                 <AdminSystemHealthView
                   session={session}
-                  onSettingsUpdated={setSettings}
+                  onSettingsUpdated={(next) => {
+                    setSettings(next);
+                    onPublicSettingsChanged?.(next);
+                  }}
                   onToast={pushToast}
                 />
               )}
@@ -747,11 +990,14 @@ export function AdminShell({
                 <AdminGlobalSettingsView
                   session={session}
                   settings={settings}
-                  onSettingsUpdated={setSettings}
+                  onSettingsUpdated={(next) => {
+                    setSettings(next);
+                    onPublicSettingsChanged?.(next);
+                  }}
                   onToast={pushToast}
                 />
               )}
-            </>
+            </div>
           )}
         </main>
       </div>

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef } from 'react';
 import {
   Activity,
   ArrowRight,
@@ -14,8 +14,10 @@ import {
   Signal,
   Sparkles,
 } from 'lucide-react';
+import { useGsapReveal } from '../../lib/gsapAnimations.ts';
 import { usePageSeo } from '../../lib/usePageSeo.ts';
 import type { ActiveUserIdentity, ScanToolId } from '../../shared/types.ts';
+import { MpBadge, MpButton, MpCard } from '../ui/MonochromePrimitives.tsx';
 import { PUBLIC_TOOL_CATALOG, type PublicRoute } from './publicTypes.ts';
 
 interface FeaturesPageProps {
@@ -36,92 +38,110 @@ const TOOL_ICONS: Record<ScanToolId, React.ComponentType<{ className?: string }>
 
 export function FeaturesPage({ user, onNavigate }: FeaturesPageProps) {
   usePageSeo({
-    title: 'Features – MeshPilot Security & Network Diagnostics',
+    title: 'Platform Features – MeshPilot Security & Network Diagnostics',
     description:
       'Explore all eight MeshPilot diagnostic tools, advanced analysis capabilities, and downloadable individual PDF/CSV/JSON reports.',
   });
 
+  const pageRef = useRef<HTMLDivElement>(null);
+  useGsapReveal(pageRef, []);
+
   return (
-    <div className="bg-[#090E1A] text-slate-100 py-14 lg:py-20">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
+    <div ref={pageRef} className="bg-white text-[#111111] py-16 lg:py-24">
+      <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
         {/* Page Header */}
-        <div className="max-w-3xl space-y-4">
-          <div className="text-xs font-mono uppercase tracking-wider text-emerald-400">
-            Platform Capabilities & Individual Reporting
+        <div className="max-w-3xl space-y-5">
+          <div
+            data-gsap="hero-stagger"
+            className="text-xs font-mono uppercase tracking-[0.14em] text-[#666666]"
+          >
+            Platform Capabilities · Individual Reporting
           </div>
-          <h1 className="text-3xl sm:text-4xl lg:text-5xl font-bold tracking-tight text-slate-50">
-            Eight Advanced Scanners. Complete Evidence & Reports.
+          <h1
+            data-gsap="hero-stagger"
+            className="text-3xl sm:text-4xl lg:text-[48px] font-bold tracking-[-0.03em] leading-[1.08] text-black"
+          >
+            Eight Precision Scanners. Complete Evidence &amp; Reports.
           </h1>
-          <p className="text-base text-slate-300 leading-relaxed">
+          <p
+            data-gsap="hero-stagger"
+            className="text-base sm:text-lg text-[#666666] leading-relaxed"
+          >
             Every scanner inside MeshPilot executes server-side through authenticated requests with
             SSRF validation, deterministic analysis, historical scan comparison, and downloadable
             PDF, CSV, and JSON reports.
           </p>
-          <div className="flex flex-wrap gap-2 pt-2">
+
+          <nav
+            data-gsap="hero-stagger"
+            aria-label="Diagnostic tool quick jump"
+            className="flex flex-wrap gap-2 pt-2"
+          >
             {PUBLIC_TOOL_CATALOG.map((tool) => (
               <a
                 key={tool.id}
                 href={`#feature-${tool.id}`}
-                className="px-3 py-1.5 text-xs font-medium rounded-lg bg-[#111827] hover:bg-slate-800 text-slate-300 border border-slate-800 transition-colors"
+                className="px-3.5 py-2 text-xs font-medium rounded-lg bg-[#F7F7F7] hover:bg-black hover:text-white text-[#111111] border border-[#E5E5E5] transition-colors"
               >
                 {tool.name}
               </a>
             ))}
-          </div>
+          </nav>
         </div>
 
         {/* 8 Dedicated Tool Sections */}
-        <div className="space-y-10">
+        <div className="space-y-8">
           {PUBLIC_TOOL_CATALOG.map((tool, index) => {
             const Icon = TOOL_ICONS[tool.id];
             return (
-              <section
+              <MpCard
                 id={`feature-${tool.id}`}
                 key={tool.id}
-                className="rounded-2xl bg-[#111827] border border-slate-800/90 p-6 sm:p-8 scroll-mt-24"
+                data-gsap="fade-up"
+                className="p-6 sm:p-8 lg:p-10 scroll-mt-24"
               >
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-                  <div className="lg:col-span-7 space-y-5">
+                <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
+                  <div className="lg:col-span-7 space-y-6">
                     <div className="flex items-start gap-4">
-                      <div className="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center shrink-0">
-                        <Icon className="w-5 h-5 text-emerald-400" />
+                      <div className="w-12 h-12 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] flex items-center justify-center shrink-0">
+                        <Icon className="w-5 h-5 text-black" />
                       </div>
                       <div className="space-y-1">
-                        <div className="text-xs font-mono text-slate-500">
-                          Tool {String(index + 1).padStart(2, '0')}
+                        <div className="text-xs font-mono text-[#888888] tabular-nums">
+                          TOOL {String(index + 1).padStart(2, '0')}
                         </div>
-                        <h2 className="text-xl sm:text-2xl font-bold text-slate-100">
+                        <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-black">
                           {tool.name}
                         </h2>
-                        <p className="text-xs text-blue-400 font-medium">{tool.tagline}</p>
+                        <p className="text-xs text-[#666666] font-medium">{tool.tagline}</p>
                       </div>
                     </div>
 
-                    <p className="text-sm text-slate-300 leading-relaxed">{tool.description}</p>
+                    <p className="text-sm text-[#444444] leading-relaxed">{tool.description}</p>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 pt-1">
-                      <div className="space-y-2">
-                        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-1">
+                      <div className="space-y-2.5">
+                        <h3 className="text-[11px] font-mono font-semibold uppercase tracking-wider text-[#666666]">
                           Core Capabilities
                         </h3>
                         <ul className="space-y-2">
                           {tool.capabilities.map((item) => (
-                            <li key={item} className="flex items-start gap-2 text-xs text-slate-300">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                            <li key={item} className="flex items-start gap-2 text-xs text-[#333333]">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-black shrink-0 mt-0.5" />
                               <span>{item}</span>
                             </li>
                           ))}
                         </ul>
                       </div>
 
-                      <div className="space-y-2">
-                        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                      <div className="space-y-2.5">
+                        <h3 className="text-[11px] font-mono font-semibold uppercase tracking-wider text-[#666666]">
                           Advanced Analysis
                         </h3>
                         <ul className="space-y-2">
                           {tool.advancedFeatures.map((item) => (
-                            <li key={item} className="flex items-start gap-2 text-xs text-slate-300">
-                              <Sparkles className="w-3.5 h-3.5 text-blue-400 shrink-0 mt-0.5" />
+                            <li key={item} className="flex items-start gap-2 text-xs text-[#333333]">
+                              <Sparkles className="w-3.5 h-3.5 text-[#555555] shrink-0 mt-0.5" />
                               <span>{item}</span>
                             </li>
                           ))}
@@ -130,24 +150,26 @@ export function FeaturesPage({ user, onNavigate }: FeaturesPageProps) {
                     </div>
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="p-4 rounded-xl bg-[#090E1A] border border-slate-800/80 space-y-2">
-                        <div className="text-xs font-semibold text-slate-200">How It Works</div>
-                        <ul className="space-y-1.5 text-xs text-slate-400">
+                      <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-2">
+                        <div className="text-xs font-semibold text-black">How It Works</div>
+                        <ul className="space-y-1.5 text-xs text-[#555555]">
                           {tool.howItWorks.map((step, i) => (
                             <li key={step}>
-                              <span className="font-mono text-emerald-400">{i + 1}. </span>
+                              <span className="font-mono font-semibold text-black tabular-nums">
+                                {i + 1}.{' '}
+                              </span>
                               {step}
                             </li>
                           ))}
                         </ul>
                       </div>
 
-                      <div className="p-4 rounded-xl bg-[#090E1A] border border-slate-800/80 space-y-2">
-                        <div className="text-xs font-semibold text-slate-200 flex items-center gap-1.5">
-                          <Info className="w-3.5 h-3.5 text-blue-400" />
-                          <span>Scope & Limitations</span>
+                      <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-2">
+                        <div className="text-xs font-semibold text-black flex items-center gap-1.5">
+                          <Info className="w-3.5 h-3.5 text-[#555555]" />
+                          <span>Scope &amp; Limitations</span>
                         </div>
-                        <ul className="space-y-1.5 text-xs text-slate-400">
+                        <ul className="space-y-1.5 text-xs text-[#555555]">
                           {tool.limitations.map((lim) => (
                             <li key={lim}>{lim}</li>
                           ))}
@@ -155,43 +177,41 @@ export function FeaturesPage({ user, onNavigate }: FeaturesPageProps) {
                       </div>
                     </div>
 
-                    <div className="p-4 rounded-xl bg-[#090E1A] border border-slate-800/80 space-y-1">
-                      <div className="text-xs font-semibold text-slate-200">Operational Use Case</div>
-                      <p className="text-xs text-slate-400 leading-relaxed">{tool.useCase}</p>
+                    <div className="p-4 rounded-xl bg-white border border-[#E5E5E5] space-y-1">
+                      <div className="text-xs font-semibold text-black">Operational Use Case</div>
+                      <p className="text-xs text-[#666666] leading-relaxed">{tool.useCase}</p>
                     </div>
 
                     <div>
-                      <button
-                        type="button"
+                      <MpButton
+                        variant="primary"
+                        size="sm"
                         onClick={() => onNavigate(user ? '/dashboard' : '/register')}
-                        className="inline-flex items-center gap-2 px-4 py-2.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition-colors"
                       >
                         <span>{user ? `Launch ${tool.name}` : 'Get Started'}</span>
                         <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
+                      </MpButton>
                     </div>
                   </div>
 
                   {/* Illustrative Sample Output + Illustrative Report Preview */}
                   <div className="lg:col-span-5 space-y-4">
-                    <div className="rounded-xl bg-[#090E1A] border border-slate-800/80 overflow-hidden">
-                      <div className="px-4 py-3 border-b border-slate-800/80 flex items-center justify-between gap-2 text-xs">
-                        <span className="font-mono text-slate-300 truncate">{tool.inputExample}</span>
-                        <span className="text-[11px] font-mono text-amber-300/90 shrink-0">
-                          Illustrative Example Output
-                        </span>
+                    <div className="rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] overflow-hidden">
+                      <div className="px-4 py-3 bg-white border-b border-[#E5E5E5] flex items-center justify-between gap-2 text-xs">
+                        <span className="font-mono text-[#111111] truncate">{tool.inputExample}</span>
+                        <MpBadge tone="outline">Illustrative Example</MpBadge>
                       </div>
-                      <div className="divide-y divide-slate-800/60">
+                      <div className="divide-y divide-[#E5E5E5]">
                         {tool.sampleRows.map((row) => (
                           <div key={row.label} className="px-4 py-3 space-y-1 text-xs">
-                            <div className="font-mono text-slate-500">{row.label}</div>
+                            <div className="font-mono text-[#888888]">{row.label}</div>
                             <div
                               className={`font-mono break-all ${
                                 row.tone === 'ok'
-                                  ? 'text-emerald-400'
+                                  ? 'text-black font-semibold'
                                   : row.tone === 'warn'
-                                  ? 'text-amber-300'
-                                  : 'text-slate-200'
+                                  ? 'text-[#333333] underline decoration-[#999999] underline-offset-4'
+                                  : 'text-[#111111]'
                               }`}
                             >
                               {row.value}
@@ -201,29 +221,32 @@ export function FeaturesPage({ user, onNavigate }: FeaturesPageProps) {
                       </div>
                     </div>
 
-                    <div className="rounded-xl bg-[#090E1A] border border-emerald-500/25 p-4 space-y-2.5">
+                    <div className="rounded-xl bg-black text-white p-5 space-y-3">
                       <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-300">
+                        <span className="inline-flex items-center gap-1.5 font-semibold text-white">
                           <FileText className="w-3.5 h-3.5" />
                           <span>Illustrative Sample Report Preview</span>
                         </span>
-                        <span className="font-mono text-[11px] text-slate-500">PDF · CSV · JSON</span>
+                        <span className="font-mono text-[11px] text-[#AAAAAA]">PDF · CSV · JSON</span>
                       </div>
-                      <div className="text-xs text-slate-300">
+                      <div className="text-xs text-[#CCCCCC]">
                         Sample Assessment:{' '}
-                        <span className="font-medium text-slate-100">
+                        <span className="font-medium text-white">
                           {tool.sampleReportSummary.assessment}
                         </span>
                       </div>
-                      <ul className="space-y-1 text-xs text-slate-400">
+                      <ul className="space-y-1.5 text-xs text-[#BBBBBB]">
                         {tool.sampleReportSummary.highlights.map((hl) => (
-                          <li key={hl}>• {hl}</li>
+                          <li key={hl} className="flex items-start gap-2">
+                            <span className="text-[#888888]">—</span>
+                            <span>{hl}</span>
+                          </li>
                         ))}
                       </ul>
                     </div>
                   </div>
                 </div>
-              </section>
+              </MpCard>
             );
           })}
         </div>

@@ -13,6 +13,7 @@ import {
   GitCompare,
   Info,
   Loader2,
+  Lock,
   Play,
   ShieldCheck,
   SlidersHorizontal,
@@ -38,6 +39,7 @@ import { areSameComparisonTarget, compareScanRecords } from '../shared/compariso
 import type {
   AnalysisFinding,
   AuthorizedTarget,
+  EntitlementSnapshot,
   ReportFormat,
   ReportRecord,
   ScanAdvancedOptions,
@@ -47,6 +49,14 @@ import type {
 } from '../shared/types.ts';
 import { TOOL_SPECS } from './navigationConfig.ts';
 import { ScanResultRenderer } from './results/ScanResultRenderer.tsx';
+import {
+  MP_INPUT_CLASS,
+  MP_SELECT_CLASS,
+  MpBadge,
+  MpButton,
+  MpCard,
+  MpSkeleton,
+} from './ui/MonochromePrimitives.tsx';
 
 type WorkspaceTab =
   | 'overview'
@@ -116,6 +126,9 @@ interface ScannerWorkspaceProps {
   authorizedTargets: AuthorizedTarget[];
   recentToolScans: ScanRecord[];
   toolReports: ReportRecord[];
+  entitlement?: EntitlementSnapshot | null;
+  onRefreshEntitlement?: () => Promise<void>;
+  onNavigateSubscription?: () => void;
   onInspectScan: (scan: ScanRecord) => void;
 }
 
@@ -125,6 +138,9 @@ export function ScannerWorkspace({
   authorizedTargets,
   recentToolScans,
   toolReports,
+  entitlement = null,
+  onRefreshEntitlement,
+  onNavigateSubscription,
   onInspectScan,
 }: ScannerWorkspaceProps) {
   const spec = TOOL_SPECS[toolId];
@@ -133,7 +149,6 @@ export function ScannerWorkspace({
   const [authorizationConfirmed, setAuthorizationConfirmed] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
-  // Per-tool advanced options state
   const [dkimSelector, setDkimSelector] = useState('');
   const [checkPtr, setCheckPtr] = useState(false);
   const [checkPropagation, setCheckPropagation] = useState(false);
@@ -160,7 +175,6 @@ export function ScannerWorkspace({
   const [reportNotice, setReportNotice] = useState<string | null>(null);
   const [reportError, setReportError] = useState<string | null>(null);
 
-  // Reset active scan workspace cleanly when switching tools
   useEffect(() => {
     setActiveTab('scan');
     setErrorMsg(null);
@@ -237,6 +251,7 @@ export function ScannerWorkspace({
       setResult(execution);
       const id = await saveSuccessfulScan(userId, execution);
       setSavedScanId(id);
+      void onRefreshEntitlement?.();
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Diagnostic scan failed.';
       setErrorMsg(msg);
@@ -245,12 +260,12 @@ export function ScannerWorkspace({
       } catch {
         // Ignore secondary logging error
       }
+      void onRefreshEntitlement?.();
     } finally {
       setIsScanning(false);
     }
   };
 
-  // Fallback to most recent successful scan for this tool when inspecting tabs before a fresh run
   const activeExecution: ScanExecutionResponse | null = useMemo(() => {
     if (result) return result;
     const latestSuccess = recentToolScans.find(
@@ -288,7 +303,6 @@ export function ScannerWorkspace({
     return analyzeScanResult(activeExecution.tool, activeExecution.normalized);
   }, [activeExecution]);
 
-  // Inline comparison against an earlier successful scan for the exact same target
   const inlineComparison = useMemo(() => {
     if (!activeExecution?.normalized) return null;
     const currentPseudoScan: ScanRecord = {
@@ -407,6 +421,7 @@ export function ScannerWorkspace({
           1
         )} KB) and saved it to Reports.`
       );
+      void onRefreshEntitlement?.();
     } catch (err) {
       setReportError(err instanceof Error ? err.message : 'Report generation failed.');
     } finally {
@@ -417,66 +432,125 @@ export function ScannerWorkspace({
   const renderFindingCard = (f: AnalysisFinding) => {
     const severityTone =
       f.severity === 'critical'
-        ? 'text-red-400 border-red-900/60 bg-red-950/20'
+        ? 'border-black bg-[#F7F7F7]'
         : f.severity === 'high'
-        ? 'text-orange-400 border-orange-900/60 bg-orange-950/20'
+        ? 'border-[#555555] bg-[#F7F7F7]'
         : f.severity === 'medium'
-        ? 'text-amber-300 border-amber-900/60 bg-amber-950/20'
-        : f.severity === 'low'
-        ? 'text-blue-400 border-blue-900/60 bg-blue-950/20'
-        : 'text-emerald-400 border-emerald-900/60 bg-emerald-950/15';
+        ? 'border-[#BDBDBD] bg-white'
+        : 'border-[#E5E5E5] bg-white';
 
     return (
       <div key={f.id} className={`p-4 rounded-xl border ${severityTone} space-y-2 text-xs`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="font-semibold text-slate-100 text-sm">{f.title}</span>
-          <span className="font-mono uppercase text-[11px]">
+          <span className="font-semibold text-black text-sm">{f.title}</span>
+          <MpBadge
+            tone={
+              f.severity === 'critical' || f.severity === 'high'
+                ? 'black'
+                : f.severity === 'medium'
+                ? 'dark'
+                : 'outline'
+            }
+            className="font-mono uppercase"
+          >
             {f.severity} ·{' '}
             {f.category === 'confirmed'
               ? 'Confirmed'
               : f.category === 'concern'
               ? 'Potential Concern'
               : 'Informational'}
-          </span>
+          </MpBadge>
         </div>
-        <p className="text-slate-300 leading-relaxed">{f.explanation}</p>
-        <div className="text-slate-400">
-          <span className="font-medium text-slate-300">Impact:</span> {f.impact}
+        <p className="text-[#444444] leading-relaxed">{f.explanation}</p>
+        <div className="text-[#666666]">
+          <span className="font-medium text-[#111111]">Impact:</span> {f.impact}
         </div>
-        <div className="font-mono text-[11px] text-slate-400 break-all bg-[#090E1A]/80 p-2.5 rounded-lg border border-slate-800/80">
+        <div className="font-mono text-[11px] text-[#444444] break-all bg-white p-2.5 rounded-lg border border-[#E5E5E5]">
           Evidence: {f.evidence}
         </div>
       </div>
     );
   };
 
+  const subStatus = entitlement?.subscription.status;
+  const subInactive =
+    Boolean(entitlement) &&
+    subStatus !== 'free' &&
+    subStatus !== 'active';
+  const toolAllowedByPlan = entitlement ? entitlement.toolsAllowed.includes(toolId) : true;
+  const toolUsedThisMonth = entitlement?.usage.perToolScans[toolId] ?? 0;
+  const toolLimitThisMonth = entitlement?.features.perToolScanLimits[toolId] ?? 0;
+  const monthlyUsed = entitlement?.usage.totalScans ?? 0;
+  const monthlyLimit = entitlement?.features.monthlyScanLimit ?? 0;
+  const quotaExhausted = Boolean(
+    entitlement &&
+      ((monthlyLimit > 0 && monthlyUsed >= monthlyLimit) ||
+        (toolAllowedByPlan && toolLimitThisMonth > 0 && toolUsedThisMonth >= toolLimitThisMonth))
+  );
+  const scanBlockedReason = subInactive
+    ? `Subscription status is "${subStatus}". Renew or revert to Free to execute scans.`
+    : !toolAllowedByPlan
+    ? `${spec.title} requires an active Starter or higher subscription on your current plan.`
+    : quotaExhausted
+    ? `Monthly scan quota reached (${monthlyUsed}/${monthlyLimit} total, ${toolUsedThisMonth}/${toolLimitThisMonth} for ${spec.title}).`
+    : null;
+
+  const aiAllowed = entitlement ? entitlement.features.advancedAnalysisEnabled : true;
+  const reportsAllowed = entitlement ? entitlement.features.reportsCenterEnabled : true;
+  const allowedFormats = entitlement?.features.allowedReportFormats ?? ['pdf', 'csv', 'json'];
+
   return (
     <div className="space-y-6">
+      {scanBlockedReason && (
+        <MpCard className="p-4 border-black bg-[#F7F7F7] flex flex-wrap items-center justify-between gap-3 text-xs">
+          <div className="flex items-start gap-2.5 text-[#111111]">
+            <Lock className="w-4 h-4 text-black shrink-0 mt-0.5" />
+            <div>
+              <div className="font-semibold text-black">Plan Upgrade or Renewal Required</div>
+              <div className="text-[#666666] mt-0.5">{scanBlockedReason}</div>
+            </div>
+          </div>
+          {onNavigateSubscription && (
+            <MpButton type="button" variant="primary" size="xs" onClick={onNavigateSubscription}>
+              Upgrade / Manage Plan
+            </MpButton>
+          )}
+        </MpCard>
+      )}
+
       {/* Scanner Header + 7-Tab Navigation Bar */}
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 sm:p-6 space-y-5">
+      <MpCard className="p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
           <div className="space-y-1">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h2 className="text-lg font-semibold text-slate-100">{spec.title}</h2>
-              <span className="font-mono text-xs text-emerald-400">POST {spec.endpoint}</span>
+              <h2 className="text-lg font-semibold text-black tracking-tight">{spec.title}</h2>
+              <span className="font-mono text-xs text-[#666666] bg-[#F7F7F7] border border-[#E5E5E5] px-2 py-0.5 rounded">
+                POST {spec.endpoint}
+              </span>
+              {entitlement && toolAllowedByPlan && (
+                <span className="font-mono text-[11px] text-[#666666] tabular-nums">
+                  ({toolUsedThisMonth}/{toolLimitThisMonth} this month)
+                </span>
+              )}
             </div>
-            <p className="text-sm text-slate-400">{spec.description}</p>
+            <p className="text-sm text-[#666666]">{spec.description}</p>
           </div>
-          {activeExecution && (
-            <button
+          {activeExecution && reportsAllowed && (
+            <MpButton
               type="button"
+              variant="outline"
+              size="xs"
               onClick={() => setActiveTab('reports')}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-[#090E1A] hover:bg-slate-800 text-emerald-300 border border-emerald-500/30 transition-colors whitespace-nowrap shrink-0"
             >
               <FileText className="w-3.5 h-3.5" />
               <span>Generate Report</span>
-            </button>
+            </MpButton>
           )}
         </div>
 
         <nav
           aria-label={`${spec.title} workspace tabs`}
-          className="flex flex-wrap items-center gap-1 p-1 bg-[#090E1A] border border-slate-800/80 rounded-lg overflow-x-auto"
+          className="flex flex-wrap items-center gap-1 p-1 bg-[#F7F7F7] border border-[#E5E5E5] rounded-xl overflow-x-auto"
         >
           {WORKSPACE_TABS.map((tab) => {
             const isActive = activeTab === tab.id;
@@ -485,10 +559,10 @@ export function ScannerWorkspace({
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   isActive
-                    ? 'bg-emerald-600 text-white'
-                    : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800/50'
+                    ? 'bg-black text-white'
+                    : 'text-[#666666] hover:text-black hover:bg-white'
                 }`}
               >
                 {tab.label}
@@ -496,72 +570,75 @@ export function ScannerWorkspace({
             );
           })}
         </nav>
-      </section>
+      </MpCard>
 
       {/* TAB 1: Overview */}
       {activeTab === 'overview' && (
-        <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-6 space-y-6">
+        <MpCard className="p-6 space-y-6">
           <div className="space-y-2">
-            <h3 className="text-base font-semibold text-slate-100">
+            <h3 className="text-base font-semibold text-black">
               {spec.title} Diagnostic Overview
             </h3>
-            <p className="text-sm text-slate-300 leading-relaxed">{spec.description}</p>
+            <p className="text-sm text-[#666666] leading-relaxed">{spec.description}</p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="p-4 rounded-xl bg-[#090E1A] border border-slate-800/80 space-y-2.5">
-              <div className="text-xs font-semibold text-slate-300">Capabilities & Scope</div>
-              <ul className="space-y-2 text-xs text-slate-300">
+            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-2.5">
+              <div className="text-xs font-semibold text-black">Capabilities & Scope</div>
+              <ul className="space-y-2 text-xs text-[#444444]">
                 {TOOL_CAPABILITY_NOTES[toolId].map((note) => (
                   <li key={note} className="flex items-start gap-2">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0 mt-0.5" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-black shrink-0 mt-0.5" />
                     <span>{note}</span>
                   </li>
                 ))}
               </ul>
             </div>
 
-            <div className="p-4 rounded-xl bg-[#090E1A] border border-slate-800/80 space-y-2.5">
-              <div className="text-xs font-semibold text-slate-300">Workspace Telemetry Status</div>
-              <div className="space-y-1.5 text-xs text-slate-400">
+            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-2.5">
+              <div className="text-xs font-semibold text-black">Workspace Telemetry Status</div>
+              <div className="space-y-1.5 text-xs text-[#666666]">
                 <div>
                   Saved {spec.title} scans:{' '}
-                  <span className="font-mono text-slate-100 tabular-nums">
+                  <span className="font-mono text-black font-semibold tabular-nums">
                     {recentToolScans.length}
                   </span>
                 </div>
                 <div>
                   Generated reports:{' '}
-                  <span className="font-mono text-slate-100 tabular-nums">
+                  <span className="font-mono text-black font-semibold tabular-nums">
                     {toolReports.length}
                   </span>
                 </div>
                 {activeExecution && (
                   <div>
                     Latest active target:{' '}
-                    <span className="font-mono text-emerald-400">{activeExecution.target}</span>
+                    <span className="font-mono text-black font-medium">
+                      {activeExecution.target}
+                    </span>
                   </div>
                 )}
               </div>
               <div className="pt-2">
-                <button
+                <MpButton
                   type="button"
+                  variant="primary"
+                  size="xs"
                   onClick={() => setActiveTab('scan')}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white transition-colors"
                 >
                   <span>Go to Scan Runner</span>
                   <ArrowRight className="w-3.5 h-3.5" />
-                </button>
+                </MpButton>
               </div>
             </div>
           </div>
-        </section>
+        </MpCard>
       )}
 
       {/* TAB 2: Scan */}
       {activeTab === 'scan' && (
         <div className="space-y-6">
-          <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 sm:p-6 space-y-5">
+          <MpCard className="p-5 sm:p-6 space-y-5">
             <form onSubmit={handleRunScan} className="space-y-4">
               <div className="flex flex-col sm:flex-row gap-3">
                 <div className="flex-1">
@@ -575,18 +652,22 @@ export function ScannerWorkspace({
                     onChange={(e) => setTarget(e.target.value)}
                     placeholder={spec.placeholder}
                     disabled={isScanning}
-                    className="w-full px-4 py-2.5 text-sm font-mono bg-[#090E1A] border border-slate-700/80 rounded-lg text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 transition-colors"
+                    className={`${MP_INPUT_CLASS} font-mono`}
                   />
                 </div>
-                <button
+                <MpButton
                   type="submit"
-                  disabled={isScanning}
-                  className="inline-flex items-center justify-center gap-2 px-5 py-2.5 text-sm font-medium rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 disabled:cursor-not-allowed text-white transition-colors whitespace-nowrap shrink-0"
+                  variant="primary"
+                  size="md"
+                  loading={isScanning}
+                  disabled={Boolean(scanBlockedReason)}
                 >
                   {isScanning ? (
+                    <span>Scanning...</span>
+                  ) : scanBlockedReason ? (
                     <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Scanning...</span>
+                      <Lock className="w-4 h-4" />
+                      <span>Locked</span>
                     </>
                   ) : (
                     <>
@@ -594,12 +675,12 @@ export function ScannerWorkspace({
                       <span>Scan Now</span>
                     </>
                   )}
-                </button>
+                </MpButton>
               </div>
 
               {authorizedTargets.length > 0 && (
                 <div className="flex flex-wrap items-center gap-2 text-xs">
-                  <span className="text-slate-500">Authorized assets:</span>
+                  <span className="text-[#666666]">Authorized assets:</span>
                   {authorizedTargets.slice(0, 6).map((asset) => {
                     const candidateValue = spec.requiresUrl
                       ? asset.target.startsWith('http')
@@ -611,7 +692,7 @@ export function ScannerWorkspace({
                         key={asset.id}
                         type="button"
                         onClick={() => setTarget(candidateValue)}
-                        className="px-2.5 py-1 rounded-md bg-[#090E1A] hover:bg-slate-800 border border-slate-800 text-slate-300 font-mono transition-colors"
+                        className="px-2.5 py-1 rounded-md bg-[#F7F7F7] hover:bg-[#EAEAEA] border border-[#E5E5E5] text-[#111111] font-mono transition-colors cursor-pointer"
                       >
                         {asset.target}
                       </button>
@@ -622,29 +703,29 @@ export function ScannerWorkspace({
 
               {/* Collapsible Advanced Scan Options */}
               {toolId !== 'loadtime' && (
-                <div className="rounded-xl bg-[#090E1A] border border-slate-800/80 overflow-hidden">
+                <div className="rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] overflow-hidden">
                   <button
                     type="button"
                     onClick={() => setShowAdvanced((prev) => !prev)}
-                    className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-medium text-slate-300 hover:bg-slate-800/30 transition-colors"
+                    className="w-full px-4 py-2.5 flex items-center justify-between text-xs font-medium text-[#111111] hover:bg-[#EFEFEF] transition-colors cursor-pointer"
                   >
                     <span className="inline-flex items-center gap-2">
-                      <SlidersHorizontal className="w-3.5 h-3.5 text-emerald-400" />
+                      <SlidersHorizontal className="w-3.5 h-3.5 text-black" />
                       <span>Advanced Scan Options</span>
                     </span>
                     {showAdvanced ? (
-                      <ChevronUp className="w-4 h-4 text-slate-500" />
+                      <ChevronUp className="w-4 h-4 text-[#666666]" />
                     ) : (
-                      <ChevronDown className="w-4 h-4 text-slate-500" />
+                      <ChevronDown className="w-4 h-4 text-[#666666]" />
                     )}
                   </button>
 
                   {showAdvanced && (
-                    <div className="px-4 py-3.5 border-t border-slate-800/80 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+                    <div className="px-4 py-3.5 border-t border-[#E5E5E5] bg-white grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
                       {toolId === 'dns' && (
                         <>
                           <div className="space-y-1">
-                            <label htmlFor="dkim-selector" className="block text-slate-400">
+                            <label htmlFor="dkim-selector" className="block text-[#666666]">
                               DKIM Selector (optional)
                             </label>
                             <input
@@ -653,24 +734,24 @@ export function ScannerWorkspace({
                               value={dkimSelector}
                               onChange={(e) => setDkimSelector(e.target.value)}
                               placeholder="e.g. google, default, s1"
-                              className="w-full px-3 py-1.5 font-mono bg-[#111827] border border-slate-700 rounded-md text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                              className={`${MP_INPUT_CLASS} py-1.5 font-mono text-xs`}
                             />
                           </div>
-                          <label className="flex items-center gap-2.5 text-slate-300 cursor-pointer pt-4">
+                          <label className="flex items-center gap-2.5 text-[#111111] cursor-pointer pt-4">
                             <input
                               type="checkbox"
                               checked={checkPtr}
                               onChange={(e) => setCheckPtr(e.target.checked)}
-                              className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500"
+                              className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
                             />
                             <span>Perform PTR reverse DNS lookup</span>
                           </label>
-                          <label className="flex items-center gap-2.5 text-slate-300 cursor-pointer pt-4">
+                          <label className="flex items-center gap-2.5 text-[#111111] cursor-pointer pt-4">
                             <input
                               type="checkbox"
                               checked={checkPropagation}
                               onChange={(e) => setCheckPropagation(e.target.checked)}
-                              className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500"
+                              className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
                             />
                             <span>Check Cloudflare/Google/Quad9 propagation</span>
                           </label>
@@ -679,21 +760,21 @@ export function ScannerWorkspace({
 
                       {toolId === 'status' && (
                         <>
-                          <label className="flex items-center gap-2.5 text-slate-300 cursor-pointer">
+                          <label className="flex items-center gap-2.5 text-[#111111] cursor-pointer">
                             <input
                               type="checkbox"
                               checked={checkBothProtocols}
                               onChange={(e) => setCheckBothProtocols(e.target.checked)}
-                              className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500"
+                              className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
                             />
                             <span>Compare HTTP vs HTTPS protocol reachability</span>
                           </label>
-                          <label className="flex items-center gap-2.5 text-slate-300 cursor-pointer">
+                          <label className="flex items-center gap-2.5 text-[#111111] cursor-pointer">
                             <input
                               type="checkbox"
                               checked={inspectHeaders}
                               onChange={(e) => setInspectHeaders(e.target.checked)}
-                              className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500"
+                              className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
                             />
                             <span>Capture HTTP security & server headers</span>
                           </label>
@@ -702,24 +783,24 @@ export function ScannerWorkspace({
 
                       {toolId === 'redirect' && (
                         <>
-                          <label className="flex items-center gap-2.5 text-slate-300 cursor-pointer">
+                          <label className="flex items-center gap-2.5 text-[#111111] cursor-pointer">
                             <input
                               type="checkbox"
                               checked={compareVariants}
                               onChange={(e) => setCompareVariants(e.target.checked)}
-                              className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500"
+                              className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
                             />
                             <span>Compare HTTP/HTTPS & WWW canonical variants</span>
                           </label>
                           <div className="space-y-1">
-                            <label htmlFor="max-hops" className="block text-slate-400">
+                            <label htmlFor="max-hops" className="block text-[#666666]">
                               Warning threshold (max hops)
                             </label>
                             <select
                               id="max-hops"
                               value={maxHops}
                               onChange={(e) => setMaxHops(Number(e.target.value))}
-                              className="px-3 py-1.5 bg-[#111827] border border-slate-700 rounded-md text-slate-200"
+                              className={`${MP_SELECT_CLASS} py-1.5 text-xs`}
                             >
                               <option value={1}>1 hop strict</option>
                               <option value={2}>2 hops standard</option>
@@ -731,14 +812,14 @@ export function ScannerWorkspace({
 
                       {toolId === 'brokenlink' && (
                         <div className="space-y-1">
-                          <label htmlFor="crawl-depth" className="block text-slate-400">
+                          <label htmlFor="crawl-depth" className="block text-[#666666]">
                             Requested Link Audit Scope
                           </label>
                           <select
                             id="crawl-depth"
                             value={crawlDepth}
                             onChange={(e) => setCrawlDepth(Number(e.target.value))}
-                            className="px-3 py-1.5 bg-[#111827] border border-slate-700 rounded-md text-slate-200"
+                            className={`${MP_SELECT_CLASS} py-1.5 text-xs`}
                           >
                             <option value={1}>Target page links (Depth 1)</option>
                             <option value={2}>Extended audit hint (Depth 2)</option>
@@ -748,7 +829,7 @@ export function ScannerWorkspace({
 
                       {toolId === 'openport' && (
                         <div className="sm:col-span-2 space-y-1">
-                          <label htmlFor="custom-ports" className="block text-slate-400">
+                          <label htmlFor="custom-ports" className="block text-[#666666]">
                             Additional Custom TCP Ports (comma-separated, max 15)
                           </label>
                           <input
@@ -757,18 +838,18 @@ export function ScannerWorkspace({
                             value={customPorts}
                             onChange={(e) => setCustomPorts(e.target.value)}
                             placeholder="e.g. 22, 80, 443, 8080, 8443"
-                            className="w-full px-3 py-1.5 font-mono bg-[#111827] border border-slate-700 rounded-md text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500"
+                            className={`${MP_INPUT_CLASS} py-1.5 font-mono text-xs`}
                           />
                         </div>
                       )}
 
                       {toolId === 'tls' && (
-                        <label className="flex items-center gap-2.5 text-slate-300 cursor-pointer">
+                        <label className="flex items-center gap-2.5 text-[#111111] cursor-pointer">
                           <input
                             type="checkbox"
                             checked={inspectChain}
                             onChange={(e) => setInspectChain(e.target.checked)}
-                            className="h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500"
+                            className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
                           />
                           <span>Inspect SAN hostname match, cipher & intermediate chain</span>
                         </label>
@@ -776,14 +857,14 @@ export function ScannerWorkspace({
 
                       {toolId === 'ping' && (
                         <div className="space-y-1">
-                          <label htmlFor="ping-attempts" className="block text-slate-400">
+                          <label htmlFor="ping-attempts" className="block text-[#666666]">
                             Probe Attempt Count Hint
                           </label>
                           <select
                             id="ping-attempts"
                             value={attempts}
                             onChange={(e) => setAttempts(Number(e.target.value))}
-                            className="px-3 py-1.5 bg-[#111827] border border-slate-700 rounded-md text-slate-200"
+                            className={`${MP_SELECT_CLASS} py-1.5 text-xs`}
                           >
                             <option value={4}>4 probes (default)</option>
                             <option value={6}>6 probes</option>
@@ -797,14 +878,14 @@ export function ScannerWorkspace({
               )}
 
               {spec.requiresAuthorizationGate && (
-                <label className="flex items-start gap-3 p-3.5 rounded-lg bg-[#090E1A] border border-slate-800/80 cursor-pointer">
+                <label className="flex items-start gap-3 p-3.5 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] cursor-pointer">
                   <input
                     type="checkbox"
                     checked={authorizationConfirmed}
                     onChange={(e) => setAuthorizationConfirmed(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 rounded border-slate-600 bg-slate-900 text-emerald-500 focus:ring-emerald-500"
+                    className="mt-0.5 h-4 w-4 rounded border-[#CCCCCC] accent-black"
                   />
-                  <span className="text-xs text-slate-300 leading-relaxed">
+                  <span className="text-xs text-[#444444] leading-relaxed">
                     I confirm that I own this target or have explicit authorization to run an
                     active TCP open port scan. Private, loopback, and internal network ranges are
                     blocked by MeshPilot SSRF policy.
@@ -816,44 +897,45 @@ export function ScannerWorkspace({
             {errorMsg && (
               <div
                 role="alert"
-                className="p-4 rounded-xl bg-red-950/30 border border-red-900/60 flex items-start gap-3 text-xs text-red-300"
+                className="p-4 rounded-xl bg-[#F7F7F7] border border-black flex items-start gap-3 text-xs text-[#111111]"
               >
-                <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
+                <AlertTriangle className="w-4 h-4 text-black shrink-0 mt-0.5" />
                 <div className="space-y-1">
-                  <div className="font-semibold text-red-200">Scan Execution Blocked or Failed</div>
-                  <div>{errorMsg}</div>
+                  <div className="font-semibold text-black">Scan Execution Blocked or Failed</div>
+                  <div className="text-[#444444]">{errorMsg}</div>
                 </div>
               </div>
             )}
-          </section>
+          </MpCard>
 
           {isScanning && (
-            <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-6 space-y-4">
-              <div className="flex items-center gap-3 text-sm text-slate-300">
-                <Loader2 className="w-4 h-4 text-emerald-400 animate-spin" />
+            <MpCard className="p-6 space-y-4">
+              <div className="flex items-center gap-3 text-sm text-[#444444]">
+                <Loader2 className="w-4 h-4 text-black animate-spin" />
                 <span>
                   Executing live {spec.title} probe against{' '}
-                  <span className="font-mono text-slate-100">{target.trim()}</span> via Geekflare...
+                  <span className="font-mono text-black font-semibold">{target.trim()}</span> via
+                  Geekflare...
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="h-20 rounded-lg bg-slate-800/60 animate-pulse" />
-                <div className="h-20 rounded-lg bg-slate-800/60 animate-pulse" />
-                <div className="h-20 rounded-lg bg-slate-800/60 animate-pulse" />
+                <MpSkeleton className="h-20" />
+                <MpSkeleton className="h-20" />
+                <MpSkeleton className="h-20" />
               </div>
-            </section>
+            </MpCard>
           )}
 
           {!isScanning && result && result.normalized && (
-            <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 sm:p-6 space-y-6">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
+            <MpCard className="p-5 sm:p-6 space-y-6">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[#E5E5E5]">
                 <div className="space-y-1">
-                  <div className="flex items-center gap-2 text-xs font-medium text-emerald-400">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-black">
                     <CheckCircle2 className="w-4 h-4" />
                     <span>Live Result Saved to History</span>
                   </div>
-                  <div className="text-sm text-slate-200">{result.summary}</div>
-                  <div className="text-xs text-slate-400 tabular-nums flex flex-wrap items-center gap-2">
+                  <div className="text-sm text-[#111111]">{result.summary}</div>
+                  <div className="text-xs text-[#666666] tabular-nums flex flex-wrap items-center gap-2">
                     <span className="font-mono">{result.durationMs} ms</span>
                     <span aria-hidden="true">·</span>
                     <span className="font-mono">{result.creditsUsed} credit(s)</span>
@@ -869,32 +951,31 @@ export function ScannerWorkspace({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
+                  <MpButton
                     type="button"
+                    variant="outline"
+                    size="xs"
                     onClick={() => setActiveTab('analysis')}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors"
                   >
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                    <ShieldCheck className="w-3.5 h-3.5" />
                     <span>View Analysis</span>
-                  </button>
-                  <button
+                  </MpButton>
+                  <MpButton
                     type="button"
-                    onClick={() => void handleGenerateReport('pdf')}
+                    variant="primary"
+                    size="xs"
+                    loading={reportBusyFormat === 'pdf'}
                     disabled={reportBusyFormat !== null}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 transition-colors"
+                    onClick={() => void handleGenerateReport('pdf')}
                   >
-                    {reportBusyFormat === 'pdf' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Download className="w-3.5 h-3.5" />
-                    )}
+                    {reportBusyFormat !== 'pdf' && <Download className="w-3.5 h-3.5" />}
                     <span>PDF Report</span>
-                  </button>
+                  </MpButton>
                 </div>
               </div>
 
               {reportNotice && (
-                <div className="p-3 rounded-lg bg-emerald-950/25 border border-emerald-900/50 text-xs text-emerald-300">
+                <div className="p-3 rounded-lg bg-[#F7F7F7] border border-[#111111] text-xs text-black font-medium">
                   {reportNotice}
                 </div>
               )}
@@ -904,30 +985,31 @@ export function ScannerWorkspace({
                 raw={result.raw}
                 historyScans={recentToolScans}
               />
-            </section>
+            </MpCard>
           )}
         </div>
       )}
 
       {/* TAB 3: Detailed Results */}
       {activeTab === 'results' && (
-        <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 sm:p-6 space-y-6">
+        <MpCard className="p-5 sm:p-6 space-y-6">
           {!activeExecution ? (
-            <div className="p-8 text-center text-sm text-slate-400">
+            <div className="p-8 text-center text-sm text-[#666666]">
               No completed {spec.title} telemetry available yet. Run a scan from the Scan tab.
             </div>
           ) : (
             <>
-              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-slate-800/80">
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#E5E5E5]">
                 <div>
-                  <div className="text-xs text-slate-400">
-                    Active Telemetry Snapshot · <span className="font-mono">{activeExecution.target}</span>
+                  <div className="text-xs text-[#666666]">
+                    Active Telemetry Snapshot ·{' '}
+                    <span className="font-mono text-black">{activeExecution.target}</span>
                   </div>
-                  <div className="text-sm font-medium text-slate-100 mt-0.5">
+                  <div className="text-sm font-semibold text-black mt-0.5">
                     {activeExecution.summary}
                   </div>
                 </div>
-                <span className="font-mono text-xs text-slate-400 tabular-nums">
+                <span className="font-mono text-xs text-[#666666] tabular-nums">
                   {new Date(activeExecution.timestamp).toLocaleString()}
                 </span>
               </div>
@@ -939,33 +1021,23 @@ export function ScannerWorkspace({
               />
 
               {inlineComparison && (
-                <div className="p-4 rounded-xl bg-[#090E1A] border border-blue-500/30 space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-blue-300">
+                <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-3">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-black">
                     <GitCompare className="w-4 h-4" />
                     <span>Comparison vs Previous Scan on {inlineComparison.target}</span>
                   </div>
-                  <p className="text-xs text-slate-400">{inlineComparison.summaryNote}</p>
+                  <p className="text-xs text-[#666666]">{inlineComparison.summaryNote}</p>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
                     {inlineComparison.fieldChanges.map((fc) => (
                       <div
                         key={fc.field}
-                        className="p-3 rounded-lg bg-[#0C1322] border border-slate-800/80 space-y-1"
+                        className="p-3 rounded-lg bg-white border border-[#E5E5E5] space-y-1"
                       >
-                        <div className="text-slate-400">{fc.field}</div>
-                        <div className="font-mono text-[11px] text-slate-500">
+                        <div className="text-[#666666]">{fc.field}</div>
+                        <div className="font-mono text-[11px] text-[#888888]">
                           Prev: {fc.previous}
                         </div>
-                        <div
-                          className={`font-mono text-xs font-medium ${
-                            fc.direction === 'improved'
-                              ? 'text-emerald-400'
-                              : fc.direction === 'regressed'
-                              ? 'text-red-400'
-                              : fc.direction === 'changed'
-                              ? 'text-amber-300'
-                              : 'text-slate-200'
-                          }`}
-                        >
+                        <div className="font-mono text-xs font-semibold text-black">
                           Curr: {fc.current}
                         </div>
                       </div>
@@ -975,90 +1047,102 @@ export function ScannerWorkspace({
               )}
             </>
           )}
-        </section>
+        </MpCard>
       )}
 
       {/* TAB 4: Analysis */}
       {activeTab === 'analysis' && (
-        <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 sm:p-6 space-y-6">
+        <MpCard className="p-5 sm:p-6 space-y-6">
           {!activeExecution || !deterministicAnalysis ? (
-            <div className="p-8 text-center text-sm text-slate-400">
+            <div className="p-8 text-center text-sm text-[#666666]">
               Run a scan first to inspect automated findings, evidence, and security posture commentary.
             </div>
           ) : (
             <>
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-slate-800/80">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 pb-4 border-b border-[#E5E5E5]">
                 <div className="space-y-1">
-                  <div className="text-xs text-slate-400">Overall Diagnostic Assessment</div>
-                  <div className="text-lg font-semibold text-slate-100">
+                  <div className="text-xs text-[#666666]">Overall Diagnostic Assessment</div>
+                  <div className="text-lg font-semibold text-black">
                     {deterministicAnalysis.overallAssessment}
                   </div>
-                  <p className="text-xs text-slate-300 leading-relaxed max-w-3xl">
+                  <p className="text-xs text-[#444444] leading-relaxed max-w-3xl">
                     {deterministicAnalysis.executiveSummary}
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={handleQuickTriage}
-                    disabled={aiLoading !== null}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition-colors"
-                  >
-                    {aiLoading === 'triage' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Zap className="w-3.5 h-3.5 text-amber-400" />
-                    )}
-                    <span>Quick Triage</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDeepAnalysis}
-                    disabled={aiLoading !== null}
-                    className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 transition-colors"
-                  >
-                    {aiLoading === 'deep' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Bot className="w-3.5 h-3.5" />
-                    )}
-                    <span>Deep Posture Review</span>
-                  </button>
+                  {aiAllowed ? (
+                    <>
+                      <MpButton
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        loading={aiLoading === 'triage'}
+                        disabled={aiLoading !== null}
+                        onClick={handleQuickTriage}
+                      >
+                        {aiLoading !== 'triage' && <Zap className="w-3.5 h-3.5" />}
+                        <span>Quick Triage</span>
+                      </MpButton>
+                      <MpButton
+                        type="button"
+                        variant="primary"
+                        size="xs"
+                        loading={aiLoading === 'deep'}
+                        disabled={aiLoading !== null}
+                        onClick={handleDeepAnalysis}
+                      >
+                        {aiLoading !== 'deep' && <Bot className="w-3.5 h-3.5" />}
+                        <span>Deep Posture Review</span>
+                      </MpButton>
+                    </>
+                  ) : (
+                    onNavigateSubscription && (
+                      <MpButton
+                        type="button"
+                        variant="outline"
+                        size="xs"
+                        onClick={onNavigateSubscription}
+                      >
+                        <Lock className="w-3.5 h-3.5" />
+                        <span>Unlock AI Security Analysis (Pro+)</span>
+                      </MpButton>
+                    )
+                  )}
                 </div>
               </div>
 
               {triageNote && (
-                <div className="p-3.5 rounded-lg bg-[#090E1A] border border-amber-500/30 text-xs text-slate-200 flex items-start gap-2.5">
-                  <Zap className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div className="p-3.5 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] text-xs text-[#111111] flex items-start gap-2.5">
+                  <Zap className="w-4 h-4 text-black shrink-0 mt-0.5" />
                   <div>
-                    <span className="font-semibold text-amber-300">Fast Triage: </span>
+                    <span className="font-semibold text-black">Fast Triage: </span>
                     {triageNote}
                   </div>
                 </div>
               )}
 
               {aiError && (
-                <div className="p-3.5 rounded-lg bg-red-950/30 border border-red-900/50 text-xs text-red-300">
+                <div className="p-3.5 rounded-lg bg-[#F7F7F7] border border-black text-xs text-[#111111] font-medium">
                   {aiError}
                 </div>
               )}
 
               {aiAnalysis && (
-                <div className="p-4 rounded-xl bg-[#090E1A] border border-emerald-500/30 space-y-2">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
+                <div className="p-4 rounded-xl bg-[#F7F7F7] border border-black space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold text-black">
                     <ShieldCheck className="w-4 h-4" />
                     <span>Security Posture & Remediation Review</span>
                   </div>
-                  <div className="text-xs text-slate-300 whitespace-pre-wrap leading-relaxed">
+                  <div className="text-xs text-[#444444] whitespace-pre-wrap leading-relaxed">
                     {aiAnalysis}
                   </div>
                 </div>
               )}
 
               {deterministicAnalysis.findings.length === 0 ? (
-                <div className="p-5 rounded-xl bg-emerald-950/20 border border-emerald-900/40 text-xs text-emerald-300 flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 shrink-0" />
+                <div className="p-5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] text-xs text-[#111111] flex items-center gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 text-black" />
                   <span>
                     No confirmed misconfigurations or warning conditions were detected in this scan.
                   </span>
@@ -1070,29 +1154,29 @@ export function ScannerWorkspace({
               )}
             </>
           )}
-        </section>
+        </MpCard>
       )}
 
       {/* TAB 5: Recommendations */}
       {activeTab === 'recommendations' && (
-        <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 sm:p-6 space-y-6">
+        <MpCard className="p-5 sm:p-6 space-y-6">
           {!deterministicAnalysis ? (
-            <div className="p-8 text-center text-sm text-slate-400">
+            <div className="p-8 text-center text-sm text-[#666666]">
               Run a scan to generate prioritized remediation recommendations and scope notes.
             </div>
           ) : (
             <>
               <div className="space-y-3">
-                <h3 className="text-sm font-semibold text-slate-100">
+                <h3 className="text-sm font-semibold text-black">
                   Practical Remediation & Configuration Guidance
                 </h3>
                 <div className="space-y-2.5">
                   {deterministicAnalysis.recommendations.map((rec, idx) => (
                     <div
                       key={rec}
-                      className="p-4 rounded-xl bg-[#090E1A] border border-slate-800/80 flex items-start gap-3 text-xs text-slate-200"
+                      className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] flex items-start gap-3 text-xs text-[#111111]"
                     >
-                      <span className="font-mono text-emerald-400 font-semibold shrink-0">
+                      <span className="font-mono text-black font-semibold shrink-0">
                         {String(idx + 1).padStart(2, '0')}
                       </span>
                       <span className="leading-relaxed">{rec}</span>
@@ -1101,101 +1185,122 @@ export function ScannerWorkspace({
                 </div>
               </div>
 
-              <div className="space-y-2.5 pt-2 border-t border-slate-800/80">
-                <h4 className="text-xs font-semibold text-slate-400">
+              <div className="space-y-2.5 pt-3 border-t border-[#E5E5E5]">
+                <h4 className="text-xs font-semibold text-[#666666]">
                   Measurement Scope & Diagnostic Limitations
                 </h4>
                 {deterministicAnalysis.limitations.map((lim) => (
                   <div
                     key={lim}
-                    className="p-3.5 rounded-lg bg-[#090E1A] border border-slate-800/80 text-xs text-slate-400 flex items-start gap-2.5"
+                    className="p-3.5 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] text-xs text-[#666666] flex items-start gap-2.5"
                   >
-                    <Info className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
+                    <Info className="w-4 h-4 text-black shrink-0 mt-0.5" />
                     <span className="leading-relaxed">{lim}</span>
                   </div>
                 ))}
               </div>
             </>
           )}
-        </section>
+        </MpCard>
       )}
 
       {/* TAB 6: Reports */}
       {activeTab === 'reports' && (
-        <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 sm:p-6 space-y-6">
+        <MpCard className="p-5 sm:p-6 space-y-6">
           <div className="space-y-1">
-            <h3 className="text-base font-semibold text-slate-100">
+            <h3 className="text-base font-semibold text-black">
               Individual {spec.title} Report Generator
             </h3>
-            <p className="text-xs text-slate-400">
+            <p className="text-xs text-[#666666]">
               Export formatted PDF, structured CSV, or machine-readable JSON reports for your latest{' '}
               {spec.title} telemetry and archive them in your Reports library.
             </p>
           </div>
 
           {!activeExecution ? (
-            <div className="p-6 rounded-xl bg-[#090E1A] border border-slate-800/80 text-xs text-slate-400">
+            <div className="p-6 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] text-xs text-[#666666]">
               Execute a {spec.title} scan first to enable report exports for this tool.
             </div>
           ) : (
-            <div className="p-4 rounded-xl bg-[#090E1A] border border-slate-800/80 space-y-4">
+            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div>
-                  <span className="text-slate-400">Active Target:</span>{' '}
-                  <span className="font-mono text-slate-100">{activeExecution.target}</span>
+                  <span className="text-[#666666]">Active Target:</span>{' '}
+                  <span className="font-mono text-black font-semibold">
+                    {activeExecution.target}
+                  </span>
                 </div>
-                <div className="font-mono text-slate-500">Ref: {activeScanRefId}</div>
+                <div className="font-mono text-[#888888]">Ref: {activeScanRefId}</div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-3">
-                <button
-                  type="button"
-                  onClick={() => void handleGenerateReport('pdf')}
-                  disabled={reportBusyFormat !== null}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white transition-colors"
-                >
-                  {reportBusyFormat === 'pdf' ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <FileText className="w-3.5 h-3.5" />
+              {!reportsAllowed ? (
+                <div className="p-4 rounded-lg bg-white border border-black flex flex-wrap items-center justify-between gap-3 text-xs text-[#111111]">
+                  <span>
+                    Report generation and export are disabled on the Free tier. Upgrade to Starter or
+                    higher to export PDF, CSV, and JSON reports.
+                  </span>
+                  {onNavigateSubscription && (
+                    <MpButton
+                      type="button"
+                      variant="primary"
+                      size="xs"
+                      onClick={onNavigateSubscription}
+                    >
+                      Upgrade Plan
+                    </MpButton>
                   )}
-                  <span>Generate & Download PDF</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleGenerateReport('csv')}
-                  disabled={reportBusyFormat !== null}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-slate-200 border border-slate-700 transition-colors"
-                >
-                  {reportBusyFormat === 'csv' ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-400" />
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-3">
+                  {allowedFormats.includes('pdf') && (
+                    <MpButton
+                      type="button"
+                      variant="primary"
+                      size="xs"
+                      loading={reportBusyFormat === 'pdf'}
+                      disabled={reportBusyFormat !== null}
+                      onClick={() => void handleGenerateReport('pdf')}
+                    >
+                      {reportBusyFormat !== 'pdf' && <FileText className="w-3.5 h-3.5" />}
+                      <span>Generate & Download PDF</span>
+                    </MpButton>
                   )}
-                  <span>Export CSV</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void handleGenerateReport('json')}
-                  disabled={reportBusyFormat !== null}
-                  className="inline-flex items-center gap-2 px-4 py-2 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-60 text-slate-200 border border-slate-700 transition-colors"
-                >
-                  {reportBusyFormat === 'json' ? (
-                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  ) : (
-                    <FileCode className="w-3.5 h-3.5 text-blue-400" />
+                  {allowedFormats.includes('csv') && (
+                    <MpButton
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      loading={reportBusyFormat === 'csv'}
+                      disabled={reportBusyFormat !== null}
+                      onClick={() => void handleGenerateReport('csv')}
+                    >
+                      {reportBusyFormat !== 'csv' && <FileSpreadsheet className="w-3.5 h-3.5" />}
+                      <span>Export CSV</span>
+                    </MpButton>
                   )}
-                  <span>Export JSON</span>
-                </button>
-              </div>
+                  {allowedFormats.includes('json') && (
+                    <MpButton
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      loading={reportBusyFormat === 'json'}
+                      disabled={reportBusyFormat !== null}
+                      onClick={() => void handleGenerateReport('json')}
+                    >
+                      {reportBusyFormat !== 'json' && <FileCode className="w-3.5 h-3.5" />}
+                      <span>Export JSON</span>
+                    </MpButton>
+                  )}
+                </div>
+              )}
 
               {reportNotice && (
-                <div className="p-3 rounded-lg bg-emerald-950/25 border border-emerald-900/50 text-xs text-emerald-300">
+                <div className="p-3 rounded-lg bg-white border border-[#111111] text-xs text-black font-medium">
                   {reportNotice}
                 </div>
               )}
               {reportError && (
-                <div className="p-3 rounded-lg bg-red-950/30 border border-red-900/50 text-xs text-red-300">
+                <div className="p-3 rounded-lg bg-white border border-black text-xs text-black font-medium">
                   {reportError}
                 </div>
               )}
@@ -1204,10 +1309,10 @@ export function ScannerWorkspace({
 
           {toolReports.length > 0 && (
             <div className="space-y-2">
-              <h4 className="text-xs font-semibold text-slate-300">
+              <h4 className="text-xs font-semibold text-black">
                 Saved {spec.title} Reports ({toolReports.length})
               </h4>
-              <div className="divide-y divide-slate-800/70 rounded-xl border border-slate-800/80 bg-[#090E1A]">
+              <div className="divide-y divide-[#E5E5E5] rounded-xl border border-[#E5E5E5] bg-[#F7F7F7]">
                 {toolReports.slice(0, 10).map((rep) => {
                   const ts = timestampToMillis(rep.createdAt);
                   return (
@@ -1216,10 +1321,10 @@ export function ScannerWorkspace({
                       className="px-4 py-3 flex items-center justify-between gap-4 text-xs"
                     >
                       <div className="min-w-0">
-                        <div className="font-mono text-slate-200 truncate">
+                        <div className="font-mono text-black font-medium truncate">
                           {rep.target} · {rep.format.toUpperCase()}
                         </div>
-                        <div className="text-slate-400 truncate">
+                        <div className="text-[#666666] truncate">
                           {rep.overallAssessment} · {rep.findingsCount} finding(s) ·{' '}
                           {ts ? new Date(ts).toLocaleString() : 'Just now'}
                         </div>
@@ -1228,7 +1333,7 @@ export function ScannerWorkspace({
                         type="button"
                         onClick={() => void deleteReportRecord(rep.id)}
                         aria-label={`Delete report ${rep.id}`}
-                        className="p-1.5 text-slate-500 hover:text-red-400 rounded-md transition-colors shrink-0"
+                        className="p-1.5 text-[#888888] hover:text-black rounded-md transition-colors shrink-0 cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -1238,23 +1343,23 @@ export function ScannerWorkspace({
               </div>
             </div>
           )}
-        </section>
+        </MpCard>
       )}
 
       {/* TAB 7: Scan History */}
       {activeTab === 'history' && (
-        <section className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden">
-          <div className="px-5 py-3.5 border-b border-slate-800/80 flex items-center justify-between">
-            <h3 className="text-xs font-semibold text-slate-300">
+        <MpCard className="overflow-hidden">
+          <div className="px-5 py-3.5 border-b border-[#E5E5E5] flex items-center justify-between">
+            <h3 className="text-xs font-semibold text-black">
               {spec.title} Execution History ({recentToolScans.length})
             </h3>
           </div>
           {recentToolScans.length === 0 ? (
-            <div className="p-8 text-center text-sm text-slate-400">
+            <div className="p-8 text-center text-sm text-[#666666]">
               No {spec.title} runs recorded yet.
             </div>
           ) : (
-            <div className="divide-y divide-slate-800/60">
+            <div className="divide-y divide-[#E5E5E5]">
               {recentToolScans.slice(0, 20).map((scan) => {
                 const ts = timestampToMillis(scan.createdAt);
                 return (
@@ -1262,21 +1367,23 @@ export function ScannerWorkspace({
                     key={scan.id}
                     type="button"
                     onClick={() => onInspectScan(scan)}
-                    className="w-full text-left px-5 py-3.5 hover:bg-slate-800/40 flex items-center justify-between gap-4 transition-colors"
+                    className="w-full text-left px-5 py-3.5 hover:bg-[#F7F7F7] flex items-center justify-between gap-4 transition-colors cursor-pointer"
                   >
                     <div className="min-w-0">
-                      <div className="font-mono text-xs text-slate-200 truncate">{scan.target}</div>
-                      <div className="text-xs text-slate-400 truncate mt-0.5">{scan.summary}</div>
+                      <div className="font-mono text-xs text-black font-medium truncate">
+                        {scan.target}
+                      </div>
+                      <div className="text-xs text-[#666666] truncate mt-0.5">{scan.summary}</div>
                     </div>
                     <div className="text-right shrink-0 space-y-0.5">
                       <div
-                        className={`text-xs font-medium ${
-                          scan.status === 'success' ? 'text-emerald-400' : 'text-red-400'
+                        className={`text-xs font-semibold ${
+                          scan.status === 'success' ? 'text-black' : 'text-[#666666]'
                         }`}
                       >
                         {scan.status === 'success' ? 'Success' : 'Failed'}
                       </div>
-                      <div className="font-mono text-xs text-slate-500 tabular-nums">
+                      <div className="font-mono text-xs text-[#888888] tabular-nums">
                         {ts ? new Date(ts).toLocaleString() : '—'}
                       </div>
                     </div>
@@ -1285,7 +1392,7 @@ export function ScannerWorkspace({
               })}
             </div>
           )}
-        </section>
+        </MpCard>
       )}
     </div>
   );

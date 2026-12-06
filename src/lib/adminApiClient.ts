@@ -7,20 +7,43 @@ import {
 import { getCsrfTokenFromCookie } from './authApiClient.ts';
 import type {
   AccountStatus,
+  AdminInviteRecord,
   AdminRole,
   AdminSessionInfo,
+  AdminUserRecord,
+  AnnouncementRecord,
   ApiUsageLogEntry,
+  ApiUsageSummary,
+  AuditLogRecord,
+  CmsPermissionKey,
+  ContactSubmission,
   CouponCodeRecord,
+  CouponRedemptionRecord,
+  InvoiceRecord,
+  MonitoredWebsiteRecord,
   NormalizedScanResult,
+  NotificationLogRecord,
+  PaymentTransactionRecord,
+  PremiumBadgeInfo,
   PricingPlan,
   PublicSystemStatus,
   ReportFormat,
+  ReportRecord,
   ScanAdvancedOptions,
   ScanExecutionResponse,
+  ScanRecord,
   ScanToolId,
+  SubscriptionAssignmentHistoryEntry,
   SubscriptionStatus,
+  SubscriptionStatusHistoryEntry,
+  SupportTicketRecord,
+  SupportTicketReplyRecord,
   SystemHealthSnapshot,
   SystemSettingsConfig,
+  TicketPriority,
+  TicketStatus,
+  UsagePeriodRecord,
+  UserSubscriptionRecord,
 } from '../shared/types.ts';
 
 export { getAdminSessionToken, setAdminSessionToken };
@@ -108,29 +131,39 @@ async function adminApiFetch<T>(
   return parsed as T;
 }
 
-export async function fetchPublicSystemStatus(): Promise<PublicSystemStatus> {
+const DEFAULT_PUBLIC_STATUS: PublicSystemStatus = {
+  maintenanceMode: false,
+  maintenanceMessage: '',
+  maintenanceProgressPercent: null,
+  maintenanceRetryLater: true,
+  maintenanceServiceStatuses: {},
+  registrationEnabled: true,
+  platformName: 'MeshPilot',
+  brandTagline: 'Monitor. Secure. Optimize.',
+};
+
+export async function probePublicSystemStatus(): Promise<{
+  ok: boolean;
+  status: PublicSystemStatus;
+}> {
   try {
-    const res = await fetch(buildApiUrl('/api/public/status'), { credentials: 'include' });
+    const res = await fetch(buildApiUrl('/api/public/status'), {
+      credentials: 'include',
+      cache: 'no-store',
+    });
     const data = (await res.json()) as { ok?: boolean; status?: PublicSystemStatus };
     if (!res.ok || !data.status) {
-      return {
-        maintenanceMode: false,
-        maintenanceMessage: '',
-        registrationEnabled: true,
-        platformName: 'MeshPilot',
-        brandTagline: 'Monitor. Secure. Optimize.',
-      };
+      return { ok: false, status: DEFAULT_PUBLIC_STATUS };
     }
-    return data.status;
+    return { ok: true, status: data.status };
   } catch {
-    return {
-      maintenanceMode: false,
-      maintenanceMessage: '',
-      registrationEnabled: true,
-      platformName: 'MeshPilot',
-      brandTagline: 'Monitor. Secure. Optimize.',
-    };
+    return { ok: false, status: DEFAULT_PUBLIC_STATUS };
   }
+}
+
+export async function fetchPublicSystemStatus(): Promise<PublicSystemStatus> {
+  const result = await probePublicSystemStatus();
+  return result.status;
 }
 
 export async function validateCouponCodeOnServer(params: {
@@ -156,6 +189,7 @@ export interface AdminAuthStatusResponse {
   uid: string;
   email: string;
   role: AdminRole | null;
+  cmsPermissions?: CmsPermissionKey[];
   accountStatus: string;
   passcodeConfigured: boolean;
   isRootSuperAdmin: boolean;
@@ -221,6 +255,7 @@ export async function syncAdminDirectoryOnServer(payload: {
   role?: AdminRole;
   status?: AccountStatus;
   assignedUserIds?: string[];
+  cmsPermissions?: CmsPermissionKey[];
 }): Promise<void> {
   await adminApiFetch('/api/admin/directory/sync', {
     method: 'POST',
@@ -230,12 +265,14 @@ export async function syncAdminDirectoryOnServer(payload: {
 
 export async function syncAdminInviteOnServer(payload: {
   action?: 'upsert' | 'revoke';
+  id?: string;
   email: string;
   displayName?: string;
   role?: AdminRole;
   assignedUserIds?: string[];
-}): Promise<void> {
-  await adminApiFetch('/api/admin/directory/invites', {
+  cmsPermissions?: CmsPermissionKey[];
+}): Promise<{ ok?: boolean; invite?: AdminInviteRecord }> {
+  return adminApiFetch('/api/admin/directory/invites', {
     method: 'POST',
     body: JSON.stringify(payload),
   });
@@ -422,3 +459,260 @@ export async function downloadAdminReportFromServer(params: {
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
 }
+
+export interface EnrichedAdminSubscription extends UserSubscriptionRecord {
+  accountStatus: AccountStatus;
+  badge: PremiumBadgeInfo | null;
+  usage: UsagePeriodRecord;
+}
+
+export interface AdminSubscriptionOverviewResponse {
+  ok: boolean;
+  metrics: {
+    totalSubscriptions: number;
+    freeSubscriptions: number;
+    activePaidSubscriptions: number;
+    expiredSubscriptions: number;
+    cancelledSubscriptions: number;
+    pendingOrFailedCount: number;
+    suspendedSubscriptions: number;
+    manuallyAssignedCount: number;
+    verifiedPaymentRevenueInr: number;
+  };
+  plans: PricingPlan[];
+  subscriptions: EnrichedAdminSubscription[];
+  payments: PaymentTransactionRecord[];
+  invoices: InvoiceRecord[];
+  assignmentHistory: SubscriptionAssignmentHistoryEntry[];
+  statusHistory: SubscriptionStatusHistoryEntry[];
+}
+
+export async function fetchAdminSubscriptionsOverview(): Promise<AdminSubscriptionOverviewResponse> {
+  return adminApiFetch('/api/admin/subscriptions/overview', { method: 'GET' });
+}
+
+export async function assignSubscriptionAdmin(params: {
+  userId: string;
+  userEmail?: string;
+  actionType: SubscriptionAssignmentHistoryEntry['actionType'];
+  planId: string;
+  billingCycle?: 'monthly' | 'annual' | 'manual';
+  startDate?: string;
+  expiryDate?: string;
+  extendDays?: number;
+  status?: SubscriptionStatus;
+  autoRenew?: boolean;
+  reason: string;
+  adminNotes?: string;
+}): Promise<{
+  ok: boolean;
+  subscription: UserSubscriptionRecord;
+  badge: PremiumBadgeInfo | null;
+  assignmentEntry: SubscriptionAssignmentHistoryEntry;
+}> {
+  return adminApiFetch('/api/admin/subscriptions/assign', {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+export async function fetchAdminPlansApi(): Promise<PricingPlan[]> {
+  const res = await adminApiFetch<{ ok: boolean; plans: PricingPlan[] }>('/api/admin/plans', {
+    method: 'GET',
+  });
+  return res.plans;
+}
+
+export async function saveAdminPlanApi(plan: PricingPlan, isNew = false): Promise<PricingPlan> {
+  const url = isNew ? '/api/admin/plans' : `/api/admin/plans/${encodeURIComponent(plan.id)}`;
+  const res = await adminApiFetch<{ ok: boolean; plan: PricingPlan }>(url, {
+    method: isNew ? 'POST' : 'PUT',
+    body: JSON.stringify(plan),
+  });
+  return res.plan;
+}
+
+export async function deleteAdminPlanApi(planId: string): Promise<void> {
+  await adminApiFetch<{ ok: boolean }>(`/api/admin/plans/${encodeURIComponent(planId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export interface AdminWorkspaceOverviewResponse {
+  ok: boolean;
+  admins: AdminUserRecord[];
+  invites: AdminInviteRecord[];
+  scans: ScanRecord[];
+  reports: ReportRecord[];
+  websites: MonitoredWebsiteRecord[];
+  notificationLogs: NotificationLogRecord[];
+  apiUsageSummaries: ApiUsageSummary[];
+  coupons: CouponCodeRecord[];
+  couponRedemptions: CouponRedemptionRecord[];
+  tickets: SupportTicketRecord[];
+  inquiries: ContactSubmission[];
+  announcements: AnnouncementRecord[];
+  auditLogs: AuditLogRecord[];
+}
+
+export async function fetchAdminWorkspaceOverview(): Promise<AdminWorkspaceOverviewResponse> {
+  return adminApiFetch<AdminWorkspaceOverviewResponse>('/api/admin/workspace/overview', {
+    method: 'GET',
+  });
+}
+
+export async function appendAuditLogApi(entry: {
+  action: string;
+  targetType: string;
+  targetId: string;
+  summary: string;
+  metadata?: Record<string, unknown>;
+}): Promise<void> {
+  await adminApiFetch<{ ok: boolean }>('/api/admin/audit-logs', {
+    method: 'POST',
+    body: JSON.stringify(entry),
+  });
+}
+
+export async function updateCustomerProfileAdminApi(
+  uid: string,
+  patch: { internalNotes?: string; assignedAdminId?: string }
+): Promise<void> {
+  await adminApiFetch<{ ok: boolean }>(`/api/admin/users/${encodeURIComponent(uid)}/profile`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
+  });
+}
+
+export async function recordAdminRefundApi(params: {
+  txId: string;
+  refundAmountInr: number;
+  refundReason: string;
+}): Promise<{ ok: boolean; payment: PaymentTransactionRecord; invoice?: InvoiceRecord }> {
+  return adminApiFetch(`/api/admin/payments/${encodeURIComponent(params.txId)}/refund`, {
+    method: 'POST',
+    body: JSON.stringify({
+      refundAmountInr: params.refundAmountInr,
+      refundReason: params.refundReason,
+    }),
+  });
+}
+
+export async function deleteAdminScanApi(scanId: string): Promise<void> {
+  await adminApiFetch<{ ok: boolean }>(`/api/admin/scans/${encodeURIComponent(scanId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function deleteAdminReportApi(reportId: string): Promise<void> {
+  await adminApiFetch<{ ok: boolean }>(`/api/admin/reports/${encodeURIComponent(reportId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function updateAdminWebsiteApi(
+  siteId: string,
+  patch: {
+    status?: MonitoredWebsiteRecord['status'];
+    scheduleFrequency?: MonitoredWebsiteRecord['scheduleFrequency'];
+  }
+): Promise<MonitoredWebsiteRecord> {
+  const res = await adminApiFetch<{ ok: boolean; website: MonitoredWebsiteRecord }>(
+    `/api/admin/websites/${encodeURIComponent(siteId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }
+  );
+  return res.website;
+}
+
+export async function saveAdminCouponApi(coupon: Partial<CouponCodeRecord>): Promise<CouponCodeRecord> {
+  const res = await adminApiFetch<{ ok: boolean; coupon: CouponCodeRecord }>('/api/admin/coupons', {
+    method: 'POST',
+    body: JSON.stringify(coupon),
+  });
+  return res.coupon;
+}
+
+export async function deleteAdminCouponApi(couponId: string): Promise<void> {
+  await adminApiFetch<{ ok: boolean }>(`/api/admin/coupons/${encodeURIComponent(couponId)}`, {
+    method: 'DELETE',
+  });
+}
+
+export async function saveAdminAnnouncementApi(
+  announcement: Partial<AnnouncementRecord>
+): Promise<AnnouncementRecord> {
+  const res = await adminApiFetch<{ ok: boolean; announcement: AnnouncementRecord }>(
+    '/api/admin/announcements',
+    {
+      method: 'POST',
+      body: JSON.stringify(announcement),
+    }
+  );
+  return res.announcement;
+}
+
+export async function deleteAdminAnnouncementApi(announcementId: string): Promise<void> {
+  await adminApiFetch<{ ok: boolean }>(
+    `/api/admin/announcements/${encodeURIComponent(announcementId)}`,
+    { method: 'DELETE' }
+  );
+}
+
+export async function updateAdminContactStatusApi(
+  id: string,
+  status: ContactSubmission['status']
+): Promise<ContactSubmission> {
+  const res = await adminApiFetch<{ ok: boolean; submission: ContactSubmission }>(
+    `/api/admin/contact/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
+    }
+  );
+  return res.submission;
+}
+
+export async function updateAdminTicketApi(
+  ticketId: string,
+  patch: {
+    status?: TicketStatus;
+    priority?: TicketPriority;
+    assignedAdminUid?: string;
+    assignedAdminEmail?: string;
+    internalNotes?: string;
+  }
+): Promise<SupportTicketRecord> {
+  const res = await adminApiFetch<{ ok: boolean; ticket: SupportTicketRecord }>(
+    `/api/admin/tickets/${encodeURIComponent(ticketId)}`,
+    {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }
+  );
+  return res.ticket;
+}
+
+export async function fetchAdminTicketRepliesApi(
+  ticketId: string
+): Promise<SupportTicketReplyRecord[]> {
+  const res = await adminApiFetch<{ ok: boolean; replies: SupportTicketReplyRecord[] }>(
+    `/api/admin/tickets/${encodeURIComponent(ticketId)}/replies`,
+    { method: 'GET' }
+  );
+  return res.replies;
+}
+
+export async function addAdminTicketReplyApi(
+  ticketId: string,
+  params: { message: string; isInternal?: boolean; nextStatus?: TicketStatus }
+): Promise<{ reply: SupportTicketReplyRecord; ticket: SupportTicketRecord }> {
+  return adminApiFetch(`/api/admin/tickets/${encodeURIComponent(ticketId)}/replies`, {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+}
+
+

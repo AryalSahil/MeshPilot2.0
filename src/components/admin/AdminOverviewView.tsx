@@ -1,5 +1,7 @@
 import React, { useMemo } from 'react';
+import type { AdminSubscriptionOverviewResponse } from '../../lib/adminApiClient.ts';
 import { timestampToMillis } from '../../lib/firestoreStore.ts';
+import { useGsapCountUp } from '../../lib/gsapAnimations.ts';
 import type {
   AdminRole,
   ApiUsageLogEntry,
@@ -14,6 +16,7 @@ import type {
   UserSubscriptionRecord,
 } from '../../shared/types.ts';
 import { TOOL_SPECS } from '../navigationConfig.ts';
+import { MpCard } from '../ui/MonochromePrimitives.tsx';
 import type { AdminSectionId } from './adminNavConfig.ts';
 import {
   formatInr,
@@ -34,6 +37,7 @@ interface AdminOverviewViewProps {
   apiUsageSummaries: ApiUsageSummary[];
   apiLogs: ApiUsageLogEntry[];
   lastCreditsRemaining: number | null;
+  adminSubMetrics?: AdminSubscriptionOverviewResponse['metrics'] | null;
   onNavigate: (section: AdminSectionId) => void;
 }
 
@@ -83,6 +87,7 @@ export function AdminOverviewView({
   apiUsageSummaries,
   apiLogs,
   lastCreditsRemaining,
+  adminSubMetrics = null,
   onNavigate,
 }: AdminOverviewViewProps) {
   const isSuper = role === 'super_admin';
@@ -99,15 +104,19 @@ export function AdminOverviewView({
     startOfMonth.setHours(0, 0, 0, 0);
     const monthMs = startOfMonth.getTime();
 
-    const activeUsers = users.filter((u) => u.status !== 'suspended').length;
-    const activeSubscriptions = subscriptions.filter(
-      (s) => s.status === 'active' || s.status === 'trial'
-    );
-    const freeSubs = activeSubscriptions.filter((s) => {
+    const activeUsers = users.filter((u) => u.status !== 'suspended' && u.status !== 'disabled').length;
+    const activeSubscriptions = subscriptions.filter((s) => s.status === 'active');
+    const freeSubsFromList = subscriptions.filter((s) => {
+      if (s.status === 'free') return true;
       const p = plans.find((pl) => pl.id === s.planId);
-      return !p || p.monthlyPriceInr === 0;
+      return s.status === 'active' && (!p || p.monthlyPriceInr === 0);
     }).length;
-    const paidSubs = activeSubscriptions.length - freeSubs;
+    const paidSubsFromList = activeSubscriptions.filter((s) => {
+      const p = plans.find((pl) => pl.id === s.planId);
+      return Boolean(p && p.monthlyPriceInr > 0);
+    }).length;
+    const freeSubs = adminSubMetrics ? adminSubMetrics.freeSubscriptions : freeSubsFromList;
+    const paidSubs = adminSubMetrics ? adminSubMetrics.activePaidSubscriptions : paidSubsFromList;
 
     const scansToday = scans.filter((s) => timestampToMillis(s.createdAt) >= todayMs).length;
     const scansThisMonth = scans.filter((s) => timestampToMillis(s.createdAt) >= monthMs).length;
@@ -128,7 +137,6 @@ export function AdminOverviewView({
       .filter((p) => timestampToMillis(p.createdAt) >= monthMs)
       .reduce((acc, p) => acc + Math.max(0, (p.amountInr || 0) - (p.refundAmountInr || 0)), 0);
 
-    // Projected MRR strictly from active paid subscriptions
     const projectedMrr = activeSubscriptions.reduce((acc, sub) => {
       if (sub.status !== 'active') return acc;
       const plan = plans.find((p) => p.id === sub.planId);
@@ -136,7 +144,6 @@ export function AdminOverviewView({
       return acc + (sub.billingCycle === 'annual' ? plan.annualPriceInr : plan.monthlyPriceInr);
     }, 0);
 
-    // API statistics combining persisted summaries and runtime provider telemetry
     const totalCreditsFromDb = apiUsageSummaries.reduce(
       (acc, s) => acc + (s.totalCreditsUsed || 0),
       0
@@ -151,7 +158,6 @@ export function AdminOverviewView({
         ? Math.round(apiLogs.reduce((acc, l) => acc + (l.durationMs || 0), 0) / apiLogs.length)
         : null;
 
-    // Distributions
     const toolCounts: Record<string, number> = {};
     for (const s of scans) {
       toolCounts[s.tool] = (toolCounts[s.tool] || 0) + 1;
@@ -189,7 +195,7 @@ export function AdminOverviewView({
       activeUsers,
       freeSubs,
       paidSubs,
-      activeSubsCount: activeSubscriptions.length,
+      activeSubsCount: adminSubMetrics ? adminSubMetrics.totalSubscriptions : subscriptions.length,
       scansToday,
       scansThisMonth,
       failedScans,
@@ -206,7 +212,23 @@ export function AdminOverviewView({
       planDistribution,
       apiByToolDistribution,
     };
-  }, [users, scans, subscriptions, plans, payments, tickets, apiUsageSummaries, apiLogs]);
+  }, [
+    users,
+    scans,
+    subscriptions,
+    plans,
+    payments,
+    tickets,
+    apiUsageSummaries,
+    apiLogs,
+    adminSubMetrics,
+  ]);
+
+  const animatedUsers = useGsapCountUp(users.length);
+  const animatedSubs = useGsapCountUp(metrics.activeSubsCount);
+  const animatedScans = useGsapCountUp(scans.length);
+  const animatedReports = useGsapCountUp(reports.length);
+  const animatedTickets = useGsapCountUp(metrics.openTickets);
 
   const userGrowthBuckets = useMemo(
     () => buildLast7DaysBuckets(users, (u) => timestampToMillis(u.createdAt)),
@@ -235,15 +257,16 @@ export function AdminOverviewView({
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           <button
             type="button"
+            data-gsap="widget"
             onClick={() => onNavigate('users')}
-            className="text-left bg-[#111827] hover:border-slate-700 border border-slate-800/80 rounded-xl p-5 transition-colors"
+            className="text-left bg-white hover:border-[#BDBDBD] hover:shadow-[0_6px_20px_rgba(0,0,0,0.04)] border border-[#E5E5E5] rounded-xl p-5 transition-all cursor-pointer"
           >
-            <div className="text-xs text-slate-400">Total Users</div>
-            <div className="mt-2 font-mono text-2xl font-semibold text-slate-100 tabular-nums">
-              {users.length}
+            <div className="text-xs font-medium text-[#666666]">Total Users</div>
+            <div className="mt-2 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
+              {animatedUsers}
             </div>
-            <div className="mt-1.5 text-xs text-slate-400 tabular-nums">
-              <span className="text-emerald-400">{metrics.activeUsers} active</span>
+            <div className="mt-1.5 text-xs text-[#666666] tabular-nums">
+              <span className="font-medium text-[#111111]">{metrics.activeUsers} active</span>
               {' · '}
               <span>{users.length - metrics.activeUsers} suspended</span>
             </div>
@@ -251,33 +274,35 @@ export function AdminOverviewView({
 
           <button
             type="button"
+            data-gsap="widget"
             onClick={() => onNavigate('subscriptions')}
-            className="text-left bg-[#111827] hover:border-slate-700 border border-slate-800/80 rounded-xl p-5 transition-colors"
+            className="text-left bg-white hover:border-[#BDBDBD] hover:shadow-[0_6px_20px_rgba(0,0,0,0.04)] border border-[#E5E5E5] rounded-xl p-5 transition-all cursor-pointer"
           >
-            <div className="text-xs text-slate-400">Subscriptions</div>
-            <div className="mt-2 font-mono text-2xl font-semibold text-slate-100 tabular-nums">
-              {metrics.activeSubsCount}
+            <div className="text-xs font-medium text-[#666666]">Subscriptions</div>
+            <div className="mt-2 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
+              {animatedSubs}
             </div>
-            <div className="mt-1.5 text-xs text-slate-400 tabular-nums">
-              <span className="text-emerald-400">{metrics.paidSubs} paid</span>
+            <div className="mt-1.5 text-xs text-[#666666] tabular-nums">
+              <span className="font-medium text-[#111111]">{metrics.paidSubs} paid active</span>
               {' · '}
-              <span>{metrics.freeSubs} free/trial</span>
+              <span>{metrics.freeSubs} free</span>
             </div>
           </button>
 
           {!isSupportOnly && (
             <button
               type="button"
+              data-gsap="widget"
               onClick={() => onNavigate('scans')}
-              className="text-left bg-[#111827] hover:border-slate-700 border border-slate-800/80 rounded-xl p-5 transition-colors"
+              className="text-left bg-white hover:border-[#BDBDBD] hover:shadow-[0_6px_20px_rgba(0,0,0,0.04)] border border-[#E5E5E5] rounded-xl p-5 transition-all cursor-pointer"
             >
-              <div className="text-xs text-slate-400">Total Scans Executed</div>
-              <div className="mt-2 font-mono text-2xl font-semibold text-slate-100 tabular-nums">
-                {scans.length}
+              <div className="text-xs font-medium text-[#666666]">Total Scans Executed</div>
+              <div className="mt-2 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
+                {animatedScans}
               </div>
-              <div className="mt-1.5 text-xs text-slate-400 tabular-nums">
+              <div className="mt-1.5 text-xs text-[#666666] tabular-nums">
                 {metrics.scansToday} today · {metrics.scansThisMonth} this month ·{' '}
-                <span className={metrics.failedScans > 0 ? 'text-red-400' : 'text-slate-500'}>
+                <span className={metrics.failedScans > 0 ? 'font-semibold text-black' : 'text-[#888888]'}>
                   {metrics.failedScans} failed
                 </span>
               </div>
@@ -287,14 +312,15 @@ export function AdminOverviewView({
           {!isSupportOnly && (
             <button
               type="button"
+              data-gsap="widget"
               onClick={() => onNavigate('reports')}
-              className="text-left bg-[#111827] hover:border-slate-700 border border-slate-800/80 rounded-xl p-5 transition-colors"
+              className="text-left bg-white hover:border-[#BDBDBD] hover:shadow-[0_6px_20px_rgba(0,0,0,0.04)] border border-[#E5E5E5] rounded-xl p-5 transition-all cursor-pointer"
             >
-              <div className="text-xs text-slate-400">Generated Reports & Websites</div>
-              <div className="mt-2 font-mono text-2xl font-semibold text-slate-100 tabular-nums">
-                {reports.length}
+              <div className="text-xs font-medium text-[#666666]">Generated Reports & Websites</div>
+              <div className="mt-2 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
+                {animatedReports}
               </div>
-              <div className="mt-1.5 text-xs text-slate-400 tabular-nums">
+              <div className="mt-1.5 text-xs text-[#666666] tabular-nums">
                 {websites.length} monitored websites tracked
               </div>
             </button>
@@ -304,14 +330,15 @@ export function AdminOverviewView({
             <>
               <button
                 type="button"
+                data-gsap="widget"
                 onClick={() => onNavigate('revenue')}
-                className="text-left bg-[#111827] hover:border-slate-700 border border-slate-800/80 rounded-xl p-5 transition-colors"
+                className="text-left bg-white hover:border-[#BDBDBD] hover:shadow-[0_6px_20px_rgba(0,0,0,0.04)] border border-[#E5E5E5] rounded-xl p-5 transition-all cursor-pointer"
               >
-                <div className="text-xs text-slate-400">Collected Net Revenue</div>
-                <div className="mt-2 font-mono text-2xl font-semibold text-emerald-400 tabular-nums">
+                <div className="text-xs font-medium text-[#666666]">Collected Net Revenue</div>
+                <div className="mt-2 font-mono text-2xl font-semibold text-black tabular-nums">
                   {formatInr(metrics.netCollectedRevenue)}
                 </div>
-                <div className="mt-1.5 text-xs text-slate-400 tabular-nums">
+                <div className="mt-1.5 text-xs text-[#666666] tabular-nums">
                   This month: {formatInr(metrics.monthCaptured)} · Projected MRR:{' '}
                   {formatInr(metrics.projectedMrr)}
                 </div>
@@ -319,43 +346,45 @@ export function AdminOverviewView({
 
               <button
                 type="button"
+                data-gsap="widget"
                 onClick={() => onNavigate('api')}
-                className="text-left bg-[#111827] hover:border-slate-700 border border-slate-800/80 rounded-xl p-5 transition-colors"
+                className="text-left bg-white hover:border-[#BDBDBD] hover:shadow-[0_6px_20px_rgba(0,0,0,0.04)] border border-[#E5E5E5] rounded-xl p-5 transition-all cursor-pointer"
               >
-                <div className="text-xs text-slate-400">Geekflare API Credits & Latency</div>
-                <div className="mt-2 font-mono text-2xl font-semibold text-slate-100 tabular-nums">
+                <div className="text-xs font-medium text-[#666666]">Geekflare API Credits & Latency</div>
+                <div className="mt-2 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
                   {metrics.totalCreditsFromDb} cr
                 </div>
-                <div className="mt-1.5 text-xs text-slate-400 tabular-nums">
+                <div className="mt-1.5 text-xs text-[#666666] tabular-nums">
                   {metrics.totalApiCalls} calls · {metrics.apiFailures} failed ·{' '}
                   {metrics.avgApiLatencyMs !== null ? `${metrics.avgApiLatencyMs} ms avg` : 'No recent calls'}
                 </div>
               </button>
 
-              <div className="bg-[#111827] border border-slate-800/80 rounded-xl p-5">
-                <div className="text-xs text-slate-400">Provider Credit Balance Header</div>
-                <div className="mt-2 font-mono text-2xl font-semibold text-slate-100 tabular-nums">
+              <MpCard data-gsap="widget" className="p-5">
+                <div className="text-xs font-medium text-[#666666]">Provider Credit Balance Header</div>
+                <div className="mt-2 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
                   {lastCreditsRemaining !== null ? lastCreditsRemaining : '—'}
                 </div>
-                <div className="mt-1.5 text-xs text-slate-400">
+                <div className="mt-1.5 text-xs text-[#666666]">
                   {lastCreditsRemaining !== null
                     ? 'Reported by Geekflare response headers'
                     : 'Shown when provider returns remaining quota header'}
                 </div>
-              </div>
+              </MpCard>
             </>
           )}
 
           <button
             type="button"
+            data-gsap="widget"
             onClick={() => onNavigate('tickets')}
-            className="text-left bg-[#111827] hover:border-slate-700 border border-slate-800/80 rounded-xl p-5 transition-colors"
+            className="text-left bg-white hover:border-[#BDBDBD] hover:shadow-[0_6px_20px_rgba(0,0,0,0.04)] border border-[#E5E5E5] rounded-xl p-5 transition-all cursor-pointer"
           >
-            <div className="text-xs text-slate-400">Open Support Tickets</div>
-            <div className="mt-2 font-mono text-2xl font-semibold text-slate-100 tabular-nums">
-              {metrics.openTickets}
+            <div className="text-xs font-medium text-[#666666]">Open Support Tickets</div>
+            <div className="mt-2 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
+              {animatedTickets}
             </div>
-            <div className="mt-1.5 text-xs text-slate-400 tabular-nums">
+            <div className="mt-1.5 text-xs text-[#666666] tabular-nums">
               {tickets.length} total tickets logged
             </div>
           </button>
@@ -368,7 +397,7 @@ export function AdminOverviewView({
           title="User Registrations (Last 7 Days)"
           subtitle="New operator & customer accounts persisted in Firestore"
           buckets={userGrowthBuckets}
-          barColor="#3B82F6"
+          barColor="#111111"
         />
 
         {!isSupportOnly && (
@@ -376,7 +405,7 @@ export function AdminOverviewView({
             title="Diagnostic Scan Activity (Last 7 Days)"
             subtitle="Live Geekflare scan executions across all workspaces"
             buckets={scanVolumeBuckets}
-            barColor="#10B981"
+            barColor="#000000"
           />
         )}
 
@@ -386,7 +415,7 @@ export function AdminOverviewView({
             subtitle="Verified Razorpay captured transactions minus refunds (INR)"
             buckets={revenueBuckets}
             valueFormatter={formatInr}
-            barColor="#10B981"
+            barColor="#111111"
           />
         )}
 

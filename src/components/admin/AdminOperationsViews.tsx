@@ -1,27 +1,28 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Activity,
-  AlertTriangle,
   CheckCircle2,
   Download,
   Eye,
   Globe,
   KeyRound,
-  Loader2,
   PauseCircle,
   PlayCircle,
   RefreshCw,
   RotateCw,
   Search,
   Trash2,
-  X,
   XCircle,
 } from 'lucide-react';
 import {
+  appendAuditLogApi,
+  deleteAdminReportApi,
+  deleteAdminScanApi,
   downloadAdminReportFromServer,
   fetchAdminApiConfigStatus,
   retryScanOnServer,
   testGeekflareLiveConnection,
+  updateAdminWebsiteApi,
   updateGeekflareRuntimeKey,
   type AdminApiConfigStatusResponse,
 } from '../../lib/adminApiClient.ts';
@@ -29,6 +30,7 @@ import {
   appendAuditLog,
   deleteReportAsAdmin,
   deleteScanAsAdmin,
+  hasVerifiedFirebaseClientSession,
   updateMonitoredWebsiteAdmin,
 } from '../../lib/adminStore.ts';
 import { timestampToMillis } from '../../lib/firestoreStore.ts';
@@ -44,6 +46,15 @@ import type {
 } from '../../shared/types.ts';
 import { TOOL_SPECS } from '../navigationConfig.ts';
 import { ScanResultRenderer } from '../results/ScanResultRenderer.tsx';
+import {
+  MP_INPUT_CLASS,
+  MP_SELECT_CLASS,
+  MpBadge,
+  MpButton,
+  MpCard,
+  MpModal,
+  MpSkeleton,
+} from '../ui/MonochromePrimitives.tsx';
 import { AdminEmptyState, ConfirmationModal, formatDateTime, HorizontalDistributionChart } from './adminUi.tsx';
 
 // ============================================================================
@@ -91,6 +102,12 @@ export function AdminApiManagementView({ session, onToast }: AdminApiManagementV
     setSavingKey(true);
     try {
       await updateGeekflareRuntimeKey(newKeyInput.trim(), false);
+      await appendAuditLogApi({
+        action: 'api.geekflare_key_updated',
+        targetType: 'apiConfig',
+        targetId: 'geekflare',
+        summary: 'Applied in-memory Geekflare API key runtime override',
+      }).catch(() => {});
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
@@ -99,7 +116,7 @@ export function AdminApiManagementView({ session, onToast }: AdminApiManagementV
         targetType: 'apiConfig',
         targetId: 'geekflare',
         summary: 'Applied in-memory Geekflare API key runtime override',
-      });
+      }).catch(() => {});
       setNewKeyInput('');
       onToast('success', 'Geekflare runtime API key updated in server memory.');
       await loadConfig();
@@ -114,6 +131,12 @@ export function AdminApiManagementView({ session, onToast }: AdminApiManagementV
     setSavingKey(true);
     try {
       await updateGeekflareRuntimeKey(null, true);
+      await appendAuditLogApi({
+        action: 'api.geekflare_key_cleared',
+        targetType: 'apiConfig',
+        targetId: 'geekflare',
+        summary: 'Cleared Geekflare runtime key override; reverted to environment secret',
+      }).catch(() => {});
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
@@ -122,7 +145,7 @@ export function AdminApiManagementView({ session, onToast }: AdminApiManagementV
         targetType: 'apiConfig',
         targetId: 'geekflare',
         summary: 'Cleared Geekflare runtime key override; reverted to environment secret',
-      });
+      }).catch(() => {});
       onToast('success', 'Reverted Geekflare API key to server environment secret.');
       await loadConfig();
     } catch (err) {
@@ -160,50 +183,46 @@ export function AdminApiManagementView({ session, onToast }: AdminApiManagementV
   }, [status]);
 
   if (loading && !status) {
-    return <div className="h-64 rounded-xl bg-[#111827] border border-slate-800/80 animate-pulse" />;
+    return <MpSkeleton className="h-64 rounded-xl" />;
   }
 
   return (
     <div className="space-y-6">
       {/* Key Config & Live Probe */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <section className="bg-[#111827] border border-slate-800/80 rounded-xl p-5 space-y-4">
+        <MpCard className="p-5 space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-emerald-400" />
-              <h3 className="text-sm font-semibold text-slate-100">
+              <KeyRound className="w-4 h-4 text-[#111111]" />
+              <h3 className="text-sm font-semibold text-[#111111]">
                 Geekflare API Credential Status
               </h3>
             </div>
-            <button
-              type="button"
+            <MpButton
+              variant="outline"
+              size="xs"
+              loading={probing}
               onClick={() => void handleLiveProbe()}
-              disabled={probing}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700"
             >
-              {probing ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              ) : (
-                <Activity className="w-3.5 h-3.5 text-emerald-400" />
-              )}
+              {!probing && <Activity className="w-3.5 h-3.5" />}
               <span>Test Live Connection</span>
-            </button>
+            </MpButton>
           </div>
 
-          <div className="p-4 rounded-xl bg-[#090E1A] border border-slate-800 text-xs space-y-2">
+          <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] text-xs space-y-2">
             <div className="flex justify-between">
-              <span className="text-slate-400">Configuration State</span>
-              <span className={status?.geekflareConfigured ? 'text-emerald-400 font-semibold' : 'text-red-400 font-semibold'}>
+              <span className="text-[#666666]">Configuration State</span>
+              <MpBadge tone={status?.geekflareConfigured ? 'black' : 'outline'}>
                 {status?.geekflareConfigured ? 'Configured' : 'Not Configured'}
-              </span>
+              </MpBadge>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-400">Masked Key</span>
-              <span className="font-mono text-slate-200">{status?.geekflareMaskedKey || '—'}</span>
+              <span className="text-[#666666]">Masked Key</span>
+              <span className="font-mono text-[#111111]">{status?.geekflareMaskedKey || '—'}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-slate-400">Credential Source</span>
-              <span className="font-mono text-blue-400">{status?.geekflareSource || 'unconfigured'}</span>
+              <span className="text-[#666666]">Credential Source</span>
+              <span className="font-mono text-[#111111]">{status?.geekflareSource || 'unconfigured'}</span>
             </div>
           </div>
 
@@ -211,16 +230,16 @@ export function AdminApiManagementView({ session, onToast }: AdminApiManagementV
             <div
               className={`p-3 rounded-lg border text-xs ${
                 probeResult.reachable
-                  ? 'bg-emerald-950/25 border-emerald-500/40 text-emerald-300'
-                  : 'bg-red-950/25 border-red-800/60 text-red-300'
+                  ? 'bg-[#F7F7F7] border-[#CCCCCC] text-[#111111]'
+                  : 'bg-[#111111] border-black text-white'
               }`}
             >
               {probeResult.message}
             </div>
           )}
 
-          <form onSubmit={handleSaveKey} className="space-y-3 pt-2 border-t border-slate-800/80 text-xs">
-            <label className="block text-slate-300 font-medium">
+          <form onSubmit={handleSaveKey} className="space-y-3 pt-3 border-t border-[#E5E5E5] text-xs">
+            <label className="block text-[#111111] font-medium">
               Runtime API Key Override (Memory-Only; never logged or persisted in browser/disk)
             </label>
             <div className="flex flex-col sm:flex-row gap-2">
@@ -230,56 +249,52 @@ export function AdminApiManagementView({ session, onToast }: AdminApiManagementV
                 onChange={(e) => setNewKeyInput(e.target.value)}
                 placeholder="Paste new Geekflare API key..."
                 autoComplete="new-password"
-                className="flex-1 px-3 py-2 font-mono bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
+                className={`${MP_INPUT_CLASS} flex-1 py-2 text-xs font-mono`}
               />
-              <button
-                type="submit"
-                disabled={savingKey}
-                className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold whitespace-nowrap"
-              >
+              <MpButton type="submit" variant="primary" size="sm" loading={savingKey}>
                 {savingKey ? 'Applying...' : 'Apply Override'}
-              </button>
+              </MpButton>
               {status?.geekflareSource === 'runtime_override' && (
-                <button
-                  type="button"
+                <MpButton
+                  variant="secondary"
+                  size="sm"
                   disabled={savingKey}
                   onClick={() => void handleClearOverride()}
-                  className="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 whitespace-nowrap"
                 >
                   Revert to Env
-                </button>
+                </MpButton>
               )}
             </div>
           </form>
-        </section>
+        </MpCard>
 
         {/* Telemetry Summary & Distribution */}
         <div className="space-y-4">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-            <div className="p-4 rounded-xl bg-[#111827] border border-slate-800/80">
-              <div className="text-slate-400">Recent Calls</div>
-              <div className="mt-1 font-mono text-xl font-semibold text-slate-100 tabular-nums">
+            <MpCard className="p-4">
+              <div className="text-[#666666]">Recent Calls</div>
+              <div className="mt-1 font-mono text-xl font-semibold text-[#111111] tabular-nums">
                 {status?.summary.totalCalls ?? 0}
               </div>
-            </div>
-            <div className="p-4 rounded-xl bg-[#111827] border border-slate-800/80">
-              <div className="text-slate-400">Failed Calls</div>
-              <div className="mt-1 font-mono text-xl font-semibold text-red-400 tabular-nums">
+            </MpCard>
+            <MpCard className="p-4">
+              <div className="text-[#666666]">Failed Calls</div>
+              <div className="mt-1 font-mono text-xl font-semibold text-[#111111] tabular-nums">
                 {status?.summary.failedCalls ?? 0}
               </div>
-            </div>
-            <div className="p-4 rounded-xl bg-[#111827] border border-slate-800/80">
-              <div className="text-slate-400">Avg Latency</div>
-              <div className="mt-1 font-mono text-xl font-semibold text-slate-100 tabular-nums">
+            </MpCard>
+            <MpCard className="p-4">
+              <div className="text-[#666666]">Avg Latency</div>
+              <div className="mt-1 font-mono text-xl font-semibold text-[#111111] tabular-nums">
                 {status?.summary.avgLatencyMs ?? 0} ms
               </div>
-            </div>
-            <div className="p-4 rounded-xl bg-[#111827] border border-slate-800/80">
-              <div className="text-slate-400">Credits Remaining</div>
-              <div className="mt-1 font-mono text-xl font-semibold text-emerald-400 tabular-nums">
+            </MpCard>
+            <MpCard className="p-4">
+              <div className="text-[#666666]">Credits Remaining</div>
+              <div className="mt-1 font-mono text-xl font-semibold text-black tabular-nums">
                 {status?.summary.lastCreditsRemaining ?? '—'}
               </div>
-            </div>
+            </MpCard>
           </div>
 
           <HorizontalDistributionChart
@@ -292,29 +307,25 @@ export function AdminApiManagementView({ session, onToast }: AdminApiManagementV
       </div>
 
       {/* Request & Error Log Table */}
-      <section className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-800/80 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-100">
+      <MpCard className="overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#E5E5E5] flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-[#111111]">
             API Request & Error Telemetry ({status?.logs.length ?? 0})
           </h3>
-          <button
-            type="button"
-            onClick={() => void loadConfig()}
-            className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-100"
-          >
+          <MpButton variant="ghost" size="xs" onClick={() => void loadConfig()}>
             <RefreshCw className="w-3.5 h-3.5" />
             <span>Refresh</span>
-          </button>
+          </MpButton>
         </div>
         {!status || status.logs.length === 0 ? (
-          <div className="p-6 text-xs text-slate-500">
+          <div className="p-6 text-xs text-[#888888]">
             No runtime Geekflare API calls logged since last server restart.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-slate-800/80 bg-[#0C1322] text-slate-400">
+                <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
                   <th className="py-3 px-4 font-semibold">Timestamp</th>
                   <th className="py-3 px-4 font-semibold">Tool / Endpoint</th>
                   <th className="py-3 px-4 font-semibold">Target</th>
@@ -323,31 +334,33 @@ export function AdminApiManagementView({ session, onToast }: AdminApiManagementV
                   <th className="py-3 px-4 font-semibold text-right">Latency</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-[#E5E5E5]">
                 {status.logs.slice(0, 60).map((log) => (
-                  <tr key={log.id} className="hover:bg-slate-800/30">
-                    <td className="py-2.5 px-4 font-mono text-slate-400 whitespace-nowrap">
+                  <tr key={log.id} className="hover:bg-[#FAFAFA] transition-colors">
+                    <td className="py-2.5 px-4 font-mono text-[#666666] whitespace-nowrap">
                       {new Date(log.createdAt).toLocaleString()}
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-slate-200">{log.endpoint}</td>
-                    <td className="py-2.5 px-4 font-mono text-slate-300 max-w-[180px] truncate">
+                    <td className="py-2.5 px-4 font-mono text-[#111111]">{log.endpoint}</td>
+                    <td className="py-2.5 px-4 font-mono text-[#666666] max-w-[180px] truncate">
                       {log.target}
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-slate-400 truncate max-w-[160px]">
+                    <td className="py-2.5 px-4 font-mono text-[#666666] truncate max-w-[160px]">
                       {log.userEmail || log.userId}
                     </td>
                     <td className="py-2.5 px-4">
                       {log.status === 'success' ? (
-                        <span className="text-emerald-400 font-medium">
+                        <MpBadge tone="black">
                           OK ({log.upstreamStatus ?? log.httpStatus ?? 200})
-                        </span>
+                        </MpBadge>
                       ) : (
-                        <span className="text-red-400 font-medium" title={log.errorMessage}>
-                          Failed ({log.upstreamStatus ?? log.httpStatus ?? 'Err'})
+                        <span title={log.errorMessage}>
+                          <MpBadge tone="outline">
+                            Failed ({log.upstreamStatus ?? log.httpStatus ?? 'Err'})
+                          </MpBadge>
                         </span>
                       )}
                     </td>
-                    <td className="py-2.5 px-4 text-right font-mono tabular-nums text-slate-300">
+                    <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#111111]">
                       {log.durationMs} ms
                     </td>
                   </tr>
@@ -356,7 +369,7 @@ export function AdminApiManagementView({ session, onToast }: AdminApiManagementV
             </table>
           </div>
         )}
-      </section>
+      </MpCard>
     </div>
   );
 }
@@ -436,6 +449,12 @@ export function AdminScansView({
         userId: retryScan.userId,
         authorizationConfirmed: retryScan.tool === 'openport' ? openPortAuthChecked : false,
       });
+      await appendAuditLogApi({
+        action: 'scan.retried',
+        targetType: 'scan',
+        targetId: retryScan.id,
+        summary: `Retried ${retryScan.tool} scan on ${retryScan.target} (${res.apiStatus}, ${res.durationMs}ms)`,
+      }).catch(() => {});
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
@@ -444,7 +463,7 @@ export function AdminScansView({
         targetType: 'scan',
         targetId: retryScan.id,
         summary: `Retried ${retryScan.tool} scan on ${retryScan.target} (${res.apiStatus}, ${res.durationMs}ms)`,
-      });
+      }).catch(() => {});
       onToast('success', `Retry completed: ${res.summary}`);
       setRetryScan(null);
       setOpenPortAuthChecked(false);
@@ -458,7 +477,8 @@ export function AdminScansView({
   const handleDeleteScan = async () => {
     if (!confirmDelete) return;
     try {
-      await deleteScanAsAdmin(confirmDelete.id);
+      await deleteAdminScanApi(confirmDelete.id);
+      await deleteScanAsAdmin(confirmDelete.id).catch(() => {});
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
@@ -467,7 +487,7 @@ export function AdminScansView({
         targetType: 'scan',
         targetId: confirmDelete.id,
         summary: `Deleted scan ${confirmDelete.id} (${confirmDelete.tool} · ${confirmDelete.target})`,
-      });
+      }).catch(() => {});
       onToast('success', 'Scan record deleted.');
       setConfirmDelete(null);
       await onRefresh();
@@ -478,22 +498,22 @@ export function AdminScansView({
 
   return (
     <div className="space-y-6">
-      <div className="bg-[#111827] border border-slate-800/80 rounded-xl p-4 flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
+      <MpCard className="p-4 flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-[#888888] absolute left-3 top-2.5" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter by target domain/URL or user email..."
-            className="w-full pl-9 pr-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
+            className={`${MP_INPUT_CLASS} pl-9 py-2 text-xs`}
           />
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select
             value={toolFilter}
             onChange={(e) => setToolFilter(e.target.value as 'all' | ScanToolId)}
-            className="px-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-200"
+            className={`${MP_SELECT_CLASS} text-xs`}
           >
             <option value="all">All 8 Tools</option>
             {(Object.keys(TOOL_SPECS) as ScanToolId[]).map((id) => (
@@ -505,14 +525,14 @@ export function AdminScansView({
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value as 'all' | 'success' | 'failed')}
-            className="px-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-200"
+            className={`${MP_SELECT_CLASS} text-xs`}
           >
             <option value="all">All Statuses</option>
             <option value="success">Success</option>
             <option value="failed">Failed</option>
           </select>
         </div>
-      </div>
+      </MpCard>
 
       {filteredScans.length === 0 ? (
         <AdminEmptyState
@@ -520,11 +540,11 @@ export function AdminScansView({
           description="Executed diagnostic scans across all user workspaces appear here."
         />
       ) : (
-        <div className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden">
+        <MpCard className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-slate-800/80 bg-[#0C1322] text-slate-400">
+                <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
                   <th className="py-3 px-4 font-semibold">Target</th>
                   <th className="py-3 px-4 font-semibold">Tool</th>
                   <th className="py-3 px-4 font-semibold">User</th>
@@ -534,66 +554,66 @@ export function AdminScansView({
                   <th className="py-3 px-4 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-[#E5E5E5]">
                 {filteredScans.slice(0, 120).map((s) => (
-                  <tr key={s.id} className="hover:bg-slate-800/30">
-                    <td className="py-3 px-4 font-mono text-slate-100 max-w-[200px] truncate">
+                  <tr key={s.id} className="hover:bg-[#FAFAFA] transition-colors">
+                    <td className="py-3 px-4 font-mono text-[#111111] max-w-[200px] truncate">
                       {s.target}
                     </td>
-                    <td className="py-3 px-4 text-slate-300 whitespace-nowrap">
+                    <td className="py-3 px-4 text-[#666666] whitespace-nowrap">
                       {TOOL_SPECS[s.tool]?.title ?? s.tool}
                     </td>
-                    <td className="py-3 px-4 font-mono text-slate-400 max-w-[160px] truncate">
+                    <td className="py-3 px-4 font-mono text-[#666666] max-w-[160px] truncate">
                       {userEmailMap.get(s.userId) || s.userId}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
                       {s.status === 'success' ? (
-                        <span className="inline-flex items-center gap-1 text-emerald-400">
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          Success
-                        </span>
+                        <MpBadge tone="black">
+                          <CheckCircle2 className="w-3 h-3" />
+                          <span>Success</span>
+                        </MpBadge>
                       ) : (
-                        <span className="inline-flex items-center gap-1 text-red-400">
-                          <XCircle className="w-3.5 h-3.5" />
-                          Failed
-                        </span>
+                        <MpBadge tone="outline">
+                          <XCircle className="w-3 h-3" />
+                          <span>Failed</span>
+                        </MpBadge>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-300">
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-[#111111]">
                       {s.durationMs} ms
                     </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-400 whitespace-nowrap">
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-[#666666] whitespace-nowrap">
                       {formatDateTime(timestampToMillis(s.createdAt))}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
+                        <MpButton
+                          variant="secondary"
+                          size="xs"
                           onClick={() => setInspectedScan(s)}
-                          className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 inline-flex items-center gap-1"
                         >
                           <Eye className="w-3 h-3" />
                           <span>Inspect</span>
-                        </button>
+                        </MpButton>
                         {canRetryScan(s) && (
-                          <button
-                            type="button"
+                          <MpButton
+                            variant="outline"
+                            size="xs"
                             onClick={() => {
                               setOpenPortAuthChecked(false);
                               setRetryScan(s);
                             }}
-                            className="px-2.5 py-1 rounded-md bg-blue-600/20 hover:bg-blue-600/30 text-blue-300 inline-flex items-center gap-1"
                           >
                             <RotateCw className="w-3 h-3" />
                             <span>Retry</span>
-                          </button>
+                          </MpButton>
                         )}
                         {isSuper && (
                           <button
                             type="button"
                             onClick={() => setConfirmDelete(s)}
                             aria-label={`Delete scan ${s.id}`}
-                            className="p-1.5 text-slate-500 hover:text-red-400"
+                            className="p-1.5 text-[#888888] hover:text-black hover:bg-[#F7F7F7] rounded-md transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -605,72 +625,57 @@ export function AdminScansView({
               </tbody>
             </table>
           </div>
-        </div>
+        </MpCard>
       )}
 
-      {inspectedScan && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setInspectedScan(null)}
-        >
-          <div
-            className="max-w-4xl w-full max-h-[88vh] overflow-y-auto bg-[#111827] border border-slate-800 rounded-xl p-6 space-y-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between border-b border-slate-800 pb-3">
-              <div>
-                <div className="text-xs text-slate-400">
-                  {TOOL_SPECS[inspectedScan.tool]?.title} · {inspectedScan.id}
-                </div>
-                <div className="font-mono text-sm font-semibold text-slate-100">
-                  {inspectedScan.target}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setInspectedScan(null)}
-                className="text-slate-400 hover:text-slate-200"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-300">{inspectedScan.summary}</p>
+      <MpModal
+        open={Boolean(inspectedScan)}
+        onClose={() => setInspectedScan(null)}
+        title={inspectedScan?.target}
+        subtitle={
+          inspectedScan
+            ? `${TOOL_SPECS[inspectedScan.tool]?.title} · ${inspectedScan.id}`
+            : undefined
+        }
+        maxWidthClass="max-w-4xl"
+      >
+        {inspectedScan && (
+          <div className="p-6 space-y-4">
+            <p className="text-xs text-[#666666]">{inspectedScan.summary}</p>
             {inspectedScan.results?.normalized ? (
               <ScanResultRenderer
                 normalized={inspectedScan.results.normalized}
                 raw={inspectedScan.results.raw}
               />
             ) : (
-              <div className="p-4 rounded-lg bg-red-950/25 border border-red-900/50 text-xs text-red-300">
+              <div className="p-4 rounded-lg bg-[#F7F7F7] border border-black text-xs text-[#111111]">
                 {inspectedScan.errorMessage || 'No structured payload stored for this failed scan.'}
               </div>
             )}
           </div>
-        </div>
-      )}
+        )}
+      </MpModal>
 
-      {retryScan && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setRetryScan(null)}
-        >
-          <div
-            className="max-w-md w-full bg-[#111827] border border-slate-800 rounded-xl p-6 space-y-4 text-xs"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <h3 className="text-base font-semibold text-slate-100">Retry Diagnostic Scan</h3>
-            <p className="text-slate-300 leading-relaxed">
-              Re-run <span className="font-semibold">{TOOL_SPECS[retryScan.tool]?.title}</span> against{' '}
-              <span className="font-mono text-emerald-400">{retryScan.target}</span> under full SSRF
+      <MpModal
+        open={Boolean(retryScan)}
+        onClose={() => setRetryScan(null)}
+        title="Retry Diagnostic Scan"
+        maxWidthClass="max-w-md"
+      >
+        {retryScan && (
+          <div className="p-6 space-y-4 text-xs text-[#111111]">
+            <p className="text-[#666666] leading-relaxed">
+              Re-run <span className="font-semibold text-[#111111]">{TOOL_SPECS[retryScan.tool]?.title}</span> against{' '}
+              <span className="font-mono font-semibold text-black">{retryScan.target}</span> under full SSRF
               & private-IP security enforcement.
             </p>
             {retryScan.tool === 'openport' && (
-              <label className="flex items-start gap-2.5 p-3 rounded-lg bg-[#090E1A] border border-amber-500/40 cursor-pointer text-amber-200">
+              <label className="flex items-start gap-2.5 p-3 rounded-lg bg-[#F7F7F7] border border-black cursor-pointer text-[#111111]">
                 <input
                   type="checkbox"
                   checked={openPortAuthChecked}
                   onChange={(e) => setOpenPortAuthChecked(e.target.checked)}
-                  className="h-4 w-4 mt-0.5 rounded border-slate-600 bg-slate-900 text-emerald-500"
+                  className="h-4 w-4 mt-0.5 rounded border-[#CCCCCC] accent-black"
                 />
                 <span>
                   I confirm explicit authorization exists for this Open Port Scanner retry on behalf
@@ -678,27 +683,22 @@ export function AdminScansView({
                 </span>
               </label>
             )}
-            <div className="flex justify-end gap-2 pt-2 border-t border-slate-800">
-              <button
-                type="button"
-                onClick={() => setRetryScan(null)}
-                className="px-4 py-2 rounded-lg bg-slate-800 text-slate-200"
-              >
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#E5E5E5]">
+              <MpButton variant="secondary" size="sm" onClick={() => setRetryScan(null)}>
                 Cancel
-              </button>
-              <button
-                type="button"
-                disabled={retrying}
+              </MpButton>
+              <MpButton
+                variant="primary"
+                size="sm"
+                loading={retrying}
                 onClick={() => void handleConfirmRetry()}
-                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-semibold"
               >
-                {retrying && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                <span>Execute Retry</span>
-              </button>
+                Execute Retry
+              </MpButton>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </MpModal>
 
       <ConfirmationModal
         open={Boolean(confirmDelete)}
@@ -805,8 +805,15 @@ export function AdminReportsView({
     setPurging(true);
     try {
       for (const r of expiredReports) {
-        await deleteReportAsAdmin(r.id);
+        await deleteAdminReportApi(r.id);
+        await deleteReportAsAdmin(r.id).catch(() => {});
       }
+      await appendAuditLogApi({
+        action: 'reports.retention_purge',
+        targetType: 'report',
+        targetId: 'retention',
+        summary: `Purged ${expiredReports.length} reports older than ${retentionDays} days`,
+      }).catch(() => {});
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
@@ -815,7 +822,7 @@ export function AdminReportsView({
         targetType: 'report',
         targetId: 'retention',
         summary: `Purged ${expiredReports.length} reports older than ${retentionDays} days`,
-      });
+      }).catch(() => {});
       onToast('success', `Purged ${expiredReports.length} expired report record(s).`);
       setConfirmPurge(false);
       await onRefresh();
@@ -829,7 +836,8 @@ export function AdminReportsView({
   const handleDeleteOne = async () => {
     if (!confirmDelete) return;
     try {
-      await deleteReportAsAdmin(confirmDelete.id);
+      await deleteAdminReportApi(confirmDelete.id);
+      await deleteReportAsAdmin(confirmDelete.id).catch(() => {});
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
@@ -838,7 +846,7 @@ export function AdminReportsView({
         targetType: 'report',
         targetId: confirmDelete.id,
         summary: `Deleted report ${confirmDelete.id} (${confirmDelete.target})`,
-      });
+      }).catch(() => {});
       onToast('success', 'Report record deleted.');
       setConfirmDelete(null);
       await onRefresh();
@@ -849,22 +857,22 @@ export function AdminReportsView({
 
   return (
     <div className="space-y-6">
-      <div className="bg-[#111827] border border-slate-800/80 rounded-xl p-4 flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
+      <MpCard className="p-4 flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
         <div className="flex flex-1 flex-wrap gap-2 items-center">
           <div className="relative flex-1 min-w-[200px] max-w-md">
-            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+            <Search className="w-4 h-4 text-[#888888] absolute left-3 top-2.5" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search reports by target, assessment, or owner..."
-              className="w-full pl-9 pr-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
+              className={`${MP_INPUT_CLASS} pl-9 py-2 text-xs`}
             />
           </div>
           <select
             value={formatFilter}
             onChange={(e) => setFormatFilter(e.target.value as 'all' | ReportFormat)}
-            className="px-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-200"
+            className={`${MP_SELECT_CLASS} text-xs`}
           >
             <option value="all">All Formats</option>
             <option value="pdf">PDF</option>
@@ -874,19 +882,19 @@ export function AdminReportsView({
         </div>
 
         {isSuper && (
-          <button
-            type="button"
+          <MpButton
+            variant="outline"
+            size="sm"
             disabled={expiredReports.length === 0}
             onClick={() => setConfirmPurge(true)}
-            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-amber-600/20 hover:bg-amber-600/30 disabled:opacity-40 text-amber-300 border border-amber-500/30 whitespace-nowrap"
           >
             <Trash2 className="w-3.5 h-3.5" />
             <span>
               Purge &gt; {retentionDays}d ({expiredReports.length})
             </span>
-          </button>
+          </MpButton>
         )}
-      </div>
+      </MpCard>
 
       {filteredReports.length === 0 ? (
         <AdminEmptyState
@@ -894,11 +902,11 @@ export function AdminReportsView({
           description="Customer PDF, CSV, and JSON exports generated by the MeshPilot report engine appear here."
         />
       ) : (
-        <div className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden">
+        <MpCard className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-slate-800/80 bg-[#0C1322] text-slate-400">
+                <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
                   <th className="py-3 px-4 font-semibold">Target</th>
                   <th className="py-3 px-4 font-semibold">Tool</th>
                   <th className="py-3 px-4 font-semibold">Owner</th>
@@ -908,50 +916,50 @@ export function AdminReportsView({
                   <th className="py-3 px-4 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-[#E5E5E5]">
                 {filteredReports.map((r) => (
-                  <tr key={r.id} className="hover:bg-slate-800/30">
-                    <td className="py-3 px-4 font-mono text-slate-100 max-w-[180px] truncate">
+                  <tr key={r.id} className="hover:bg-[#FAFAFA] transition-colors">
+                    <td className="py-3 px-4 font-mono text-[#111111] max-w-[180px] truncate">
                       {r.target}
                     </td>
-                    <td className="py-3 px-4 text-slate-300">{TOOL_SPECS[r.tool]?.title ?? r.tool}</td>
-                    <td className="py-3 px-4 font-mono text-slate-400 max-w-[160px] truncate">
+                    <td className="py-3 px-4 text-[#666666]">{TOOL_SPECS[r.tool]?.title ?? r.tool}</td>
+                    <td className="py-3 px-4 font-mono text-[#666666] max-w-[160px] truncate">
                       {userEmailMap.get(r.userId) || r.userId}
                     </td>
-                    <td className="py-3 px-4 font-mono uppercase text-emerald-400">{r.format}</td>
-                    <td className="py-3 px-4 text-slate-200">{r.overallAssessment}</td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-slate-400 whitespace-nowrap">
+                    <td className="py-3 px-4">
+                      <MpBadge tone="soft" className="font-mono uppercase">
+                        {r.format}
+                      </MpBadge>
+                    </td>
+                    <td className="py-3 px-4 text-[#111111]">{r.overallAssessment}</td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-[#666666] whitespace-nowrap">
                       {formatDateTime(timestampToMillis(r.createdAt))}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
+                        <MpButton
+                          variant="secondary"
+                          size="xs"
                           onClick={() => setInspectReport(r)}
-                          className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 inline-flex items-center gap-1"
                         >
                           <Eye className="w-3 h-3" />
                           <span>Inspect</span>
-                        </button>
-                        <button
-                          type="button"
-                          disabled={downloadingId === r.id}
+                        </MpButton>
+                        <MpButton
+                          variant="primary"
+                          size="xs"
+                          loading={downloadingId === r.id}
                           onClick={() => void handleDownload(r)}
-                          className="px-2.5 py-1 rounded-md bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 inline-flex items-center gap-1"
                         >
-                          {downloadingId === r.id ? (
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                          ) : (
-                            <Download className="w-3 h-3" />
-                          )}
+                          {downloadingId !== r.id && <Download className="w-3 h-3" />}
                           <span>Download</span>
-                        </button>
+                        </MpButton>
                         {isSuper && (
                           <button
                             type="button"
                             onClick={() => setConfirmDelete(r)}
                             aria-label={`Delete report ${r.id}`}
-                            className="p-1.5 text-slate-500 hover:text-red-400"
+                            className="p-1.5 text-[#888888] hover:text-black hover:bg-[#F7F7F7] rounded-md transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -963,61 +971,48 @@ export function AdminReportsView({
               </tbody>
             </table>
           </div>
-        </div>
+        </MpCard>
       )}
 
-      {inspectReport && (
-        <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
-          onClick={() => setInspectReport(null)}
-        >
-          <div
-            className="max-w-3xl w-full max-h-[88vh] overflow-y-auto bg-[#111827] border border-slate-800 rounded-xl p-6 space-y-4 text-xs"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between border-b border-slate-800 pb-3">
-              <div>
-                <div className="text-slate-400">
-                  {inspectReport.reportData?.toolTitle} · {inspectReport.format.toUpperCase()}
-                </div>
-                <div className="font-mono text-sm font-semibold text-slate-100">
-                  {inspectReport.target}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setInspectReport(null)}
-                className="text-slate-400 hover:text-slate-200"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-            <div className="p-4 rounded-xl bg-[#090E1A] border border-slate-800 space-y-2">
-              <div className="font-semibold text-slate-200">
+      <MpModal
+        open={Boolean(inspectReport)}
+        onClose={() => setInspectReport(null)}
+        title={inspectReport?.target}
+        subtitle={
+          inspectReport
+            ? `${inspectReport.reportData?.toolTitle} · ${inspectReport.format.toUpperCase()}`
+            : undefined
+        }
+        maxWidthClass="max-w-3xl"
+      >
+        {inspectReport && (
+          <div className="p-6 space-y-4 text-xs text-[#111111]">
+            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-2">
+              <div className="font-semibold text-[#111111]">
                 Overall Assessment: {inspectReport.overallAssessment}
               </div>
-              <p className="text-slate-300 leading-relaxed">
+              <p className="text-[#666666] leading-relaxed">
                 {inspectReport.reportData?.analysis?.executiveSummary || inspectReport.reportData?.summary}
               </p>
             </div>
             {inspectReport.reportData?.analysis?.findings?.length ? (
               <div className="space-y-2">
-                <div className="font-semibold text-slate-200">
+                <div className="font-semibold text-[#111111]">
                   Findings ({inspectReport.reportData.analysis.findings.length})
                 </div>
                 {inspectReport.reportData.analysis.findings.map((f) => (
-                  <div key={f.id} className="p-3 rounded-lg bg-[#090E1A] border border-slate-800 space-y-1">
-                    <div className="font-semibold text-slate-100">
+                  <div key={f.id} className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] space-y-1">
+                    <div className="font-semibold text-[#111111]">
                       [{f.severity.toUpperCase()}] {f.title}
                     </div>
-                    <div className="text-slate-400">{f.explanation}</div>
+                    <div className="text-[#666666]">{f.explanation}</div>
                   </div>
                 ))}
               </div>
             ) : null}
           </div>
-        </div>
-      )}
+        )}
+      </MpModal>
 
       <ConfirmationModal
         open={Boolean(confirmDelete)}
@@ -1082,7 +1077,16 @@ export function AdminWebsitesView({
     nextStatus: 'active' | 'paused' | 'suspended'
   ) => {
     try {
-      await updateMonitoredWebsiteAdmin(site.id, { status: nextStatus });
+      let serverUpdated = false;
+      try {
+        await updateAdminWebsiteApi(site.id, { status: nextStatus });
+        serverUpdated = true;
+      } catch (err) {
+        if (!hasVerifiedFirebaseClientSession()) throw err;
+      }
+      await updateMonitoredWebsiteAdmin(site.id, { status: nextStatus }).catch((err) => {
+        if (!serverUpdated) throw err;
+      });
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
@@ -1091,7 +1095,7 @@ export function AdminWebsitesView({
         targetType: 'monitoredWebsite',
         targetId: site.id,
         summary: `Changed monitored website ${site.domain} status to ${nextStatus}`,
-      });
+      }).catch(() => {});
       onToast('success', `${site.domain} marked ${nextStatus}.`);
       await onRefresh();
     } catch (err) {
@@ -1104,7 +1108,16 @@ export function AdminWebsitesView({
     scheduleFrequency: MonitoredWebsiteRecord['scheduleFrequency']
   ) => {
     try {
-      await updateMonitoredWebsiteAdmin(site.id, { scheduleFrequency });
+      let serverUpdated = false;
+      try {
+        await updateAdminWebsiteApi(site.id, { scheduleFrequency });
+        serverUpdated = true;
+      } catch (err) {
+        if (!hasVerifiedFirebaseClientSession()) throw err;
+      }
+      await updateMonitoredWebsiteAdmin(site.id, { scheduleFrequency }).catch((err) => {
+        if (!serverUpdated) throw err;
+      });
       await appendAuditLog({
         actorUid: session.uid,
         actorEmail: session.email,
@@ -1113,7 +1126,7 @@ export function AdminWebsitesView({
         targetType: 'monitoredWebsite',
         targetId: site.id,
         summary: `Updated ${site.domain} schedule frequency to ${scheduleFrequency}`,
-      });
+      }).catch(() => {});
       onToast('success', `Updated ${site.domain} schedule to ${scheduleFrequency}.`);
       await onRefresh();
     } catch (err) {
@@ -1123,15 +1136,15 @@ export function AdminWebsitesView({
 
   return (
     <div className="space-y-6">
-      <div className="bg-[#111827] border border-slate-800/80 rounded-xl p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
+      <MpCard className="p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-[#888888] absolute left-3 top-2.5" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search by domain, label, or customer email..."
-            className="w-full pl-9 pr-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-100"
+            className={`${MP_INPUT_CLASS} pl-9 py-2 text-xs`}
           />
         </div>
         <select
@@ -1139,14 +1152,14 @@ export function AdminWebsitesView({
           onChange={(e) =>
             setStatusFilter(e.target.value as 'all' | 'active' | 'paused' | 'suspended')
           }
-          className="px-3 py-2 text-xs bg-[#090E1A] border border-slate-800 rounded-lg text-slate-200"
+          className={`${MP_SELECT_CLASS} text-xs`}
         >
           <option value="all">All Statuses</option>
           <option value="active">Active</option>
           <option value="paused">Paused</option>
           <option value="suspended">Suspended</option>
         </select>
-      </div>
+      </MpCard>
 
       {filtered.length === 0 ? (
         <AdminEmptyState
@@ -1154,11 +1167,11 @@ export function AdminWebsitesView({
           description="Websites registered by customers in their Dashboard Settings appear here for schedule & health oversight."
         />
       ) : (
-        <div className="bg-[#111827] border border-slate-800/80 rounded-xl overflow-hidden">
+        <MpCard className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-slate-800/80 bg-[#0C1322] text-slate-400">
+                <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
                   <th className="py-3 px-4 font-semibold">Domain / Asset</th>
                   <th className="py-3 px-4 font-semibold">Owner</th>
                   <th className="py-3 px-4 font-semibold">Tools</th>
@@ -1167,20 +1180,20 @@ export function AdminWebsitesView({
                   <th className="py-3 px-4 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/60">
+              <tbody className="divide-y divide-[#E5E5E5]">
                 {filtered.map((site) => (
-                  <tr key={site.id} className="hover:bg-slate-800/30">
+                  <tr key={site.id} className="hover:bg-[#FAFAFA] transition-colors">
                     <td className="py-3 px-4">
-                      <div className="font-mono text-slate-100 flex items-center gap-1.5">
-                        <Globe className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <div className="font-mono font-medium text-[#111111] flex items-center gap-1.5">
+                        <Globe className="w-3.5 h-3.5 text-[#111111] shrink-0" />
                         <span>{site.domain}</span>
                       </div>
-                      <div className="text-slate-400">{site.label}</div>
+                      <div className="text-[#666666]">{site.label}</div>
                     </td>
-                    <td className="py-3 px-4 font-mono text-slate-400">
+                    <td className="py-3 px-4 font-mono text-[#666666]">
                       {site.userEmail || site.userId}
                     </td>
-                    <td className="py-3 px-4 font-mono text-slate-300">
+                    <td className="py-3 px-4 font-mono text-[#666666]">
                       {site.associatedTools?.join(', ') || 'status, tls'}
                     </td>
                     <td className="py-3 px-4">
@@ -1192,7 +1205,7 @@ export function AdminWebsitesView({
                             e.target.value as MonitoredWebsiteRecord['scheduleFrequency']
                           )
                         }
-                        className="px-2 py-1 rounded bg-[#090E1A] border border-slate-800 text-slate-200 font-mono"
+                        className={`${MP_SELECT_CLASS} py-1 px-2 text-xs font-mono`}
                       >
                         <option value="manual">manual</option>
                         <option value="hourly">hourly</option>
@@ -1201,47 +1214,47 @@ export function AdminWebsitesView({
                       </select>
                     </td>
                     <td className="py-3 px-4">
-                      <span
-                        className={`font-medium ${
+                      <MpBadge
+                        tone={
                           site.status === 'active'
-                            ? 'text-emerald-400'
+                            ? 'black'
                             : site.status === 'paused'
-                            ? 'text-amber-400'
-                            : 'text-red-400'
-                        }`}
+                            ? 'soft'
+                            : 'outline'
+                        }
                       >
                         {site.status}
-                      </span>
+                      </MpBadge>
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
                         {site.status !== 'active' ? (
-                          <button
-                            type="button"
+                          <MpButton
+                            variant="primary"
+                            size="xs"
                             onClick={() => void handleChangeStatus(site, 'active')}
-                            className="px-2.5 py-1 rounded-md bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 inline-flex items-center gap-1"
                           >
                             <PlayCircle className="w-3 h-3" />
                             <span>Resume</span>
-                          </button>
+                          </MpButton>
                         ) : (
-                          <button
-                            type="button"
+                          <MpButton
+                            variant="secondary"
+                            size="xs"
                             onClick={() => void handleChangeStatus(site, 'paused')}
-                            className="px-2.5 py-1 rounded-md bg-amber-600/20 hover:bg-amber-600/30 text-amber-300 inline-flex items-center gap-1"
                           >
                             <PauseCircle className="w-3 h-3" />
                             <span>Pause</span>
-                          </button>
+                          </MpButton>
                         )}
                         {site.status !== 'suspended' && (
-                          <button
-                            type="button"
+                          <MpButton
+                            variant="outline"
+                            size="xs"
                             onClick={() => void handleChangeStatus(site, 'suspended')}
-                            className="px-2.5 py-1 rounded-md bg-red-600/20 hover:bg-red-600/30 text-red-300"
                           >
                             Suspend
-                          </button>
+                          </MpButton>
                         )}
                       </div>
                     </td>
@@ -1250,7 +1263,7 @@ export function AdminWebsitesView({
               </tbody>
             </table>
           </div>
-        </div>
+        </MpCard>
       )}
     </div>
   );

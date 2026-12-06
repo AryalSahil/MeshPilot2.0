@@ -1,35 +1,43 @@
 import React from 'react';
-import { Activity, CheckCircle2, Globe, Lock, ShieldAlert, Signal } from 'lucide-react';
+import { Activity, AlertTriangle, CheckCircle2, Globe, Lock, Signal } from 'lucide-react';
 
 interface DashboardPreviewGraphicProps {
   compact?: boolean;
 }
 
 const SAMPLE_SCAN_ROWS = [
-  { tool: 'TLS Scan', target: 'example.com', status: 'Valid · 74d left', duration: '198 ms', ok: true },
-  { tool: 'DNS Records', target: 'example.com', status: '14 records', duration: '142 ms', ok: true },
-  { tool: 'Site Status', target: 'https://app.example.com', status: 'HTTP 200', duration: '118 ms', ok: true },
-  { tool: 'Redirect Check', target: 'http://www.example.com', status: '2 hops -> HTTPS', duration: '264 ms', ok: true },
+  { tool: 'TLS Scan', target: 'example.com', status: 'Valid · 74d left', duration: '198 ms' },
+  { tool: 'DNS Records', target: 'example.com', status: '14 records', duration: '142 ms' },
+  { tool: 'Site Status', target: 'https://app.example.com', status: 'HTTP 200 OK', duration: '118 ms' },
+  { tool: 'Redirect Check', target: 'http://www.example.com', status: '2 hops -> HTTPS', duration: '264 ms' },
+];
+
+const SAMPLE_LATENCY_SERIES = [
+  { label: 'DNS', ms: 18, pct: 18 },
+  { label: 'TCP', ms: 24, pct: 24 },
+  { label: 'TLS', ms: 38, pct: 38 },
+  { label: 'TTFB', ms: 84, pct: 74 },
+  { label: 'Transfer', ms: 32, pct: 30 },
 ];
 
 export function DashboardPreviewGraphic({ compact = false }: DashboardPreviewGraphicProps) {
   return (
-    <div className="rounded-2xl bg-[#0C1322] border border-slate-800/90 shadow-2xl shadow-black/50 overflow-hidden">
+    <div className="rounded-2xl bg-white border border-[#E5E5E5] shadow-[0_24px_60px_rgba(0,0,0,0.06)] overflow-hidden text-[#111111]">
       {/* Preview Chrome Header */}
-      <div className="px-4 sm:px-5 py-3 bg-[#090E1A] border-b border-slate-800/80 flex flex-wrap items-center justify-between gap-3">
+      <div className="px-4 sm:px-5 py-3 bg-[#F7F7F7] border-b border-[#E5E5E5] flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-5 h-5 rounded bg-black border border-slate-700 overflow-hidden shrink-0">
+          <div className="w-5 h-5 rounded bg-black border border-black overflow-hidden shrink-0">
             <img
               src="/assets/aistudio/logo-128_8b9eedd3.png"
-              alt="MeshPilot workspace preview"
-              className="w-full h-full object-cover"
+              alt="MeshPilot console preview"
+              className="w-full h-full object-cover grayscale contrast-125"
             />
           </div>
-          <span className="text-xs font-medium text-slate-200 truncate">
+          <span className="text-xs font-semibold text-[#111111] truncate">
             MeshPilot Operations Console
           </span>
         </div>
-        <span className="text-[11px] font-mono text-amber-300/90">
+        <span className="text-[11px] font-mono text-[#666666]">
           Illustrative Preview · Sample Telemetry Data
         </span>
       </div>
@@ -37,99 +45,120 @@ export function DashboardPreviewGraphic({ compact = false }: DashboardPreviewGra
       <div className="p-4 sm:p-6 space-y-5">
         {/* Top Metrics */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          <div className="p-3.5 rounded-xl bg-[#111827] border border-slate-800/80 space-y-1">
-            <div className="flex items-center gap-1.5 text-xs text-slate-400">
-              <Activity className="w-3.5 h-3.5 text-emerald-400" />
+          <div className="p-4 rounded-xl bg-white border border-[#E5E5E5] space-y-1.5">
+            <div className="flex items-center gap-1.5 text-xs text-[#666666]">
+              <Activity className="w-3.5 h-3.5 text-[#111111]" />
               <span>Website Status</span>
             </div>
-            <div className="font-mono text-lg font-semibold text-emerald-400 tabular-nums">
-              200 OK
-            </div>
-            <div className="text-[11px] text-slate-500">99.98% availability</div>
+            <div className="font-mono text-xl font-bold text-black tabular-nums">200 OK</div>
+            <div className="text-[11px] text-[#888888]">Illustrative HTTPS check</div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#111827] border border-slate-800/80 space-y-1">
-            <div className="flex items-center gap-1.5 text-xs text-slate-400">
-              <Lock className="w-3.5 h-3.5 text-blue-400" />
+          <div className="p-4 rounded-xl bg-white border border-[#E5E5E5] space-y-1.5">
+            <div className="flex items-center gap-1.5 text-xs text-[#666666]">
+              <Lock className="w-3.5 h-3.5 text-[#111111]" />
               <span>TLS Certificate</span>
             </div>
-            <div className="font-mono text-lg font-semibold text-slate-100 tabular-nums">
-              TLS 1.3
-            </div>
-            <div className="text-[11px] text-slate-500">Valid · 74d remaining</div>
+            <div className="font-mono text-xl font-bold text-black tabular-nums">TLS 1.3</div>
+            <div className="text-[11px] text-[#888888]">Valid · 74d sample expiry</div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#111827] border border-slate-800/80 space-y-1">
-            <div className="flex items-center gap-1.5 text-xs text-slate-400">
-              <Signal className="w-3.5 h-3.5 text-emerald-400" />
-              <span>Response Time</span>
+          <div className="p-4 rounded-xl bg-white border border-[#E5E5E5] space-y-1.5">
+            <div className="flex items-center gap-1.5 text-xs text-[#666666]">
+              <Signal className="w-3.5 h-3.5 text-[#111111]" />
+              <span>Performance Latency</span>
             </div>
-            <div className="font-mono text-lg font-semibold text-slate-100 tabular-nums">
-              118 ms
-            </div>
-            <div className="text-[11px] text-slate-500">24 ms avg ping</div>
+            <div className="font-mono text-xl font-bold text-black tabular-nums">118 ms</div>
+            <div className="text-[11px] text-[#888888]">24 ms sample ping RTT</div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#111827] border border-slate-800/80 space-y-1">
-            <div className="flex items-center gap-1.5 text-xs text-slate-400">
-              <Globe className="w-3.5 h-3.5 text-blue-400" />
+          <div className="p-4 rounded-xl bg-white border border-[#E5E5E5] space-y-1.5">
+            <div className="flex items-center gap-1.5 text-xs text-[#666666]">
+              <Globe className="w-3.5 h-3.5 text-[#111111]" />
               <span>DNS Records</span>
             </div>
-            <div className="font-mono text-lg font-semibold text-slate-100 tabular-nums">
-              14 Active
-            </div>
-            <div className="text-[11px] text-slate-500">A · AAAA · MX · TXT</div>
+            <div className="font-mono text-xl font-bold text-black tabular-nums">14 Active</div>
+            <div className="text-[11px] text-[#888888]">A · AAAA · MX · TXT</div>
           </div>
         </div>
 
         {/* Middle Telemetry Grid */}
         <div className={`grid grid-cols-1 ${compact ? 'lg:grid-cols-2' : 'lg:grid-cols-3'} gap-4`}>
-          <div className="p-4 rounded-xl bg-[#111827] border border-slate-800/80 space-y-3">
+          <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-3.5">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-200">Security Findings</span>
-              <span className="text-[11px] font-mono text-emerald-400">Sample Audit</span>
+              <span className="text-xs font-semibold text-[#111111]">
+                Sample Security & Latency Profile
+              </span>
+              <span className="text-[11px] font-mono text-[#666666]">Sample Output</span>
             </div>
+
             <div className="space-y-2.5 text-xs">
               <div className="flex items-start gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
+                <CheckCircle2 className="w-4 h-4 text-black shrink-0 mt-0.5" />
                 <div>
-                  <div className="text-slate-200 font-medium">HTTPS & TLS 1.3 Enforced</div>
-                  <div className="text-slate-500">Certificate chain verified with valid anchor</div>
+                  <div className="text-[#111111] font-medium">HTTPS & TLS 1.3 Enforced</div>
+                  <div className="text-[#666666]">Certificate chain verified with valid anchor</div>
                 </div>
               </div>
               <div className="flex items-start gap-2">
-                <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <AlertTriangle className="w-4 h-4 text-[#666666] shrink-0 mt-0.5" />
                 <div>
-                  <div className="text-slate-200 font-medium">2 Broken Links Flagged</div>
-                  <div className="text-slate-500">404 status on legacy /docs reference path</div>
+                  <div className="text-[#111111] font-medium">2 Broken Links Flagged</div>
+                  <div className="text-[#666666]">404 status on legacy /docs reference path</div>
                 </div>
               </div>
             </div>
+
+            {!compact && (
+              <div className="pt-2 border-t border-[#E5E5E5] space-y-2">
+                <div className="text-[11px] font-medium text-[#666666]">
+                  Illustrative Load Waterfall (ms)
+                </div>
+                <div className="space-y-1.5">
+                  {SAMPLE_LATENCY_SERIES.map((bar) => (
+                    <div key={bar.label} className="flex items-center gap-2 text-[11px]">
+                      <span className="w-12 font-mono text-[#666666]">{bar.label}</span>
+                      <div className="flex-1 h-2 rounded-full bg-[#E5E5E5] overflow-hidden">
+                        <div
+                          className="h-full bg-black rounded-full"
+                          style={{ width: `${bar.pct}%` }}
+                        />
+                      </div>
+                      <span className="w-10 text-right font-mono text-[#111111] tabular-nums">
+                        {bar.ms} ms
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
           <div
             className={`${
               compact ? '' : 'lg:col-span-2'
-            } rounded-xl bg-[#111827] border border-slate-800/80 overflow-hidden`}
+            } rounded-xl bg-white border border-[#E5E5E5] overflow-hidden`}
           >
-            <div className="px-4 py-3 border-b border-slate-800/80 flex items-center justify-between">
-              <span className="text-xs font-semibold text-slate-200">Recent Scan History</span>
-              <span className="text-[11px] text-slate-500">Example Diagnostic Log</span>
+            <div className="px-4 py-3 border-b border-[#E5E5E5] bg-[#F7F7F7]/60 flex items-center justify-between">
+              <span className="text-xs font-semibold text-[#111111]">Sample Scan Log</span>
+              <span className="text-[11px] text-[#888888]">Illustrative Output</span>
             </div>
-            <div className="divide-y divide-slate-800/60">
+            <div className="divide-y divide-[#E5E5E5]">
               {SAMPLE_SCAN_ROWS.map((row) => (
                 <div
                   key={`${row.tool}-${row.target}`}
-                  className="px-4 py-2.5 flex items-center justify-between gap-3 text-xs"
+                  className="px-4 py-3 flex items-center justify-between gap-3 text-xs hover:bg-[#F7F7F7]/60 transition-colors"
                 >
                   <div className="min-w-0 flex items-center gap-2.5">
-                    <span className="font-medium text-slate-200 whitespace-nowrap">{row.tool}</span>
-                    <span className="text-slate-600" aria-hidden="true">·</span>
-                    <span className="font-mono text-slate-400 truncate">{row.target}</span>
+                    <span className="font-semibold text-[#111111] whitespace-nowrap">{row.tool}</span>
+                    <span className="text-[#888888]" aria-hidden="true">
+                      ·
+                    </span>
+                    <span className="font-mono text-[#666666] truncate">{row.target}</span>
                   </div>
                   <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
-                    <span className="text-emerald-400 hidden sm:inline">{row.status}</span>
-                    <span className="text-slate-400">{row.duration}</span>
+                    <span className="text-[#111111] hidden sm:inline">{row.status}</span>
+                    <span className="text-[#888888]">{row.duration}</span>
                   </div>
                 </div>
               ))}
