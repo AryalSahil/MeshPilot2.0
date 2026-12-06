@@ -98,19 +98,21 @@ export function HelpCenterPage({ route, onNavigate }: HelpCenterPageProps) {
   };
 
   return (
-    <div ref={pageRef} className="bg-white text-[#111111] py-16 lg:py-24">
+    <div
+      ref={pageRef}
+      className="bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] py-16 lg:py-24"
+    >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-        {/* Header & Search */}
         <section className="max-w-3xl space-y-4">
           <div
             data-gsap="hero-stagger"
-            className="text-xs font-mono uppercase tracking-[0.14em] text-[#666666]"
+            className="text-xs font-mono uppercase tracking-[0.14em] text-[#7C3AED] dark:text-[#38BDF8]"
           >
             Resources · Help Centre
           </div>
           <h1
             data-gsap="hero-stagger"
-            className="text-3xl sm:text-4xl lg:text-[44px] font-bold tracking-[-0.03em] leading-[1.1] text-black"
+            className="text-3xl sm:text-4xl lg:text-[44px] font-bold tracking-[-0.03em] leading-[1.1]"
           >
             {route === '/faq'
               ? 'Frequently Asked Questions'
@@ -120,14 +122,14 @@ export function HelpCenterPage({ route, onNavigate }: HelpCenterPageProps) {
           </h1>
           <p
             data-gsap="hero-stagger"
-            className="text-sm sm:text-base text-[#666666] leading-relaxed"
+            className="text-sm sm:text-base text-[#596579] dark:text-[#A7B1C5] leading-relaxed"
           >
             Browse answers across account configuration, billing workflows, report exports, DNS
             diagnostics, and security controls.
           </p>
 
           <div data-gsap="hero-stagger" className="relative max-w-xl pt-2">
-            <Search className="w-4 h-4 text-[#888888] absolute left-3.5 top-5" />
+            <Search className="w-4 h-4 text-[#8791A3] dark:text-[#75819A] absolute left-3.5 top-5" />
             <input
               type="text"
               value={search}
@@ -138,16 +140,15 @@ export function HelpCenterPage({ route, onNavigate }: HelpCenterPageProps) {
           </div>
         </section>
 
-        {/* Topic Filter Bar */}
-        <section className="border-b border-[#E5E5E5] pb-3 overflow-x-auto">
+        <section className="border-b border-[#E4E8F0] dark:border-[#293650] pb-3 overflow-x-auto">
           <div className="flex items-center gap-2 min-w-max">
             <button
               type="button"
               onClick={() => setSelectedTopic('All')}
               className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 selectedTopic === 'All'
-                  ? 'bg-black text-white'
-                  : 'text-[#666666] hover:text-black hover:bg-[#F7F7F7]'
+                  ? 'bg-[#7C3AED] dark:bg-[#8B5CF6] text-white'
+                  : 'text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#151F35]'
               }`}
             >
               All Topics
@@ -159,8 +160,8 @@ export function HelpCenterPage({ route, onNavigate }: HelpCenterPageProps) {
                 onClick={() => setSelectedTopic(topic)}
                 className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   selectedTopic === topic
-                    ? 'bg-black text-white'
-                    : 'text-[#666666] hover:text-black hover:bg-[#F7F7F7]'
+                    ? 'bg-[#7C3AED] dark:bg-[#8B5CF6] text-white'
+                    : 'text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#151F35]'
                 }`}
               >
                 {topic}
@@ -169,14 +170,13 @@ export function HelpCenterPage({ route, onNavigate }: HelpCenterPageProps) {
           </div>
         </section>
 
-        {/* Accordion List + Quick Escalation Sidebar */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           <div className="lg:col-span-8 space-y-3">
             {filteredFaqs.length === 0 ? (
-              <div className="rounded-2xl bg-[#F7F7F7] border border-[#E5E5E5] p-8 text-center space-y-3">
-                <HelpCircle className="w-7 h-7 text-[#888888] mx-auto" />
-                <div className="text-sm font-semibold text-black">No Matching FAQs Found</div>
-                <p className="text-xs text-[#666666]">
+              <div className="rounded-2xl bg-white dark:bg-[#151F35] border border-[#E4E8F0] dark:border-[#293650] p-8 text-center space-y-3">
+                <HelpCircle className="w-7 h-7 text-[#8791A3] dark:text-[#75819A] mx-auto" />
+                <div className="text-sm font-semibold">No Matching FAQs Found</div>
+                <p className="text-xs text-[#596579] dark:text-[#A7B1C5]">
                   Clear your search query or submit a direct inquiry to our support team.
                 </p>
               </div>
@@ -188,28 +188,30 @@ export function HelpCenterPage({ route, onNavigate }: HelpCenterPageProps) {
                     key={item.id}
                     className={`rounded-xl border overflow-hidden transition-colors ${
                       isOpen
-                        ? 'bg-white border-black shadow-[0_6px_20px_rgba(0,0,0,0.04)]'
-                        : 'bg-white border-[#E5E5E5] hover:border-[#BDBDBD]'
+                        ? 'bg-white dark:bg-[#151F35] border-[#7C3AED] dark:border-[#8B5CF6] shadow-[0_8px_24px_rgba(124,58,237,0.08)]'
+                        : 'bg-white dark:bg-[#151F35] border-[#E4E8F0] dark:border-[#293650] hover:border-[#7C3AED]/40 dark:hover:border-[#8B5CF6]/40'
                     }`}
                   >
                     <button
                       type="button"
                       onClick={() => toggleItem(item.id)}
                       aria-expanded={isOpen}
-                      className="w-full px-5 py-4 text-left flex items-start justify-between gap-4 hover:bg-[#F7F7F7] transition-colors cursor-pointer"
+                      className="w-full px-5 py-4 text-left flex items-start justify-between gap-4 hover:bg-[#F7F8FC] dark:hover:bg-[#1B2740] transition-colors cursor-pointer"
                     >
                       <div className="space-y-1">
-                        <div className="text-[11px] font-mono text-[#666666]">{item.topic}</div>
-                        <h2 className="text-sm font-semibold text-black">{item.question}</h2>
+                        <div className="text-[11px] font-mono text-[#7C3AED] dark:text-[#38BDF8]">
+                          {item.topic}
+                        </div>
+                        <h2 className="text-sm font-semibold">{item.question}</h2>
                       </div>
                       {isOpen ? (
-                        <ChevronUp className="w-4 h-4 text-black shrink-0 mt-1" />
+                        <ChevronUp className="w-4 h-4 text-[#7C3AED] dark:text-[#8B5CF6] shrink-0 mt-1" />
                       ) : (
-                        <ChevronDown className="w-4 h-4 text-[#888888] shrink-0 mt-1" />
+                        <ChevronDown className="w-4 h-4 text-[#8791A3] dark:text-[#75819A] shrink-0 mt-1" />
                       )}
                     </button>
                     {isOpen && (
-                      <div className="px-5 pb-4 pt-3 border-t border-[#E5E5E5] text-xs sm:text-sm text-[#444444] leading-relaxed">
+                      <div className="px-5 pb-4 pt-3 border-t border-[#E4E8F0] dark:border-[#293650] text-xs sm:text-sm text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
                         {item.answer}
                       </div>
                     )}
@@ -221,18 +223,18 @@ export function HelpCenterPage({ route, onNavigate }: HelpCenterPageProps) {
 
           <aside className="lg:col-span-4 space-y-4">
             <MpCard className="p-5 rounded-2xl space-y-3">
-              <div className="w-9 h-9 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] flex items-center justify-center">
-                <BookOpen className="w-4 h-4 text-black" />
+              <div className="w-9 h-9 rounded-lg bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] flex items-center justify-center">
+                <BookOpen className="w-4 h-4 text-[#7C3AED] dark:text-[#8B5CF6]" />
               </div>
-              <h3 className="text-sm font-semibold text-black">Technical Documentation</h3>
-              <p className="text-xs text-[#666666] leading-relaxed">
+              <h3 className="text-sm font-semibold">Technical Documentation</h3>
+              <p className="text-xs text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
                 Inspect scanner input rules, API endpoints, and telemetry field specifications.
               </p>
               <div className="flex flex-wrap gap-4">
                 <button
                   type="button"
                   onClick={() => onNavigate('/documentation')}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-black hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#7C3AED] dark:text-[#38BDF8] hover:underline cursor-pointer"
                 >
                   <span>Documentation</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -240,7 +242,7 @@ export function HelpCenterPage({ route, onNavigate }: HelpCenterPageProps) {
                 <button
                   type="button"
                   onClick={() => onNavigate('/guides')}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#555555] hover:text-black cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] cursor-pointer"
                 >
                   <span>Guides</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -248,16 +250,16 @@ export function HelpCenterPage({ route, onNavigate }: HelpCenterPageProps) {
               </div>
             </MpCard>
 
-            <div className="p-5 rounded-2xl bg-black text-white space-y-3">
-              <div className="w-9 h-9 rounded-lg bg-[#1C1C1C] border border-[#333333] flex items-center justify-center">
-                <MessageSquare className="w-4 h-4 text-white" />
+            <div className="p-5 rounded-2xl bg-[#10182B] text-white border border-[#293650] space-y-3">
+              <div className="w-9 h-9 rounded-lg bg-[#151F35] border border-[#293650] flex items-center justify-center">
+                <MessageSquare className="w-4 h-4 text-[#38BDF8]" />
               </div>
               <h3 className="text-sm font-semibold text-white">Still Need Assistance?</h3>
-              <p className="text-xs text-[#BBBBBB] leading-relaxed">
+              <p className="text-xs text-[#A7B1C5] leading-relaxed">
                 Signed-in users can open support tickets inside Workspace Settings, or reach out via
                 the Contact form.
               </p>
-              <MpButton variant="inverted" size="xs" onClick={() => onNavigate('/contact')}>
+              <MpButton variant="primary" size="xs" onClick={() => onNavigate('/contact')}>
                 <span>Contact Support</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </MpButton>

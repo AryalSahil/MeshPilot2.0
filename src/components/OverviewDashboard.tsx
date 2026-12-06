@@ -1,16 +1,20 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef } from 'react';
 import {
+  Activity,
   AlertTriangle,
   ArrowRight,
   BarChart3,
   CheckCircle2,
   Globe,
+  Lock,
   Megaphone,
+  Play,
   ShieldAlert,
+  TrendingUp,
   XCircle,
 } from 'lucide-react';
 import { timestampToMillis } from '../lib/firestoreStore.ts';
-import { useGsapCountUp } from '../lib/gsapAnimations.ts';
+import { useGsapBarReveal, useGsapCountUp } from '../lib/gsapAnimations.ts';
 import { formatSubscriptionStatusLabel } from '../shared/subscriptionPlans.ts';
 import type {
   AnnouncementRecord,
@@ -24,7 +28,15 @@ import type {
 } from '../shared/types.ts';
 import { PremiumBadge } from './PremiumBadge.tsx';
 import { TOOL_SPECS, type NavSectionId } from './navigationConfig.ts';
-import { MpBadge, MpButton, MpCard, MpSkeleton } from './ui/MonochromePrimitives.tsx';
+import {
+  MpBadge,
+  MpButton,
+  MpCard,
+  MpEmptyState,
+  MpSkeleton,
+  SemanticBadge,
+  type SemanticTone,
+} from './ui/MonochromePrimitives.tsx';
 
 interface OverviewDashboardProps {
   scans: ScanRecord[];
@@ -45,13 +57,11 @@ interface DerivedFinding {
   timestampMs: number;
 }
 
-function getStatusBadgeTone(
-  status: UserSubscriptionRecord['status']
-): 'black' | 'dark' | 'soft' | 'outline' {
-  if (status === 'active') return 'black';
-  if (status === 'pending_payment') return 'dark';
-  if (status === 'free') return 'soft';
-  return 'outline';
+function getStatusSemanticTone(status: UserSubscriptionRecord['status']): SemanticTone {
+  if (status === 'active') return 'operational';
+  if (status === 'pending_payment') return 'warning';
+  if (status === 'free') return 'neutral';
+  return 'critical';
 }
 
 export function OverviewDashboard({
@@ -63,10 +73,13 @@ export function OverviewDashboard({
   onNavigate,
   onInspectScan,
 }: OverviewDashboardProps) {
+  const chartsRef = useRef<HTMLDivElement>(null);
+
   const stats = useMemo(() => {
     const total = scans.length;
     const successful = scans.filter((s) => s.status === 'success').length;
     const failed = scans.filter((s) => s.status === 'failed').length;
+    const successRate = total > 0 ? Math.round((successful / total) * 100) : null;
 
     const uniqueTargets = new Set(
       scans.map((s) => {
@@ -102,7 +115,6 @@ export function OverviewDashboard({
         ? Math.round(responseTimes.reduce((a, b) => a + b, 0) / responseTimes.length)
         : null;
 
-    // Availability derived strictly from Site Status and Ping checks
     const availabilityChecks = scans.filter(
       (s) => s.status === 'success' && (s.tool === 'status' || s.tool === 'ping')
     );
@@ -119,8 +131,10 @@ export function OverviewDashboard({
         ? Math.round((availableCount / availabilityChecks.length) * 1000) / 10
         : null;
 
-    // Derive per-tool volume & latency breakdown strictly from persisted scans
-    const toolMap = new Map<ScanToolId, { count: number; successCount: number; durationSum: number }>();
+    const toolMap = new Map<
+      ScanToolId,
+      { count: number; successCount: number; durationSum: number }
+    >();
     for (const scan of scans) {
       const entry = toolMap.get(scan.tool) || { count: 0, successCount: 0, durationSum: 0 };
       entry.count += 1;
@@ -138,7 +152,18 @@ export function OverviewDashboard({
       }))
       .sort((a, b) => b.count - a.count);
 
-    // Derive real security findings from persisted scans
+    // Recent latency timeline strictly from persisted scans (up to latest 12)
+    const latencySeries = scans
+      .slice(0, 12)
+      .reverse()
+      .map((s) => ({
+        id: s.id,
+        label: TOOL_SPECS[s.tool]?.title ?? s.tool,
+        target: s.target,
+        ms: Math.max(1, Math.round(s.durationMs || 0)),
+        ok: s.status === 'success',
+      }));
+
     const findings: DerivedFinding[] = [];
     for (const scan of scans) {
       const ts = timestampToMillis(scan.createdAt);
@@ -214,15 +239,19 @@ export function OverviewDashboard({
       total,
       successful,
       failed,
+      successRate,
       monitoredWebsites: uniqueTargets.size,
       avgResponseMs,
       availabilityRate,
       availabilityChecksCount: availabilityChecks.length,
       availableCount,
       toolBreakdown,
+      latencySeries,
       findings: findings.slice(0, 8),
     };
   }, [scans]);
+
+  useGsapBarReveal(chartsRef, [loading, scans.length]);
 
   const animatedTotal = useGsapCountUp(loading ? null : stats.total, 0);
   const animatedTargets = useGsapCountUp(loading ? null : stats.monitoredWebsites, 0);
@@ -232,6 +261,7 @@ export function OverviewDashboard({
   if (loading) {
     return (
       <div className="space-y-6">
+        <MpSkeleton className="h-24" />
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           {Array.from({ length: 4 }).map((_, i) => (
             <MpSkeleton key={i} className="h-28" />
@@ -243,176 +273,286 @@ export function OverviewDashboard({
   }
 
   const maxToolCount = Math.max(1, ...stats.toolBreakdown.map((t) => t.count));
+  const maxLatencyMs = Math.max(100, ...stats.latencySeries.map((s) => s.ms));
+  const activeSub = entitlement?.subscription ?? subscription;
 
   return (
-    <div className="space-y-7">
+    <div ref={chartsRef} className="space-y-6">
+      {/* Workspace Command Header */}
+      <MpCard
+        data-gsap="widget"
+        className="relative overflow-hidden p-5 sm:p-6 flex flex-col md:flex-row md:items-center justify-between gap-4"
+      >
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-20 -right-12 w-72 h-44 rounded-full bg-[#7C3AED]/10 dark:bg-[#8B5CF6]/15 blur-2xl"
+        />
+        <div className="relative space-y-1.5">
+          <div className="inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.12em] text-[#7C3AED] dark:text-[#38BDF8]">
+            <Activity className="w-3.5 h-3.5" />
+            <span>Infrastructure Diagnostic Console</span>
+          </div>
+          <h2 className="text-xl font-bold tracking-tight text-[#172033] dark:text-[#F8FAFC]">
+            Website Visibility &amp; Security Overview
+          </h2>
+          <p className="text-xs text-[#596579] dark:text-[#A7B1C5] max-w-2xl">
+            Every telemetry counter, latency reading, and alert below is computed directly from
+            persisted scan executions in your workspace.
+          </p>
+        </div>
+
+        <div className="relative flex flex-wrap items-center gap-2.5 shrink-0">
+          <MpButton type="button" variant="primary" size="sm" onClick={() => onNavigate('status')}>
+            <Play className="w-3.5 h-3.5" />
+            <span>Quick Site Check</span>
+          </MpButton>
+          <MpButton type="button" variant="outline" size="sm" onClick={() => onNavigate('tls')}>
+            <span>Run TLS Audit</span>
+          </MpButton>
+        </div>
+      </MpCard>
+
+      {/* Active Announcements */}
       {announcements.length > 0 && (
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           {announcements.map((ann) => (
             <MpCard
               key={ann.id}
               data-gsap="widget"
+              soft={ann.severity !== 'critical'}
               className={`p-4 text-xs flex items-start gap-3 ${
                 ann.severity === 'critical'
-                  ? 'border-black bg-[#F7F7F7]'
+                  ? 'border-rose-500/35 bg-rose-500/8 dark:bg-rose-500/12'
                   : ann.severity === 'warning'
-                  ? 'border-[#BDBDBD] bg-[#F7F7F7]'
-                  : 'border-[#E5E5E5] bg-white'
+                  ? 'border-amber-500/35 bg-amber-500/8 dark:bg-amber-500/12'
+                  : ''
               }`}
             >
-              <Megaphone className="w-4 h-4 shrink-0 mt-0.5 text-black" />
+              <Megaphone className="w-4 h-4 shrink-0 mt-0.5 text-[#7C3AED] dark:text-[#38BDF8]" />
               <div className="space-y-1">
-                <div className="font-semibold text-[#111111] flex items-center gap-2">
+                <div className="font-semibold text-[#172033] dark:text-[#F8FAFC] flex items-center gap-2">
                   <span>{ann.title}</span>
-                  {ann.severity === 'critical' && <MpBadge tone="black">Critical</MpBadge>}
+                  {ann.severity === 'critical' && (
+                    <SemanticBadge tone="critical" label="Critical" />
+                  )}
                 </div>
-                <div className="leading-relaxed text-[#666666]">{ann.message}</div>
+                <div className="leading-relaxed text-[#596579] dark:text-[#A7B1C5]">
+                  {ann.message}
+                </div>
               </div>
             </MpCard>
           ))}
         </div>
       )}
 
-      {(() => {
-        const activeSub = entitlement?.subscription ?? subscription;
-        if (!activeSub) return null;
-        return (
-          <MpCard
-            data-gsap="widget"
-            className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-xs"
-          >
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="font-medium text-[#666666]">Active Plan</span>
-              <span className="font-semibold text-black">{activeSub.planName}</span>
-              <PremiumBadge badge={entitlement?.badge} size="sm" />
-              <MpBadge tone={getStatusBadgeTone(activeSub.status)} className="font-mono uppercase">
-                {formatSubscriptionStatusLabel(activeSub.status)}
-              </MpBadge>
-              {entitlement && (
-                <span className="font-mono text-[#666666] tabular-nums">
-                  Scans this month: {entitlement.usage.totalScans} /{' '}
-                  {entitlement.features.monthlyScanLimit}
-                </span>
-              )}
-            </div>
-            <div className="flex items-center gap-4 text-[#666666]">
-              {(activeSub.expiryDate || activeSub.renewalDate) && (
-                <span className="font-mono tabular-nums">
-                  {(activeSub.status === 'active' ? 'Expires: ' : 'Date: ') +
-                    (activeSub.expiryDate || activeSub.renewalDate).slice(0, 10)}
-                </span>
-              )}
-              <button
-                type="button"
-                onClick={() => onNavigate('subscription')}
-                className="text-black hover:underline font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
-              >
-                Manage Plan
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-          </MpCard>
-        );
-      })()}
+      {/* Active Subscription Bar */}
+      {activeSub && (
+        <MpCard
+          data-gsap="widget"
+          soft
+          className="flex flex-wrap items-center justify-between gap-3 px-5 py-3.5 text-xs"
+        >
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-medium text-[#596579] dark:text-[#A7B1C5]">Active Plan</span>
+            <span className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
+              {activeSub.planName}
+            </span>
+            <PremiumBadge badge={entitlement?.badge} size="sm" />
+            <SemanticBadge
+              tone={getStatusSemanticTone(activeSub.status)}
+              label={formatSubscriptionStatusLabel(activeSub.status)}
+              showIcon={false}
+              className="font-mono uppercase"
+            />
+            {entitlement && (
+              <span className="font-mono text-[#596579] dark:text-[#A7B1C5] tabular-nums">
+                Scans this month:{' '}
+                <strong className="text-[#172033] dark:text-[#F8FAFC]">
+                  {entitlement.usage.totalScans}
+                </strong>{' '}
+                / {entitlement.features.monthlyScanLimit}
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-4 text-[#596579] dark:text-[#A7B1C5]">
+            {(activeSub.expiryDate || activeSub.renewalDate) && (
+              <span className="font-mono tabular-nums">
+                {(activeSub.status === 'active' ? 'Expires: ' : 'Date: ') +
+                  (activeSub.expiryDate || activeSub.renewalDate).slice(0, 10)}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => onNavigate('subscription')}
+              className="text-[#7C3AED] dark:text-[#A78BFA] hover:underline font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer"
+            >
+              Manage Plan
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </MpCard>
+      )}
 
       {/* Primary KPI Grid */}
       <section aria-label="Operational Summary">
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          <MpCard data-gsap="widget" className="p-5">
-            <div className="text-xs font-medium text-[#666666]">Total Scans Performed</div>
-            <div className="mt-2 text-3xl font-semibold text-black tabular-nums font-mono tracking-tight">
+          <MpCard data-gsap="widget" className="p-5 space-y-2">
+            <div className="flex items-center justify-between text-xs font-medium text-[#596579] dark:text-[#A7B1C5]">
+              <span>Total Scans Performed</span>
+              <TrendingUp className="w-3.5 h-3.5 text-[#7C3AED] dark:text-[#8B5CF6]" />
+            </div>
+            <div className="text-3xl font-bold text-[#172033] dark:text-[#F8FAFC] tabular-nums font-mono tracking-tight">
               {animatedTotal}
             </div>
-            <div className="mt-2 text-xs text-[#666666] flex items-center gap-2 tabular-nums">
-              <span className="text-[#111111] font-medium">{stats.successful} succeeded</span>
-              <span className="text-[#CCCCCC]" aria-hidden="true">
+            <div className="text-xs text-[#596579] dark:text-[#A7B1C5] flex items-center gap-2 tabular-nums">
+              <span className="text-emerald-600 dark:text-emerald-400 font-medium">
+                {stats.successful} succeeded
+              </span>
+              <span className="text-[#CBD5E1] dark:text-[#293650]" aria-hidden="true">
                 ·
               </span>
-              <span className={stats.failed > 0 ? 'text-[#111111] font-medium' : 'text-[#888888]'}>
+              <span
+                className={
+                  stats.failed > 0
+                    ? 'text-rose-600 dark:text-rose-400 font-medium'
+                    : 'text-[#8791A3] dark:text-[#75819A]'
+                }
+              >
                 {stats.failed} failed
               </span>
             </div>
           </MpCard>
 
-          <MpCard data-gsap="widget" className="p-5">
-            <div className="text-xs font-medium text-[#666666]">Monitored Targets</div>
-            <div className="mt-2 text-3xl font-semibold text-black tabular-nums font-mono tracking-tight">
+          <MpCard data-gsap="widget" className="p-5 space-y-2">
+            <div className="flex items-center justify-between text-xs font-medium text-[#596579] dark:text-[#A7B1C5]">
+              <span>Monitored Targets</span>
+              <Globe className="w-3.5 h-3.5 text-[#0284C7] dark:text-[#38BDF8]" />
+            </div>
+            <div className="text-3xl font-bold text-[#172033] dark:text-[#F8FAFC] tabular-nums font-mono tracking-tight">
               {animatedTargets}
             </div>
-            <div className="mt-2 text-xs text-[#666666]">
+            <div className="text-xs text-[#596579] dark:text-[#A7B1C5]">
               Distinct domains and endpoints scanned
             </div>
           </MpCard>
 
-          <MpCard data-gsap="widget" className="p-5">
-            <div className="text-xs font-medium text-[#666666]">Website Availability</div>
-            <div className="mt-2 text-3xl font-semibold text-black tabular-nums font-mono tracking-tight">
+          <MpCard data-gsap="widget" className="p-5 space-y-2">
+            <div className="flex items-center justify-between text-xs font-medium text-[#596579] dark:text-[#A7B1C5]">
+              <span>Website Availability</span>
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            </div>
+            <div className="text-3xl font-bold text-[#172033] dark:text-[#F8FAFC] tabular-nums font-mono tracking-tight">
               {stats.availabilityRate !== null ? `${animatedAvailability}%` : '—'}
             </div>
-            <div className="mt-2 text-xs text-[#666666] tabular-nums">
+            <div className="text-xs text-[#596579] dark:text-[#A7B1C5] tabular-nums">
               {stats.availabilityChecksCount > 0
                 ? `${stats.availableCount} of ${stats.availabilityChecksCount} uptime & ping probes reachable`
                 : 'Run Site Status or Ping to measure availability'}
             </div>
           </MpCard>
 
-          <MpCard data-gsap="widget" className="p-5">
-            <div className="text-xs font-medium text-[#666666]">Average Response Time</div>
-            <div className="mt-2 text-3xl font-semibold text-black tabular-nums font-mono tracking-tight">
+          <MpCard data-gsap="widget" className="p-5 space-y-2">
+            <div className="flex items-center justify-between text-xs font-medium text-[#596579] dark:text-[#A7B1C5]">
+              <span>Average Response Time</span>
+              <BarChart3 className="w-3.5 h-3.5 text-[#7C3AED] dark:text-[#38BDF8]" />
+            </div>
+            <div className="text-3xl font-bold text-[#172033] dark:text-[#F8FAFC] tabular-nums font-mono tracking-tight">
               {stats.avgResponseMs !== null ? `${animatedResponse} ms` : '—'}
             </div>
-            <div className="mt-2 text-xs text-[#666666]">
+            <div className="text-xs text-[#596579] dark:text-[#A7B1C5]">
               Measured across completed scan telemetry
             </div>
           </MpCard>
         </div>
       </section>
 
-      {/* Empty State or Activity / Breakdown */}
+      {/* Empty State or Live Analytics & Activity */}
       {scans.length === 0 ? (
-        <MpCard data-gsap="widget" className="p-10 text-center space-y-5">
-          <div className="w-12 h-12 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] flex items-center justify-center mx-auto">
-            <Globe className="w-5 h-5 text-black" />
-          </div>
-          <div className="max-w-md mx-auto space-y-1.5">
-            <h2 className="text-lg font-semibold text-black tracking-tight">
-              No Diagnostic Scans Recorded Yet
-            </h2>
-            <p className="text-sm text-[#666666] leading-relaxed">
-              Every metric in MeshPilot comes directly from live Geekflare API scans persisted to your
-              workspace. Launch your first check below to populate telemetry.
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
-            <MpButton type="button" variant="primary" size="sm" onClick={() => onNavigate('dns')}>
-              <span>Run DNS Lookup</span>
-              <ArrowRight className="w-4 h-4" />
-            </MpButton>
-            <MpButton type="button" variant="outline" size="sm" onClick={() => onNavigate('tls')}>
-              <span>Inspect TLS Certificate</span>
-            </MpButton>
-            <MpButton type="button" variant="outline" size="sm" onClick={() => onNavigate('status')}>
-              <span>Check Site Status</span>
-            </MpButton>
-          </div>
-        </MpCard>
+        <MpEmptyState
+          icon={<Globe className="w-5 h-5" />}
+          title="No Diagnostic Scans Recorded Yet"
+          description="Every metric in MeshPilot comes directly from live diagnostic scans persisted to your workspace. Launch your first check below to populate telemetry."
+          action={
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <MpButton type="button" variant="primary" size="sm" onClick={() => onNavigate('dns')}>
+                <span>Run DNS Lookup</span>
+                <ArrowRight className="w-4 h-4" />
+              </MpButton>
+              <MpButton type="button" variant="outline" size="sm" onClick={() => onNavigate('tls')}>
+                <span>Inspect TLS Certificate</span>
+              </MpButton>
+              <MpButton type="button" variant="outline" size="sm" onClick={() => onNavigate('status')}>
+                <span>Check Site Status</span>
+              </MpButton>
+            </div>
+          }
+        />
       ) : (
         <div className="space-y-6">
-          {/* Monochrome Telemetry Distribution Bar Chart (derived strictly from live scans) */}
-          {stats.toolBreakdown.length > 0 && (
-            <MpCard data-gsap="widget" className="p-5 sm:p-6 space-y-4">
+          {/* Website Health & Latency Distribution Row */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            {/* Real Scan Latency Series */}
+            <MpCard data-gsap="widget" className="lg:col-span-5 p-5 sm:p-6 space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                    Recent Scan Latency Profile
+                  </h2>
+                  <p className="text-xs text-[#596579] dark:text-[#A7B1C5]">
+                    Execution time (ms) across your latest {stats.latencySeries.length} checks
+                  </p>
+                </div>
+                {stats.successRate !== null && (
+                  <SemanticBadge
+                    tone={stats.successRate >= 85 ? 'operational' : 'warning'}
+                    label={`${stats.successRate}% pass`}
+                  />
+                )}
+              </div>
+
+              <div className="h-32 flex items-end gap-2 pt-2 border-b border-[#E4E8F0] dark:border-[#293650] pb-2">
+                {stats.latencySeries.map((point) => {
+                  const heightPct = Math.max(12, Math.round((point.ms / maxLatencyMs) * 100));
+                  return (
+                    <div
+                      key={point.id}
+                      title={`${point.label} (${point.target}): ${point.ms} ms`}
+                      className="flex-1 h-full flex flex-col justify-end items-center gap-1 group"
+                    >
+                      <div
+                        data-gsap="bar-y"
+                        style={{ height: `${heightPct}%` }}
+                        className={`w-full rounded-t-md transition-opacity group-hover:opacity-85 ${
+                          point.ok
+                            ? 'bg-gradient-to-t from-[#7C3AED] to-[#38BDF8] dark:from-[#8B5CF6] dark:to-[#38BDF8]'
+                            : 'bg-rose-500/80'
+                        }`}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+              <div className="flex items-center justify-between text-[11px] font-mono text-[#8791A3] dark:text-[#75819A] tabular-nums">
+                <span>Older</span>
+                <span>Peak: {maxLatencyMs} ms</span>
+                <span>Latest</span>
+              </div>
+            </MpCard>
+
+            {/* Per-Tool Execution Breakdown */}
+            <MpCard data-gsap="widget" className="lg:col-span-7 p-5 sm:p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <BarChart3 className="w-4 h-4 text-black" />
-                  <h2 className="text-sm font-semibold text-black">
+                  <BarChart3 className="w-4 h-4 text-[#7C3AED] dark:text-[#38BDF8]" />
+                  <h2 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
                     Diagnostic Execution Breakdown
                   </h2>
                 </div>
-                <span className="text-xs font-mono text-[#888888] tabular-nums">
+                <span className="text-xs font-mono text-[#8791A3] dark:text-[#75819A] tabular-nums">
                   {stats.total} persisted scan{stats.total === 1 ? '' : 's'}
                 </span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {stats.toolBreakdown.map((item) => {
                   const pct = Math.max(8, Math.round((item.count / maxToolCount) * 100));
                   return (
@@ -420,21 +560,24 @@ export function OverviewDashboard({
                       key={item.tool}
                       type="button"
                       onClick={() => onNavigate(item.tool)}
-                      className="text-left p-3.5 rounded-xl bg-[#F7F7F7] hover:bg-[#EFEFEF] border border-[#E5E5E5] transition-colors space-y-2 cursor-pointer"
+                      className="text-left p-3.5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650] transition-colors space-y-2 cursor-pointer"
                     >
                       <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="font-medium text-[#111111] truncate">{item.title}</span>
-                        <span className="font-mono font-semibold text-black tabular-nums">
+                        <span className="font-medium text-[#172033] dark:text-[#F8FAFC] truncate">
+                          {item.title}
+                        </span>
+                        <span className="font-mono font-semibold text-[#7C3AED] dark:text-[#C4B5FD] tabular-nums">
                           {item.count}
                         </span>
                       </div>
-                      <div className="h-1.5 rounded-full bg-[#E5E5E5] overflow-hidden">
+                      <div className="h-1.5 rounded-full bg-[#E4E8F0] dark:bg-[#1B2740] overflow-hidden">
                         <div
-                          className="h-full bg-black rounded-full transition-all duration-300"
+                          data-gsap="bar-x"
+                          className="h-full bg-gradient-to-r from-[#7C3AED] to-[#38BDF8] rounded-full"
                           style={{ width: `${pct}%` }}
                         />
                       </div>
-                      <div className="flex items-center justify-between text-[11px] font-mono text-[#666666] tabular-nums">
+                      <div className="flex items-center justify-between text-[11px] font-mono text-[#596579] dark:text-[#A7B1C5] tabular-nums">
                         <span>{item.successCount} ok</span>
                         <span>avg {item.avgDurationMs} ms</span>
                       </div>
@@ -443,22 +586,24 @@ export function OverviewDashboard({
                 })}
               </div>
             </MpCard>
-          )}
+          </div>
 
           <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
             {/* Recent Scan Activity */}
             <MpCard data-gsap="widget" className="xl:col-span-2 overflow-hidden">
-              <div className="px-5 py-4 border-b border-[#E5E5E5] flex items-center justify-between gap-4">
+              <div className="px-5 py-4 border-b border-[#E4E8F0] dark:border-[#293650] flex items-center justify-between gap-4">
                 <div>
-                  <h2 className="text-sm font-semibold text-black">Recent Scan Activity</h2>
-                  <p className="text-xs text-[#666666] mt-0.5">
+                  <h2 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                    Recent Scan Activity
+                  </h2>
+                  <p className="text-xs text-[#596579] dark:text-[#A7B1C5] mt-0.5">
                     Latest live diagnostics saved to your history
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onNavigate('history')}
-                  className="text-xs font-semibold text-black hover:underline transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  className="text-xs font-semibold text-[#7C3AED] dark:text-[#A78BFA] hover:underline transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   View All History
                 </button>
@@ -467,7 +612,7 @@ export function OverviewDashboard({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead>
-                    <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-xs font-medium text-[#666666]">
+                    <tr className="border-b border-[#E4E8F0] dark:border-[#293650] bg-[#F7F8FC] dark:bg-[#10182B] text-xs font-medium text-[#596579] dark:text-[#A7B1C5]">
                       <th className="py-3 px-5">Target</th>
                       <th className="py-3 px-4">Scanner</th>
                       <th className="py-3 px-4">Status</th>
@@ -475,38 +620,32 @@ export function OverviewDashboard({
                       <th className="py-3 px-5 text-right">Executed</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E5E5E5] text-sm">
+                  <tbody className="divide-y divide-[#E4E8F0] dark:divide-[#293650] text-sm">
                     {scans.slice(0, 8).map((scan) => {
                       const ts = timestampToMillis(scan.createdAt);
                       return (
                         <tr
                           key={scan.id}
                           onClick={() => onInspectScan(scan)}
-                          className="hover:bg-[#F7F7F7] cursor-pointer transition-colors"
+                          className="hover:bg-[#F7F8FC] dark:hover:bg-[#1B2740]/60 cursor-pointer transition-colors"
                         >
-                          <td className="py-3 px-5 font-mono text-xs text-black max-w-[220px] truncate">
+                          <td className="py-3 px-5 font-mono text-xs text-[#172033] dark:text-[#F8FAFC] max-w-[220px] truncate">
                             {scan.target}
                           </td>
-                          <td className="py-3 px-4 text-xs text-[#444444] whitespace-nowrap">
+                          <td className="py-3 px-4 text-xs text-[#596579] dark:text-[#A7B1C5] whitespace-nowrap">
                             {TOOL_SPECS[scan.tool]?.title ?? scan.tool}
                           </td>
                           <td className="py-3 px-4 whitespace-nowrap">
                             {scan.status === 'success' ? (
-                              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-black">
-                                <CheckCircle2 className="w-3.5 h-3.5" />
-                                Success
-                              </span>
+                              <SemanticBadge tone="operational" label="Success" />
                             ) : (
-                              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[#666666]">
-                                <XCircle className="w-3.5 h-3.5" />
-                                Failed
-                              </span>
+                              <SemanticBadge tone="critical" label="Failed" />
                             )}
                           </td>
-                          <td className="py-3 px-4 text-right font-mono text-xs text-[#111111] tabular-nums whitespace-nowrap">
+                          <td className="py-3 px-4 text-right font-mono text-xs text-[#172033] dark:text-[#F8FAFC] tabular-nums whitespace-nowrap">
                             {scan.durationMs} ms
                           </td>
-                          <td className="py-3 px-5 text-right text-xs text-[#666666] tabular-nums whitespace-nowrap">
+                          <td className="py-3 px-5 text-right text-xs text-[#596579] dark:text-[#A7B1C5] tabular-nums whitespace-nowrap">
                             {ts ? new Date(ts).toLocaleString() : 'Just now'}
                           </td>
                         </tr>
@@ -519,23 +658,27 @@ export function OverviewDashboard({
 
             {/* Latest Security Findings */}
             <MpCard data-gsap="widget" className="overflow-hidden flex flex-col">
-              <div className="px-5 py-4 border-b border-[#E5E5E5]">
-                <h2 className="text-sm font-semibold text-black">Latest Security Findings</h2>
-                <p className="text-xs text-[#666666] mt-0.5">
+              <div className="px-5 py-4 border-b border-[#E4E8F0] dark:border-[#293650]">
+                <h2 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                  Latest Security Findings
+                </h2>
+                <p className="text-xs text-[#596579] dark:text-[#A7B1C5] mt-0.5">
                   Warnings, exposed ports, and failures from recent scans
                 </p>
               </div>
 
               {stats.findings.length === 0 ? (
                 <div className="p-6 flex-1 flex flex-col items-center justify-center text-center space-y-2">
-                  <CheckCircle2 className="w-6 h-6 text-black" />
-                  <p className="text-sm font-medium text-black">No Active Findings</p>
-                  <p className="text-xs text-[#666666]">
+                  <CheckCircle2 className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
+                  <p className="text-sm font-medium text-[#172033] dark:text-[#F8FAFC]">
+                    No Active Findings
+                  </p>
+                  <p className="text-xs text-[#596579] dark:text-[#A7B1C5]">
                     Recent scans reported nominal certificates, links, and reachability.
                   </p>
                 </div>
               ) : (
-                <div className="divide-y divide-[#E5E5E5]">
+                <div className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
                   {stats.findings.map((finding, idx) => (
                     <button
                       key={`${finding.scanId}_${idx}`}
@@ -544,26 +687,28 @@ export function OverviewDashboard({
                         const match = scans.find((s) => s.id === finding.scanId);
                         if (match) onInspectScan(match);
                       }}
-                      className="w-full text-left px-5 py-3.5 hover:bg-[#F7F7F7] transition-colors space-y-1 cursor-pointer"
+                      className="w-full text-left px-5 py-3.5 hover:bg-[#F7F8FC] dark:hover:bg-[#1B2740]/60 transition-colors space-y-1 cursor-pointer"
                     >
                       <div className="flex items-center justify-between gap-2 text-xs">
                         <span
                           className={`inline-flex items-center gap-1.5 font-semibold ${
-                            finding.severity === 'critical' ? 'text-black' : 'text-[#444444]'
+                            finding.severity === 'critical'
+                              ? 'text-rose-600 dark:text-rose-400'
+                              : 'text-amber-600 dark:text-amber-400'
                           }`}
                         >
                           {finding.severity === 'critical' ? (
-                            <ShieldAlert className="w-3.5 h-3.5 shrink-0 text-black" />
+                            <ShieldAlert className="w-3.5 h-3.5 shrink-0" />
                           ) : (
-                            <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-[#666666]" />
+                            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
                           )}
                           {TOOL_SPECS[finding.tool]?.title ?? finding.tool}
                         </span>
-                        <span className="text-[#888888] font-mono truncate max-w-[140px]">
+                        <span className="text-[#8791A3] dark:text-[#75819A] font-mono truncate max-w-[140px]">
                           {finding.target}
                         </span>
                       </div>
-                      <p className="text-xs text-[#666666] leading-relaxed line-clamp-2">
+                      <p className="text-xs text-[#596579] dark:text-[#A7B1C5] leading-relaxed line-clamp-2">
                         {finding.message}
                       </p>
                     </button>
@@ -578,8 +723,12 @@ export function OverviewDashboard({
       {/* Quick Scanner Launch Strip */}
       <section aria-label="Available Scanners" className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-black">Diagnostic Modules</h2>
-          <span className="text-xs text-[#888888] font-mono">8 independent endpoints</span>
+          <h2 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
+            Diagnostic Modules
+          </h2>
+          <MpBadge tone="cyan" className="font-mono">
+            8 independent endpoints
+          </MpBadge>
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           {(Object.keys(TOOL_SPECS) as ScanToolId[]).map((toolId) => {
@@ -590,23 +739,30 @@ export function OverviewDashboard({
                 key={toolId}
                 type="button"
                 onClick={() => onNavigate(toolId)}
-                className={`text-left p-4 bg-white border rounded-xl transition-all duration-150 space-y-1.5 cursor-pointer ${
+                className={`text-left p-4 bg-white dark:bg-[#151F35] border rounded-xl transition-all duration-150 space-y-1.5 cursor-pointer ${
                   locked
-                    ? 'border-[#E5E5E5] opacity-75 hover:border-[#BDBDBD]'
-                    : 'border-[#E5E5E5] hover:border-black hover:shadow-[0_6px_20px_rgba(0,0,0,0.04)]'
+                    ? 'border-[#E4E8F0] dark:border-[#293650] opacity-80 hover:border-[#CBD5E1] dark:hover:border-[#3B4C6E]'
+                    : 'border-[#E4E8F0] dark:border-[#293650] hover:border-[#7C3AED]/50 dark:hover:border-[#8B5CF6]/55 hover:shadow-[0_10px_28px_rgba(124,58,237,0.08)] dark:hover:shadow-[0_12px_30px_rgba(0,0,0,0.45)]'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-black">{spec.title}</span>
-                  <span
-                    className={`font-mono text-xs ${
-                      locked ? 'text-[#888888]' : 'text-[#111111]'
-                    }`}
-                  >
-                    {locked ? 'Upgrade' : spec.endpoint}
+                  <span className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                    {spec.title}
                   </span>
+                  {locked ? (
+                    <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#8791A3] dark:text-[#75819A]">
+                      <Lock className="w-3 h-3" />
+                      Upgrade
+                    </span>
+                  ) : (
+                    <span className="font-mono text-xs text-[#7C3AED] dark:text-[#38BDF8]">
+                      {spec.endpoint}
+                    </span>
+                  )}
                 </div>
-                <p className="text-xs text-[#666666] line-clamp-2">{spec.description}</p>
+                <p className="text-xs text-[#596579] dark:text-[#A7B1C5] line-clamp-2">
+                  {spec.description}
+                </p>
               </button>
             );
           })}

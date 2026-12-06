@@ -401,7 +401,7 @@ export function AdminUsersView({
     <div className="space-y-6">
       <MpCard className="p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-[#888888] absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-[#8791A3] dark:text-[#75819A] absolute left-3 top-2.5" />
           <input
             type="text"
             value={search}
@@ -448,7 +448,7 @@ export function AdminUsersView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-[#E5E5E5] text-[#666666] bg-[#F7F7F7]">
+                <tr className="border-b border-[#E4E8F0] dark:border-[#293650] text-[#596579] dark:text-[#A7B1C5] bg-[#F0F2FA] dark:bg-[#1B2740]">
                   <th className="py-3 px-4 font-semibold">User</th>
                   <th className="py-3 px-4 font-semibold">Plan</th>
                   <th className="py-3 px-4 font-semibold">Status</th>
@@ -458,7 +458,7 @@ export function AdminUsersView({
                   <th className="py-3 px-4 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E5E5E5]">
+              <tbody className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
                 {filteredUsers.map((u) => {
                   const enriched = enrichedByUid.get(u.uid);
                   const sub = enriched || subByUid.get(u.uid);
@@ -466,20 +466,20 @@ export function AdminUsersView({
                   const effStatus: AccountStatus = u.status || 'active';
                   const manageable = canManageSpecificUser(u.uid);
                   return (
-                    <tr key={u.uid} className="hover:bg-[#FAFAFA] transition-colors">
+                    <tr key={u.uid} className="hover:bg-[#F0F2FA]/70 dark:hover:bg-[#1B2740]/70 transition-colors">
                       <td className="py-3 px-4">
-                        <div className="font-medium text-[#111111]">{u.displayName}</div>
-                        <div className="font-mono text-[11px] text-[#666666]">{u.email}</div>
+                        <div className="font-medium text-[#172033] dark:text-[#F8FAFC]">{u.displayName}</div>
+                        <div className="font-mono text-[11px] text-[#596579] dark:text-[#A7B1C5]">{u.email}</div>
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono font-medium text-[#111111]">
+                          <span className="font-mono font-medium text-[#172033] dark:text-[#F8FAFC]">
                             {sub?.planName || u.planId || 'Free'}
                           </span>
                           {enriched?.badge && <PremiumBadge badge={enriched.badge} size="sm" />}
                         </div>
                         {sub && (
-                          <div className="text-[11px] text-[#888888] mt-0.5">
+                          <div className="text-[11px] text-[#8791A3] dark:text-[#75819A] mt-0.5">
                             {formatSubscriptionStatusLabel(sub.status)} ·{' '}
                             {formatSubscriptionSourceLabel(sub.source || 'free_default')}
                           </div>
@@ -502,13 +502,13 @@ export function AdminUsersView({
                             : 'Active'}
                         </MpBadge>
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-[#111111]">
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-[#172033] dark:text-[#F8FAFC]">
                         {usage?.totalScans ?? scans.filter((s) => s.userId === u.uid).length}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-[#666666]">
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-[#596579] dark:text-[#A7B1C5]">
                         {usage?.totalCreditsUsed ?? 0}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-[#666666] whitespace-nowrap">
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-[#596579] dark:text-[#A7B1C5] whitespace-nowrap">
                         {formatDateTime(timestampToMillis(u.createdAt))}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -561,7 +561,7 @@ export function AdminUsersView({
                                 setConfirmDeleteUser(u);
                               }}
                               aria-label={`Delete ${u.email}`}
-                              className="p-1.5 rounded-md text-[#888888] hover:text-black hover:bg-[#F7F7F7] transition-colors cursor-pointer"
+                              className="p-1.5 rounded-md text-[#8791A3] dark:text-[#75819A] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740] transition-colors cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
                             </button>
@@ -584,30 +584,30 @@ export function AdminUsersView({
         const canManageSelected = canManageSpecificUser(selectedUser.uid);
         return (
           <MpModal open={Boolean(selectedUser)} onClose={() => setSelectedUser(null)} maxWidthClass="max-w-3xl">
-            <div className="p-6 space-y-5 text-[#111111]">
-              <div className="flex items-start justify-between gap-4 pb-3 border-b border-[#E5E5E5]">
+            <div className="p-6 space-y-5 text-[#172033] dark:text-[#F8FAFC]">
+              <div className="flex items-start justify-between gap-4 pb-3 border-b border-[#E4E8F0] dark:border-[#293650]">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="text-base font-semibold text-[#111111]">{selectedUser.displayName}</h3>
+                    <h3 className="text-base font-semibold text-[#172033] dark:text-[#F8FAFC]">{selectedUser.displayName}</h3>
                     {selectedEnriched?.badge && <PremiumBadge badge={selectedEnriched.badge} size="md" />}
                   </div>
-                  <div className="font-mono text-xs text-[#666666]">
+                  <div className="font-mono text-xs text-[#596579] dark:text-[#A7B1C5]">
                     {selectedUser.email} · {selectedUser.uid}
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setSelectedUser(null)}
-                  className="p-1.5 rounded-lg text-[#666666] hover:text-black hover:bg-[#F7F7F7] cursor-pointer"
+                  className="p-1.5 rounded-lg text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                <div className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
-                  <div className="text-[#666666]">Account Status</div>
-                  <div className="mt-1 font-semibold text-[#111111]">
+                <div className="p-3 rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650]">
+                  <div className="text-[#596579] dark:text-[#A7B1C5]">Account Status</div>
+                  <div className="mt-1 font-semibold text-[#172033] dark:text-[#F8FAFC]">
                     {selectedUser.status === 'disabled'
                       ? 'Disabled'
                       : selectedUser.status === 'suspended'
@@ -615,33 +615,33 @@ export function AdminUsersView({
                       : 'Active'}
                   </div>
                 </div>
-                <div className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
-                  <div className="text-[#666666]">Total Scans</div>
-                  <div className="mt-1 font-mono font-semibold text-[#111111] tabular-nums">{selectedScans.length}</div>
+                <div className="p-3 rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650]">
+                  <div className="text-[#596579] dark:text-[#A7B1C5]">Total Scans</div>
+                  <div className="mt-1 font-mono font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">{selectedScans.length}</div>
                 </div>
-                <div className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
-                  <div className="text-[#666666]">Saved Reports</div>
-                  <div className="mt-1 font-mono font-semibold text-[#111111] tabular-nums">{selectedReports.length}</div>
+                <div className="p-3 rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650]">
+                  <div className="text-[#596579] dark:text-[#A7B1C5]">Saved Reports</div>
+                  <div className="mt-1 font-mono font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">{selectedReports.length}</div>
                 </div>
-                <div className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
-                  <div className="text-[#666666]">Credits Used</div>
-                  <div className="mt-1 font-mono font-semibold text-[#111111] tabular-nums">
+                <div className="p-3 rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650]">
+                  <div className="text-[#596579] dark:text-[#A7B1C5]">Credits Used</div>
+                  <div className="mt-1 font-mono font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                     {usageByUid.get(selectedUser.uid)?.totalCreditsUsed ?? 0}
                   </div>
                 </div>
               </div>
 
               {/* Subscription Entitlement & Admin Assignment Panel */}
-              <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-3 text-xs">
+              <div className="p-4 rounded-xl bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650] space-y-3 text-xs">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <div className="font-semibold text-[#111111]">Subscription & Entitlement Control</div>
-                    <div className="text-[#666666] mt-0.5">
+                    <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">Subscription & Entitlement Control</div>
+                    <div className="text-[#596579] dark:text-[#A7B1C5] mt-0.5">
                       {selectedSub ? (
                         <>
-                          Plan: <span className="text-[#111111] font-semibold">{selectedSub.planName}</span>{' '}
+                          Plan: <span className="text-[#172033] dark:text-[#F8FAFC] font-semibold">{selectedSub.planName}</span>{' '}
                           · Status:{' '}
-                          <span className="text-[#111111] font-medium">
+                          <span className="text-[#172033] dark:text-[#F8FAFC] font-medium">
                             {formatSubscriptionStatusLabel(selectedSub.status)}
                           </span>{' '}
                           · Source: {formatSubscriptionSourceLabel(selectedSub.source || 'free_default')}
@@ -654,7 +654,7 @@ export function AdminUsersView({
                       )}
                     </div>
                     {selectedEnriched?.usage && (
-                      <div className="text-[11px] font-mono text-[#666666] mt-1 tabular-nums">
+                      <div className="text-[11px] font-mono text-[#596579] dark:text-[#A7B1C5] mt-1 tabular-nums">
                         Monthly Usage ({selectedEnriched.usage.periodKey}): {selectedEnriched.usage.totalScans} scans ·{' '}
                         {selectedEnriched.usage.reportsGenerated} reports
                       </div>
@@ -673,8 +673,8 @@ export function AdminUsersView({
                 </div>
 
                 {selectedSub?.assignedByAdminEmail && (
-                  <div className="text-[11px] text-[#666666] border-t border-[#E5E5E5] pt-2">
-                    Last assigned by <span className="font-mono text-[#111111]">{selectedSub.assignedByAdminEmail}</span>
+                  <div className="text-[11px] text-[#596579] dark:text-[#A7B1C5] border-t border-[#E4E8F0] dark:border-[#293650] pt-2">
+                    Last assigned by <span className="font-mono text-[#172033] dark:text-[#F8FAFC]">{selectedSub.assignedByAdminEmail}</span>
                     {selectedSub.assignmentReason ? ` — Reason: ${selectedSub.assignmentReason}` : ''}
                   </div>
                 )}
@@ -682,11 +682,11 @@ export function AdminUsersView({
                 {showSubAssign && canManageSelected && (
                   <form
                     onSubmit={handleAssignSubscriptionFromInspect}
-                    className="pt-3 border-t border-[#E5E5E5] space-y-3"
+                    className="pt-3 border-t border-[#E4E8F0] dark:border-[#293650] space-y-3"
                   >
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div className="space-y-1">
-                        <label className="block text-[#111111] font-medium">Action</label>
+                        <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">Action</label>
                         <select
                           value={subActionType}
                           onChange={(e) => {
@@ -711,7 +711,7 @@ export function AdminUsersView({
                       </div>
 
                       <div className="space-y-1">
-                        <label className="block text-[#111111] font-medium">Plan</label>
+                        <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">Plan</label>
                         <select
                           value={subPlanId}
                           onChange={(e) => {
@@ -738,7 +738,7 @@ export function AdminUsersView({
                       </div>
 
                       <div className="space-y-1">
-                        <label className="block text-[#111111] font-medium">Status</label>
+                        <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">Status</label>
                         <select
                           value={subStatus}
                           onChange={(e) => setSubStatus(e.target.value as SubscriptionStatus)}
@@ -755,7 +755,7 @@ export function AdminUsersView({
                       </div>
 
                       <div className="space-y-1">
-                        <label className="block text-[#111111] font-medium">Billing Cycle</label>
+                        <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">Billing Cycle</label>
                         <select
                           value={subBillingCycle}
                           onChange={(e) => {
@@ -773,7 +773,7 @@ export function AdminUsersView({
                       </div>
 
                       <div className="space-y-1">
-                        <label className="block text-[#111111] font-medium">Start Date</label>
+                        <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">Start Date</label>
                         <input
                           type="date"
                           value={subStartDate}
@@ -784,7 +784,7 @@ export function AdminUsersView({
 
                       {subActionType === 'extend' ? (
                         <div className="space-y-1">
-                          <label className="block text-[#111111] font-medium">Extend By (Days)</label>
+                          <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">Extend By (Days)</label>
                           <input
                             type="number"
                             min={1}
@@ -795,7 +795,7 @@ export function AdminUsersView({
                         </div>
                       ) : (
                         <div className="space-y-1">
-                          <label className="block text-[#111111] font-medium">Expiry Date</label>
+                          <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">Expiry Date</label>
                           <input
                             type="date"
                             value={subExpiryDate}
@@ -808,7 +808,7 @@ export function AdminUsersView({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className="space-y-1">
-                        <label className="block text-[#111111] font-medium">
+                        <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">
                           Reason *
                         </label>
                         <input
@@ -821,7 +821,7 @@ export function AdminUsersView({
                         />
                       </div>
                       <div className="space-y-1">
-                        <label className="block text-[#111111] font-medium">Internal Admin Notes</label>
+                        <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">Internal Admin Notes</label>
                         <input
                           type="text"
                           value={subNotes}
@@ -833,12 +833,12 @@ export function AdminUsersView({
                     </div>
 
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                      <label className="flex items-center gap-2 cursor-pointer text-[#666666]">
+                      <label className="flex items-center gap-2 cursor-pointer text-[#596579] dark:text-[#A7B1C5]">
                         <input
                           type="checkbox"
                           checked={subAutoRenew}
                           onChange={(e) => setSubAutoRenew(e.target.checked)}
-                          className="h-3.5 w-3.5 rounded border-[#CCCCCC] accent-black"
+                          className="h-3.5 w-3.5 rounded border-[#CBD5E1] dark:border-[#334155] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                         />
                         <span>Auto-renew flag enabled</span>
                       </label>
@@ -851,11 +851,11 @@ export function AdminUsersView({
               </div>
 
               {canManageSelected && (
-                <div className="space-y-3 p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] text-xs">
-                  <div className="font-semibold text-[#111111]">Internal Admin Notes & Assignment</div>
+                <div className="space-y-3 p-4 rounded-xl bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650] text-xs">
+                  <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">Internal Admin Notes & Assignment</div>
                   {isSuper && (
                     <div className="space-y-1">
-                      <label className="text-[#666666] block">Assigned Admin (optional)</label>
+                      <label className="text-[#596579] dark:text-[#A7B1C5] block">Assigned Admin (optional)</label>
                       <select
                         value={assignedAdminDraft}
                         onChange={(e) => setAssignedAdminDraft(e.target.value)}
@@ -891,15 +891,15 @@ export function AdminUsersView({
               )}
 
               <div className="space-y-2">
-                <div className="text-xs font-semibold text-[#111111]">Recent Scans ({selectedScans.length})</div>
+                <div className="text-xs font-semibold text-[#172033] dark:text-[#F8FAFC]">Recent Scans ({selectedScans.length})</div>
                 {selectedScans.length === 0 ? (
-                  <div className="text-xs text-[#888888]">No scans executed by this user yet.</div>
+                  <div className="text-xs text-[#8791A3] dark:text-[#75819A]">No scans executed by this user yet.</div>
                 ) : (
-                  <div className="divide-y divide-[#E5E5E5] border border-[#E5E5E5] rounded-lg bg-[#F7F7F7] text-xs">
+                  <div className="divide-y divide-[#E4E8F0] dark:divide-[#293650] border border-[#E4E8F0] dark:border-[#293650] rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] text-xs">
                     {selectedScans.slice(0, 6).map((s) => (
                       <div key={s.id} className="px-3.5 py-2.5 flex items-center justify-between gap-2">
-                        <span className="font-mono text-[#111111] truncate">{s.target}</span>
-                        <span className="font-mono text-[#666666] shrink-0">
+                        <span className="font-mono text-[#172033] dark:text-[#F8FAFC] truncate">{s.target}</span>
+                        <span className="font-mono text-[#596579] dark:text-[#A7B1C5] shrink-0">
                           {s.tool} · {s.status} · {s.durationMs}ms
                         </span>
                       </div>
@@ -1213,12 +1213,12 @@ export function AdminAdministratorsView({
       {/* Invite New Administrator */}
       <MpCard className="p-5 space-y-4">
         <div className="flex items-center gap-2">
-          <UserPlus className="w-4 h-4 text-[#111111]" />
-          <h3 className="text-sm font-semibold text-[#111111]">
+          <UserPlus className="w-4 h-4 text-[#172033] dark:text-[#F8FAFC]" />
+          <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
             Invite / Authorize New Administrator
           </h3>
         </div>
-        <p className="text-xs text-[#666666]">
+        <p className="text-xs text-[#596579] dark:text-[#A7B1C5]">
           Public registration for admin accounts is disabled. Only Google accounts verified against an
           active Super Admin invitation can claim administrative privileges in `/admin/login`.
         </p>
@@ -1255,8 +1255,8 @@ export function AdminAdministratorsView({
             <div className="space-y-4">
               {users.length > 0 && (
                 <div className="space-y-1.5">
-                  <div className="text-[#666666]">Assign Customer Scope (optional):</div>
-                  <div className="max-h-32 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
+                  <div className="text-[#596579] dark:text-[#A7B1C5]">Assign Customer Scope (optional):</div>
+                  <div className="max-h-32 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-3 rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650]">
                     {users.map((u) => {
                       const checked = assignedUids.includes(u.uid);
                       return (
@@ -1269,9 +1269,9 @@ export function AdminAdministratorsView({
                                 e.target.checked ? [...prev, u.uid] : prev.filter((id) => id !== u.uid)
                               );
                             }}
-                            className="h-3.5 w-3.5 rounded border-[#CCCCCC] accent-black"
+                            className="h-3.5 w-3.5 rounded border-[#CBD5E1] dark:border-[#334155] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                           />
-                          <span className="truncate font-mono text-[11px] text-[#111111]">{u.email}</span>
+                          <span className="truncate font-mono text-[11px] text-[#172033] dark:text-[#F8FAFC]">{u.email}</span>
                         </label>
                       );
                     })}
@@ -1280,8 +1280,8 @@ export function AdminAdministratorsView({
               )}
 
               <div className="space-y-1.5">
-                <div className="text-[#666666]">CMS Content & Submissions Permissions:</div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
+                <div className="text-[#596579] dark:text-[#A7B1C5]">CMS Content & Submissions Permissions:</div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-3 rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650]">
                   {ALL_CMS_PERMISSIONS.map((perm) => {
                     const checked = inviteCmsPerms.includes(perm.key);
                     return (
@@ -1296,9 +1296,9 @@ export function AdminAdministratorsView({
                                 : prev.filter((k) => k !== perm.key)
                             );
                           }}
-                          className="h-3.5 w-3.5 rounded border-[#CCCCCC] accent-black"
+                          className="h-3.5 w-3.5 rounded border-[#CBD5E1] dark:border-[#334155] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                         />
-                        <span className="text-[11px] text-[#111111]">{perm.label}</span>
+                        <span className="text-[11px] text-[#172033] dark:text-[#F8FAFC]">{perm.label}</span>
                       </label>
                     );
                   })}
@@ -1318,15 +1318,15 @@ export function AdminAdministratorsView({
 
       {/* Active Administrators Table */}
       <MpCard className="overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#E5E5E5] flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-[#111111]">
+        <div className="px-5 py-4 border-b border-[#E4E8F0] dark:border-[#293650] flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
             Active Administrators ({admins.length})
           </h3>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
+              <tr className="border-b border-[#E4E8F0] dark:border-[#293650] bg-[#F0F2FA] dark:bg-[#1B2740] text-[#596579] dark:text-[#A7B1C5]">
                 <th className="py-3 px-4 font-semibold">Administrator</th>
                 <th className="py-3 px-4 font-semibold">Role</th>
                 <th className="py-3 px-4 font-semibold">Status</th>
@@ -1335,16 +1335,16 @@ export function AdminAdministratorsView({
                 <th className="py-3 px-4 font-semibold text-right">Actions</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#E5E5E5]">
+            <tbody className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
               {admins.map((adm) => {
                 const isSelf = adm.uid === session.uid;
                 return (
-                  <tr key={adm.uid} className="hover:bg-[#FAFAFA] transition-colors">
+                  <tr key={adm.uid} className="hover:bg-[#F0F2FA]/70 dark:hover:bg-[#1B2740]/70 transition-colors">
                     <td className="py-3 px-4">
-                      <div className="font-medium text-[#111111]">
+                      <div className="font-medium text-[#172033] dark:text-[#F8FAFC]">
                         {adm.displayName} {isSelf ? '(You)' : ''}
                       </div>
-                      <div className="font-mono text-[11px] text-[#666666]">{adm.email}</div>
+                      <div className="font-mono text-[11px] text-[#596579] dark:text-[#A7B1C5]">{adm.email}</div>
                     </td>
                     <td className="py-3 px-4">
                       <MpBadge tone={adm.role === 'super_admin' ? 'black' : 'soft'}>
@@ -1356,10 +1356,10 @@ export function AdminAdministratorsView({
                         {adm.status}
                       </MpBadge>
                     </td>
-                    <td className="py-3 px-4 font-mono text-[#666666]">
+                    <td className="py-3 px-4 font-mono text-[#596579] dark:text-[#A7B1C5]">
                       {adm.twoFactorEnabled ? 'Enabled' : 'Off'}
                     </td>
-                    <td className="py-3 px-4 font-mono tabular-nums text-[#666666]">
+                    <td className="py-3 px-4 font-mono tabular-nums text-[#596579] dark:text-[#A7B1C5]">
                       {adm.role === 'super_admin'
                         ? 'All Users'
                         : `${adm.assignedUserIds?.length ?? 0} assigned`}
@@ -1404,7 +1404,7 @@ export function AdminAdministratorsView({
                             <button
                               type="button"
                               onClick={() => setConfirmRemove(adm)}
-                              className="p-1.5 text-[#888888] hover:text-black hover:bg-[#F7F7F7] rounded-md transition-colors cursor-pointer"
+                              className="p-1.5 text-[#8791A3] dark:text-[#75819A] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740] rounded-md transition-colors cursor-pointer"
                               aria-label={`Remove ${adm.email}`}
                             >
                               <Trash2 className="w-3.5 h-3.5" />
@@ -1423,20 +1423,20 @@ export function AdminAdministratorsView({
 
       {/* Invitations History */}
       <MpCard className="overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#E5E5E5]">
-          <h3 className="text-sm font-semibold text-[#111111]">
+        <div className="px-5 py-4 border-b border-[#E4E8F0] dark:border-[#293650]">
+          <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
             Administrator Invitations ({invites.length})
           </h3>
         </div>
         {invites.length === 0 ? (
-          <div className="p-6 text-xs text-[#888888]">No administrator invitations issued yet.</div>
+          <div className="p-6 text-xs text-[#8791A3] dark:text-[#75819A]">No administrator invitations issued yet.</div>
         ) : (
-          <div className="divide-y divide-[#E5E5E5] text-xs">
+          <div className="divide-y divide-[#E4E8F0] dark:divide-[#293650] text-xs">
             {invites.map((inv) => (
               <div key={inv.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="font-mono font-medium text-[#111111]">{inv.email}</div>
-                  <div className="text-[#666666]">
+                  <div className="font-mono font-medium text-[#172033] dark:text-[#F8FAFC]">{inv.email}</div>
+                  <div className="text-[#596579] dark:text-[#A7B1C5]">
                     {ADMIN_ROLE_LABELS[inv.role]} · Invited by {inv.invitedByEmail}
                   </div>
                 </div>
@@ -1477,9 +1477,9 @@ export function AdminAdministratorsView({
         maxWidthClass="max-w-lg"
       >
         {editingAdmin && (
-          <div className="p-6 space-y-4 text-xs text-[#111111]">
+          <div className="p-6 space-y-4 text-xs text-[#172033] dark:text-[#F8FAFC]">
             <div className="space-y-1.5">
-              <label className="block text-[#111111] font-medium">Role</label>
+              <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">Role</label>
               <select
                 value={editRole}
                 onChange={(e) => setEditRole(e.target.value as AdminRole)}
@@ -1494,8 +1494,8 @@ export function AdminAdministratorsView({
             {editRole === 'admin' && (
               <div className="space-y-4">
                 <div className="space-y-1.5">
-                  <label className="block text-[#111111] font-medium">Assigned Customers</label>
-                  <div className="max-h-36 overflow-y-auto space-y-1.5 p-3 bg-[#F7F7F7] border border-[#E5E5E5] rounded-lg">
+                  <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">Assigned Customers</label>
+                  <div className="max-h-36 overflow-y-auto space-y-1.5 p-3 bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650] rounded-lg">
                     {users.map((u) => (
                       <label key={u.uid} className="flex items-center gap-2 cursor-pointer">
                         <input
@@ -1506,17 +1506,17 @@ export function AdminAdministratorsView({
                               e.target.checked ? [...prev, u.uid] : prev.filter((id) => id !== u.uid)
                             )
                           }
-                          className="h-3.5 w-3.5 rounded border-[#CCCCCC] accent-black"
+                          className="h-3.5 w-3.5 rounded border-[#CBD5E1] dark:border-[#334155] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                         />
-                        <span className="font-mono text-[#111111] truncate">{u.email}</span>
+                        <span className="font-mono text-[#172033] dark:text-[#F8FAFC] truncate">{u.email}</span>
                       </label>
                     ))}
                   </div>
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="block text-[#111111] font-medium">CMS Permissions</label>
-                  <div className="max-h-40 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-3 bg-[#F7F7F7] border border-[#E5E5E5] rounded-lg">
+                  <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">CMS Permissions</label>
+                  <div className="max-h-40 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-1.5 p-3 bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650] rounded-lg">
                     {ALL_CMS_PERMISSIONS.map((perm) => (
                       <label key={perm.key} className="flex items-center gap-2 cursor-pointer">
                         <input
@@ -1529,9 +1529,9 @@ export function AdminAdministratorsView({
                                 : prev.filter((k) => k !== perm.key)
                             )
                           }
-                          className="h-3.5 w-3.5 rounded border-[#CCCCCC] accent-black"
+                          className="h-3.5 w-3.5 rounded border-[#CBD5E1] dark:border-[#334155] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                         />
-                        <span className="text-[#111111] truncate">{perm.label}</span>
+                        <span className="text-[#172033] dark:text-[#F8FAFC] truncate">{perm.label}</span>
                       </label>
                     ))}
                   </div>
@@ -1539,7 +1539,7 @@ export function AdminAdministratorsView({
               </div>
             )}
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E5E5]">
+            <div className="flex justify-end gap-2 pt-3 border-t border-[#E4E8F0] dark:border-[#293650]">
               <MpButton variant="secondary" size="sm" onClick={() => setEditingAdmin(null)}>
                 Cancel
               </MpButton>

@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { prefersReducedMotion } from '../../lib/gsapAnimations.ts';
 import type { ActiveUserIdentity } from '../../shared/types.ts';
+import { ThemeToggleButton } from '../ui/MonochromePrimitives.tsx';
 import type { PublicRoute } from './publicTypes.ts';
 
 interface PublicNavbarProps {
@@ -131,7 +132,7 @@ export function PublicNavbar({ currentRoute, user, onNavigate }: PublicNavbarPro
       gsap.fromTo(
         el,
         { opacity: 0, y: -10 },
-        { opacity: 1, y: 0, duration: 0.45, ease: 'power3.out', clearProps: 'transform,opacity' }
+        { opacity: 1, y: 0, duration: 0.42, ease: 'power3.out', clearProps: 'transform,opacity' }
       );
     }, el);
     return () => ctx.revert();
@@ -188,30 +189,37 @@ export function PublicNavbar({ currentRoute, user, onNavigate }: PublicNavbarPro
 
   const isHeroTransparent = currentRoute === '/' && !scrolled && !openDropdown && !mobileOpen;
 
+  const navLinkClass = (active: boolean) =>
+    `px-3 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED] dark:focus-visible:ring-[#8B5CF6] ${
+      active
+        ? 'text-[#172033] dark:text-[#F8FAFC] bg-[#F0F2FA] dark:bg-[#1B2740] font-semibold'
+        : 'text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA]/80 dark:hover:bg-[#151F35]'
+    }`;
+
   return (
     <header
       ref={headerRef}
       className={`sticky top-0 z-40 transition-all duration-200 ${
         isHeroTransparent
-          ? 'bg-white/75 backdrop-blur-md border-b border-transparent'
-          : 'bg-white/95 backdrop-blur-md border-b border-[#E5E5E5]'
+          ? 'bg-[#F7F8FC]/80 dark:bg-[#0B1020]/80 backdrop-blur-md border-b border-transparent'
+          : 'bg-white/95 dark:bg-[#0B1020]/95 backdrop-blur-md border-b border-[#E4E8F0] dark:border-[#293650]'
       }`}
     >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-8">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-6">
         {/* Left: Brand Lockup */}
         <button
           type="button"
           onClick={() => handleLink('/')}
-          className="flex items-center gap-2.5 text-left shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black rounded-lg"
+          className="flex items-center gap-2.5 text-left shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED] dark:focus-visible:ring-[#8B5CF6] rounded-lg"
         >
-          <div className="w-8 h-8 rounded-lg bg-black border border-black overflow-hidden flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-[#10182B] dark:bg-[#151F35] border border-[#293650] overflow-hidden flex items-center justify-center shrink-0 shadow-xs">
             <img
               src="/assets/aistudio/logo-128_8b9eedd3.png"
               alt="MeshPilot"
-              className="w-full h-full object-cover grayscale contrast-125"
+              className="w-full h-full object-cover"
             />
           </div>
-          <span className="text-base font-bold tracking-tight text-black whitespace-nowrap">
+          <span className="text-base font-bold tracking-tight text-[#172033] dark:text-[#F8FAFC] whitespace-nowrap">
             MeshPilot
           </span>
         </button>
@@ -220,12 +228,16 @@ export function PublicNavbar({ currentRoute, user, onNavigate }: PublicNavbarPro
         <nav aria-label="Public Website Navigation" className="hidden lg:flex items-center gap-1">
           <button
             type="button"
+            onClick={() => handleLink('/')}
+            className={navLinkClass(currentRoute === '/')}
+          >
+            Home
+          </button>
+
+          <button
+            type="button"
             onClick={() => handleLink('/features')}
-            className={`px-3.5 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black ${
-              currentRoute === '/features'
-                ? 'text-black bg-[#F7F7F7] font-semibold'
-                : 'text-[#666666] hover:text-black hover:bg-[#F7F7F7]/70'
-            }`}
+            className={navLinkClass(currentRoute === '/features')}
           >
             Platform
           </button>
@@ -233,11 +245,7 @@ export function PublicNavbar({ currentRoute, user, onNavigate }: PublicNavbarPro
           <button
             type="button"
             onClick={() => handleLink('/solutions')}
-            className={`px-3.5 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black ${
-              currentRoute === '/solutions'
-                ? 'text-black bg-[#F7F7F7] font-semibold'
-                : 'text-[#666666] hover:text-black hover:bg-[#F7F7F7]/70'
-            }`}
+            className={navLinkClass(currentRoute === '/solutions')}
           >
             Solutions
           </button>
@@ -250,11 +258,9 @@ export function PublicNavbar({ currentRoute, user, onNavigate }: PublicNavbarPro
               onClick={() =>
                 setOpenDropdown((prev) => (prev === 'resources' ? null : 'resources'))
               }
-              className={`inline-flex items-center gap-1 px-3.5 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black ${
+              className={`inline-flex items-center gap-1 ${navLinkClass(
                 isResourcesActive || openDropdown === 'resources'
-                  ? 'text-black bg-[#F7F7F7] font-semibold'
-                  : 'text-[#666666] hover:text-black hover:bg-[#F7F7F7]/70'
-              }`}
+              )}`}
             >
               <span>Resources</span>
               <ChevronDown
@@ -265,7 +271,7 @@ export function PublicNavbar({ currentRoute, user, onNavigate }: PublicNavbarPro
             </button>
 
             {openDropdown === 'resources' && (
-              <div className="mp-dropdown-enter absolute left-0 top-full mt-2 w-80 rounded-xl bg-white border border-[#E5E5E5] shadow-[0_20px_50px_rgba(0,0,0,0.08)] p-2 grid grid-cols-1 gap-1 z-50">
+              <div className="mp-dropdown-enter absolute left-0 top-full mt-2 w-80 rounded-xl bg-white dark:bg-[#151F35] border border-[#E4E8F0] dark:border-[#293650] shadow-[0_20px_50px_rgba(11,16,32,0.14)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.6)] p-2 grid grid-cols-1 gap-1 z-50">
                 {RESOURCES_ITEMS.map((item) => {
                   const Icon = item.icon;
                   return (
@@ -273,14 +279,16 @@ export function PublicNavbar({ currentRoute, user, onNavigate }: PublicNavbarPro
                       key={item.route}
                       type="button"
                       onClick={() => handleLink(item.route)}
-                      className="w-full text-left p-2.5 rounded-lg hover:bg-[#F7F7F7] transition-colors flex items-start gap-3 group cursor-pointer"
+                      className="w-full text-left p-2.5 rounded-lg hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740] transition-colors flex items-start gap-3 group cursor-pointer"
                     >
-                      <div className="w-8 h-8 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] flex items-center justify-center shrink-0 text-[#111111] group-hover:bg-black group-hover:text-white group-hover:border-black transition-colors">
+                      <div className="w-8 h-8 rounded-lg bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] flex items-center justify-center shrink-0 text-[#7C3AED] dark:text-[#8B5CF6] group-hover:bg-[#7C3AED] dark:group-hover:bg-[#8B5CF6] group-hover:text-white group-hover:border-[#7C3AED] dark:group-hover:border-[#8B5CF6] transition-colors">
                         <Icon className="w-4 h-4" />
                       </div>
                       <div className="min-w-0">
-                        <div className="text-xs font-semibold text-[#111111]">{item.label}</div>
-                        <div className="text-[11px] text-[#666666] leading-snug mt-0.5">
+                        <div className="text-xs font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                          {item.label}
+                        </div>
+                        <div className="text-[11px] text-[#596579] dark:text-[#A7B1C5] leading-snug mt-0.5">
                           {item.description}
                         </div>
                       </div>
@@ -294,11 +302,7 @@ export function PublicNavbar({ currentRoute, user, onNavigate }: PublicNavbarPro
           <button
             type="button"
             onClick={() => handleLink('/pricing')}
-            className={`px-3.5 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black ${
-              currentRoute === '/pricing'
-                ? 'text-black bg-[#F7F7F7] font-semibold'
-                : 'text-[#666666] hover:text-black hover:bg-[#F7F7F7]/70'
-            }`}
+            className={navLinkClass(currentRoute === '/pricing')}
           >
             Pricing
           </button>
@@ -311,11 +315,9 @@ export function PublicNavbar({ currentRoute, user, onNavigate }: PublicNavbarPro
               onClick={() =>
                 setOpenDropdown((prev) => (prev === 'company' ? null : 'company'))
               }
-              className={`inline-flex items-center gap-1 px-3.5 py-2 text-sm font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black ${
+              className={`inline-flex items-center gap-1 ${navLinkClass(
                 isCompanyActive || openDropdown === 'company'
-                  ? 'text-black bg-[#F7F7F7] font-semibold'
-                  : 'text-[#666666] hover:text-black hover:bg-[#F7F7F7]/70'
-              }`}
+              )}`}
             >
               <span>Company</span>
               <ChevronDown
@@ -326,7 +328,7 @@ export function PublicNavbar({ currentRoute, user, onNavigate }: PublicNavbarPro
             </button>
 
             {openDropdown === 'company' && (
-              <div className="mp-dropdown-enter absolute right-0 top-full mt-2 w-80 rounded-xl bg-white border border-[#E5E5E5] shadow-[0_20px_50px_rgba(0,0,0,0.08)] p-2 grid grid-cols-1 gap-1 z-50">
+              <div className="mp-dropdown-enter absolute right-0 top-full mt-2 w-80 rounded-xl bg-white dark:bg-[#151F35] border border-[#E4E8F0] dark:border-[#293650] shadow-[0_20px_50px_rgba(11,16,32,0.14)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.6)] p-2 grid grid-cols-1 gap-1 z-50">
                 {COMPANY_ITEMS.map((item) => {
                   const Icon = item.icon;
                   return (
@@ -334,14 +336,16 @@ export function PublicNavbar({ currentRoute, user, onNavigate }: PublicNavbarPro
                       key={item.route}
                       type="button"
                       onClick={() => handleLink(item.route)}
-                      className="w-full text-left p-2.5 rounded-lg hover:bg-[#F7F7F7] transition-colors flex items-start gap-3 group cursor-pointer"
+                      className="w-full text-left p-2.5 rounded-lg hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740] transition-colors flex items-start gap-3 group cursor-pointer"
                     >
-                      <div className="w-8 h-8 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] flex items-center justify-center shrink-0 text-[#111111] group-hover:bg-black group-hover:text-white group-hover:border-black transition-colors">
+                      <div className="w-8 h-8 rounded-lg bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] flex items-center justify-center shrink-0 text-[#0284C7] dark:text-[#38BDF8] group-hover:bg-[#7C3AED] dark:group-hover:bg-[#8B5CF6] group-hover:text-white group-hover:border-[#7C3AED] dark:group-hover:border-[#8B5CF6] transition-colors">
                         <Icon className="w-4 h-4" />
                       </div>
                       <div className="min-w-0">
-                        <div className="text-xs font-semibold text-[#111111]">{item.label}</div>
-                        <div className="text-[11px] text-[#666666] leading-snug mt-0.5">
+                        <div className="text-xs font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                          {item.label}
+                        </div>
+                        <div className="text-[11px] text-[#596579] dark:text-[#A7B1C5] leading-snug mt-0.5">
                           {item.description}
                         </div>
                       </div>
@@ -353,13 +357,15 @@ export function PublicNavbar({ currentRoute, user, onNavigate }: PublicNavbarPro
           </div>
         </nav>
 
-        {/* Right: Auth Actions */}
+        {/* Right: Theme Switcher + Auth Actions */}
         <div className="hidden lg:flex items-center gap-2.5 shrink-0">
+          <ThemeToggleButton compact />
+
           {user ? (
             <button
               type="button"
               onClick={() => handleLink('/dashboard')}
-              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-black hover:bg-[#222222] text-white transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-[#7C3AED] hover:bg-[#6D28D9] dark:bg-[#8B5CF6] dark:hover:bg-[#7C3AED] text-white transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer shadow-[0_2px_10px_rgba(124,58,237,0.25)]"
             >
               <LayoutDashboard className="w-3.5 h-3.5" />
               <span>Dashboard</span>
@@ -369,14 +375,14 @@ export function PublicNavbar({ currentRoute, user, onNavigate }: PublicNavbarPro
               <button
                 type="button"
                 onClick={() => handleLink('/login')}
-                className="px-3.5 py-2 text-xs font-semibold text-[#111111] hover:bg-[#F7F7F7] rounded-lg border border-[#E5E5E5] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-3.5 py-2 text-xs font-semibold text-[#172033] dark:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740] rounded-lg border border-[#E4E8F0] dark:border-[#293650] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 Login
               </button>
               <button
                 type="button"
                 onClick={() => handleLink('/register')}
-                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-black hover:bg-[#222222] text-white transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer"
+                className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-[#7C3AED] hover:bg-[#6D28D9] dark:bg-[#8B5CF6] dark:hover:bg-[#7C3AED] text-white transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer shadow-[0_2px_10px_rgba(124,58,237,0.25)]"
               >
                 <span>Get Started</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -385,28 +391,42 @@ export function PublicNavbar({ currentRoute, user, onNavigate }: PublicNavbarPro
           )}
         </div>
 
-        {/* Mobile Menu Trigger */}
-        <button
-          type="button"
-          onClick={() => setMobileOpen((prev) => !prev)}
-          aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
-          className="lg:hidden p-2 rounded-lg text-[#111111] hover:bg-[#F7F7F7] transition-colors cursor-pointer"
-        >
-          {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-        </button>
+        {/* Mobile Actions */}
+        <div className="flex lg:hidden items-center gap-2">
+          <ThemeToggleButton compact />
+          <button
+            type="button"
+            onClick={() => setMobileOpen((prev) => !prev)}
+            aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            className="p-2 rounded-lg text-[#172033] dark:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740] transition-colors cursor-pointer"
+          >
+            {mobileOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
       </div>
 
       {/* Mobile Navigation Drawer */}
       {mobileOpen && (
-        <div className="mp-dropdown-enter lg:hidden border-t border-[#E5E5E5] bg-white px-4 py-4 space-y-2 max-h-[82vh] overflow-y-auto shadow-[0_16px_40px_rgba(0,0,0,0.08)]">
+        <div className="mp-dropdown-enter lg:hidden border-t border-[#E4E8F0] dark:border-[#293650] bg-white dark:bg-[#10182B] px-4 py-4 space-y-2 max-h-[82vh] overflow-y-auto shadow-[0_20px_48px_rgba(11,16,32,0.16)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.65)]">
           <div className="space-y-1">
+            <button
+              type="button"
+              onClick={() => handleLink('/')}
+              className={`w-full text-left px-3 py-2.5 text-sm font-medium rounded-lg ${
+                currentRoute === '/'
+                  ? 'text-[#172033] dark:text-[#F8FAFC] bg-[#F0F2FA] dark:bg-[#1B2740] font-semibold'
+                  : 'text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#151F35]'
+              }`}
+            >
+              Home
+            </button>
             <button
               type="button"
               onClick={() => handleLink('/features')}
               className={`w-full text-left px-3 py-2.5 text-sm font-medium rounded-lg ${
                 currentRoute === '/features'
-                  ? 'text-black bg-[#F7F7F7] font-semibold'
-                  : 'text-[#666666] hover:text-black hover:bg-[#F7F7F7]'
+                  ? 'text-[#172033] dark:text-[#F8FAFC] bg-[#F0F2FA] dark:bg-[#1B2740] font-semibold'
+                  : 'text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#151F35]'
               }`}
             >
               Platform
@@ -416,22 +436,22 @@ export function PublicNavbar({ currentRoute, user, onNavigate }: PublicNavbarPro
               onClick={() => handleLink('/solutions')}
               className={`w-full text-left px-3 py-2.5 text-sm font-medium rounded-lg ${
                 currentRoute === '/solutions'
-                  ? 'text-black bg-[#F7F7F7] font-semibold'
-                  : 'text-[#666666] hover:text-black hover:bg-[#F7F7F7]'
+                  ? 'text-[#172033] dark:text-[#F8FAFC] bg-[#F0F2FA] dark:bg-[#1B2740] font-semibold'
+                  : 'text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#151F35]'
               }`}
             >
               Solutions
             </button>
 
-            <div className="rounded-lg border border-[#E5E5E5] bg-[#F7F7F7]/50">
+            <div className="rounded-lg border border-[#E4E8F0] dark:border-[#293650] bg-[#F7F8FC] dark:bg-[#151F35]">
               <button
                 type="button"
                 onClick={() => setMobileResourcesOpen((prev) => !prev)}
-                className="w-full flex items-center justify-between px-3 py-2.5 text-sm font-medium text-[#111111]"
+                className="w-full flex items-center justify-between px-3 py-2.5 text-sm font-medium text-[#172033] dark:text-[#F8FAFC]"
               >
                 <span>Resources</span>
                 <ChevronDown
-                  className={`w-4 h-4 text-[#666666] transition-transform ${
+                  className={`w-4 h-4 text-[#596579] dark:text-[#A7B1C5] transition-transform ${
                     mobileResourcesOpen ? 'rotate-180' : ''
                   }`}
                 />
@@ -443,7 +463,7 @@ export function PublicNavbar({ currentRoute, user, onNavigate }: PublicNavbarPro
                       key={item.route}
                       type="button"
                       onClick={() => handleLink(item.route)}
-                      className="w-full text-left px-3 py-2 text-xs font-medium rounded-lg text-[#666666] hover:text-black hover:bg-white"
+                      className="w-full text-left px-3 py-2 text-xs font-medium rounded-lg text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-white dark:hover:bg-[#1B2740]"
                     >
                       {item.label}
                     </button>
@@ -457,22 +477,22 @@ export function PublicNavbar({ currentRoute, user, onNavigate }: PublicNavbarPro
               onClick={() => handleLink('/pricing')}
               className={`w-full text-left px-3 py-2.5 text-sm font-medium rounded-lg ${
                 currentRoute === '/pricing'
-                  ? 'text-black bg-[#F7F7F7] font-semibold'
-                  : 'text-[#666666] hover:text-black hover:bg-[#F7F7F7]'
+                  ? 'text-[#172033] dark:text-[#F8FAFC] bg-[#F0F2FA] dark:bg-[#1B2740] font-semibold'
+                  : 'text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#151F35]'
               }`}
             >
               Pricing
             </button>
 
-            <div className="rounded-lg border border-[#E5E5E5] bg-[#F7F7F7]/50">
+            <div className="rounded-lg border border-[#E4E8F0] dark:border-[#293650] bg-[#F7F8FC] dark:bg-[#151F35]">
               <button
                 type="button"
                 onClick={() => setMobileCompanyOpen((prev) => !prev)}
-                className="w-full flex items-center justify-between px-3 py-2.5 text-sm font-medium text-[#111111]"
+                className="w-full flex items-center justify-between px-3 py-2.5 text-sm font-medium text-[#172033] dark:text-[#F8FAFC]"
               >
                 <span>Company</span>
                 <ChevronDown
-                  className={`w-4 h-4 text-[#666666] transition-transform ${
+                  className={`w-4 h-4 text-[#596579] dark:text-[#A7B1C5] transition-transform ${
                     mobileCompanyOpen ? 'rotate-180' : ''
                   }`}
                 />
@@ -484,7 +504,7 @@ export function PublicNavbar({ currentRoute, user, onNavigate }: PublicNavbarPro
                       key={item.route}
                       type="button"
                       onClick={() => handleLink(item.route)}
-                      className="w-full text-left px-3 py-2 text-xs font-medium rounded-lg text-[#666666] hover:text-black hover:bg-white"
+                      className="w-full text-left px-3 py-2 text-xs font-medium rounded-lg text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-white dark:hover:bg-[#1B2740]"
                     >
                       {item.label}
                     </button>
@@ -494,12 +514,12 @@ export function PublicNavbar({ currentRoute, user, onNavigate }: PublicNavbarPro
             </div>
           </div>
 
-          <div className="pt-3 border-t border-[#E5E5E5] flex flex-col sm:flex-row gap-2">
+          <div className="pt-3 border-t border-[#E4E8F0] dark:border-[#293650] flex flex-col sm:flex-row gap-2">
             {user ? (
               <button
                 type="button"
                 onClick={() => handleLink('/dashboard')}
-                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg bg-black hover:bg-[#222222] text-white"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 text-sm font-semibold rounded-lg bg-[#7C3AED] hover:bg-[#6D28D9] dark:bg-[#8B5CF6] dark:hover:bg-[#7C3AED] text-white"
               >
                 <LayoutDashboard className="w-4 h-4" />
                 <span>Open Dashboard</span>
@@ -509,14 +529,14 @@ export function PublicNavbar({ currentRoute, user, onNavigate }: PublicNavbarPro
                 <button
                   type="button"
                   onClick={() => handleLink('/login')}
-                  className="w-full px-4 py-2.5 text-sm font-semibold rounded-lg border border-[#E5E5E5] text-[#111111] hover:bg-[#F7F7F7]"
+                  className="w-full px-4 py-2.5 text-sm font-semibold rounded-lg border border-[#E4E8F0] dark:border-[#293650] text-[#172033] dark:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740]"
                 >
                   Login
                 </button>
                 <button
                   type="button"
                   onClick={() => handleLink('/register')}
-                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-semibold rounded-lg bg-black hover:bg-[#222222] text-white"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 text-sm font-semibold rounded-lg bg-[#7C3AED] hover:bg-[#6D28D9] dark:bg-[#8B5CF6] dark:hover:bg-[#7C3AED] text-white"
                 >
                   <span>Get Started</span>
                   <ArrowRight className="w-4 h-4" />

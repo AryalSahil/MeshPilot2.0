@@ -171,25 +171,35 @@ export function DocumentationPage({
 
   const selectedTool = PUBLIC_TOOL_CATALOG.find((t) => t.id === activeTopic);
 
+  const navBtnClass = (active: boolean) =>
+    `w-full text-left px-3 py-2 text-xs font-medium rounded-lg flex items-center gap-2 transition-colors cursor-pointer ${
+      active
+        ? 'bg-[#7C3AED] dark:bg-[#8B5CF6] text-white'
+        : 'text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-white dark:hover:bg-[#1B2740]'
+    }`;
+
   return (
-    <div ref={pageRef} className="bg-white text-[#111111] py-16 lg:py-24">
+    <div
+      ref={pageRef}
+      className="bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] py-16 lg:py-24"
+    >
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
         <div className="max-w-3xl space-y-3">
           <div
             data-gsap="hero-stagger"
-            className="text-xs font-mono uppercase tracking-[0.14em] text-[#666666]"
+            className="text-xs font-mono uppercase tracking-[0.14em] text-[#7C3AED] dark:text-[#38BDF8]"
           >
             Documentation &amp; API Reference
           </div>
           <h1
             data-gsap="hero-stagger"
-            className="text-3xl sm:text-4xl lg:text-[44px] font-bold tracking-[-0.03em] leading-[1.1] text-black"
+            className="text-3xl sm:text-4xl lg:text-[44px] font-bold tracking-[-0.03em] leading-[1.1]"
           >
             MeshPilot Platform, Tool &amp; API Guides
           </h1>
           <p
             data-gsap="hero-stagger"
-            className="text-sm sm:text-base text-[#666666] leading-relaxed"
+            className="text-sm sm:text-base text-[#596579] dark:text-[#A7B1C5] leading-relaxed"
           >
             Learn how to authenticate your workspace, run all eight website and network diagnostic
             scanners, and integrate authenticated backend endpoints.
@@ -197,20 +207,15 @@ export function DocumentationPage({
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          {/* Left Navigation */}
-          <aside className="lg:col-span-4 xl:col-span-3 rounded-2xl bg-[#F7F7F7] border border-[#E5E5E5] p-4 space-y-5">
+          <aside className="lg:col-span-4 xl:col-span-3 rounded-2xl bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] p-4 space-y-5">
             <div className="space-y-1">
-              <div className="px-3 pb-1 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#888888]">
+              <div className="px-3 pb-1 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#8791A3] dark:text-[#75819A]">
                 Core Guides
               </div>
               <button
                 type="button"
                 onClick={() => setActiveTopic('getting-started')}
-                className={`w-full text-left px-3 py-2 text-xs font-medium rounded-lg flex items-center gap-2 transition-colors cursor-pointer ${
-                  activeTopic === 'getting-started'
-                    ? 'bg-black text-white'
-                    : 'text-[#444444] hover:text-black hover:bg-white'
-                }`}
+                className={navBtnClass(activeTopic === 'getting-started')}
               >
                 <BookOpen className="w-3.5 h-3.5 shrink-0" />
                 <span>Getting Started</span>
@@ -218,11 +223,7 @@ export function DocumentationPage({
               <button
                 type="button"
                 onClick={() => setActiveTopic('api')}
-                className={`w-full text-left px-3 py-2 text-xs font-medium rounded-lg flex items-center gap-2 transition-colors cursor-pointer ${
-                  activeTopic === 'api'
-                    ? 'bg-black text-white'
-                    : 'text-[#444444] hover:text-black hover:bg-white'
-                }`}
+                className={navBtnClass(activeTopic === 'api')}
               >
                 <FileCode2 className="w-3.5 h-3.5 shrink-0" />
                 <span>API Documentation</span>
@@ -230,11 +231,7 @@ export function DocumentationPage({
               <button
                 type="button"
                 onClick={() => setActiveTopic('faq')}
-                className={`w-full text-left px-3 py-2 text-xs font-medium rounded-lg flex items-center gap-2 transition-colors cursor-pointer ${
-                  activeTopic === 'faq'
-                    ? 'bg-black text-white'
-                    : 'text-[#444444] hover:text-black hover:bg-white'
-                }`}
+                className={navBtnClass(activeTopic === 'faq')}
               >
                 <HelpCircle className="w-3.5 h-3.5 shrink-0" />
                 <span>Frequently Asked Questions</span>
@@ -242,7 +239,7 @@ export function DocumentationPage({
             </div>
 
             <div className="space-y-1">
-              <div className="px-3 pb-1 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#888888]">
+              <div className="px-3 pb-1 text-[11px] font-mono font-semibold uppercase tracking-wider text-[#8791A3] dark:text-[#75819A]">
                 Tool Guides
               </div>
               {PUBLIC_TOOL_CATALOG.map((tool) => (
@@ -250,11 +247,7 @@ export function DocumentationPage({
                   key={tool.id}
                   type="button"
                   onClick={() => setActiveTopic(tool.id)}
-                  className={`w-full text-left px-3 py-2 text-xs font-medium rounded-lg flex items-center gap-2 transition-colors cursor-pointer ${
-                    activeTopic === tool.id
-                      ? 'bg-black text-white'
-                      : 'text-[#555555] hover:text-black hover:bg-white'
-                  }`}
+                  className={navBtnClass(activeTopic === tool.id)}
                 >
                   <Terminal className="w-3.5 h-3.5 shrink-0" />
                   <span>{tool.name}</span>
@@ -262,11 +255,11 @@ export function DocumentationPage({
               ))}
             </div>
 
-            <div className="pt-3 border-t border-[#E5E5E5] space-y-2">
+            <div className="pt-3 border-t border-[#E4E8F0] dark:border-[#293650] space-y-2">
               <button
                 type="button"
                 onClick={() => onNavigate('/guides')}
-                className="w-full text-left px-3 py-2 text-xs font-semibold text-black hover:underline flex items-center justify-between cursor-pointer"
+                className="w-full text-left px-3 py-2 text-xs font-semibold text-[#7C3AED] dark:text-[#38BDF8] hover:underline flex items-center justify-between cursor-pointer"
               >
                 <span>Step-by-Step Tutorials</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -274,55 +267,52 @@ export function DocumentationPage({
             </div>
           </aside>
 
-          {/* Content Area */}
           <MpCard className="lg:col-span-8 xl:col-span-9 rounded-2xl p-6 sm:p-8 space-y-6">
             {activeTopic === 'getting-started' && (
               <div className="space-y-6">
-                <div className="space-y-2 border-b border-[#E5E5E5] pb-5">
-                  <div className="text-xs font-mono text-[#666666]">Quickstart</div>
-                  <h2 className="text-2xl font-bold text-black">
-                    Getting Started with MeshPilot
-                  </h2>
-                  <p className="text-sm text-[#555555] leading-relaxed">
+                <div className="space-y-2 border-b border-[#E4E8F0] dark:border-[#293650] pb-5">
+                  <div className="text-xs font-mono text-[#7C3AED] dark:text-[#38BDF8]">
+                    Quickstart
+                  </div>
+                  <h2 className="text-2xl font-bold">Getting Started with MeshPilot</h2>
+                  <p className="text-sm text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
                     Follow these steps to sign in, verify backend connectivity, and run your first
                     diagnostic scan.
                   </p>
                 </div>
 
                 <ol className="space-y-4">
-                  <li className="p-5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-1.5">
-                    <div className="text-xs font-mono font-semibold text-black">
+                  <li className="p-5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] space-y-1.5">
+                    <div className="text-xs font-mono font-semibold text-[#7C3AED] dark:text-[#38BDF8]">
                       Step 1 · Authentication
                     </div>
-                    <h3 className="text-sm font-semibold text-black">
+                    <h3 className="text-sm font-semibold">
                       Sign in with Email/Password or Google Account
                     </h3>
-                    <p className="text-xs text-[#555555] leading-relaxed">
+                    <p className="text-xs text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
                       Create an account on /register or sign in at /login. New accounts begin on the
                       Free plan with workspace isolation for scan history, targets, and reports.
                     </p>
                   </li>
-                  <li className="p-5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-1.5">
-                    <div className="text-xs font-mono font-semibold text-black">
+                  <li className="p-5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] space-y-1.5">
+                    <div className="text-xs font-mono font-semibold text-[#7C3AED] dark:text-[#38BDF8]">
                       Step 2 · Optional Target Registry
                     </div>
-                    <h3 className="text-sm font-semibold text-black">
-                      Save Authorized Domains in Settings
-                    </h3>
-                    <p className="text-xs text-[#555555] leading-relaxed">
+                    <h3 className="text-sm font-semibold">Save Authorized Domains in Settings</h3>
+                    <p className="text-xs text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
                       Open Settings in the dashboard to register domains or public IPs you own. Saved
                       targets appear as quick-select options across scanners and support Open Port
                       Scanner ownership attestation.
                     </p>
                   </li>
-                  <li className="p-5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-1.5">
-                    <div className="text-xs font-mono font-semibold text-black">
+                  <li className="p-5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] space-y-1.5">
+                    <div className="text-xs font-mono font-semibold text-[#7C3AED] dark:text-[#38BDF8]">
                       Step 3 · Run Diagnostics
                     </div>
-                    <h3 className="text-sm font-semibold text-black">
+                    <h3 className="text-sm font-semibold">
                       Execute Any of the 8 Scanners &amp; Export Reports
                     </h3>
-                    <p className="text-xs text-[#555555] leading-relaxed">
+                    <p className="text-xs text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
                       Choose a scanner from the sidebar, submit a valid public domain or URL, and
                       inspect structured telemetry, raw JSON payloads, or export PDF/CSV/JSON reports.
                     </p>
@@ -338,12 +328,8 @@ export function DocumentationPage({
                     <span>{user ? 'Open Operations Console' : 'Create Workspace Account'}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </MpButton>
-                  <MpButton
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setActiveTopic('api')}
-                  >
-                    <FileCode2 className="w-3.5 h-3.5 text-black" />
+                  <MpButton variant="outline" size="sm" onClick={() => setActiveTopic('api')}>
+                    <FileCode2 className="w-3.5 h-3.5" />
                     <span>Explore API Reference</span>
                   </MpButton>
                 </div>
@@ -352,39 +338,39 @@ export function DocumentationPage({
 
             {activeTopic === 'api' && (
               <div id="api" className="space-y-6">
-                <div className="space-y-2 border-b border-[#E5E5E5] pb-5">
-                  <div className="text-xs font-mono text-[#666666]">REST API Reference</div>
-                  <h2 className="text-2xl font-bold text-black">
-                    MeshPilot Authenticated API Endpoints
-                  </h2>
-                  <p className="text-sm text-[#555555] leading-relaxed">
+                <div className="space-y-2 border-b border-[#E4E8F0] dark:border-[#293650] pb-5">
+                  <div className="text-xs font-mono text-[#7C3AED] dark:text-[#38BDF8]">
+                    REST API Reference
+                  </div>
+                  <h2 className="text-2xl font-bold">MeshPilot Authenticated API Endpoints</h2>
+                  <p className="text-sm text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
                     All diagnostic, reporting, monitoring, and subscription endpoints execute behind
                     server-side authentication, CSRF protection, subscription quota validation, and
                     SSRF target filtering.
                   </p>
                 </div>
 
-                <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-2">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-black">
-                    <Lock className="w-4 h-4" />
+                <div className="p-4 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] space-y-2">
+                  <div className="flex items-center gap-2 text-xs font-semibold">
+                    <Lock className="w-4 h-4 text-[#7C3AED] dark:text-[#8B5CF6]" />
                     <span>Authentication &amp; Security Requirements</span>
                   </div>
-                  <ul className="text-xs text-[#555555] space-y-1.5 list-disc pl-5 leading-relaxed">
+                  <ul className="text-xs text-[#596579] dark:text-[#A7B1C5] space-y-1.5 list-disc pl-5 leading-relaxed">
                     <li>
                       Authenticate using either the signed{' '}
-                      <code className="font-mono text-black bg-white px-1 py-0.5 rounded border border-[#E5E5E5]">
+                      <code className="font-mono text-[#7C3AED] dark:text-[#38BDF8] bg-white dark:bg-[#151F35] px-1 py-0.5 rounded border border-[#E4E8F0] dark:border-[#293650]">
                         HttpOnly
                       </code>{' '}
                       session cookie issued by{' '}
-                      <code className="font-mono text-black bg-white px-1 py-0.5 rounded border border-[#E5E5E5]">
+                      <code className="font-mono text-[#7C3AED] dark:text-[#38BDF8] bg-white dark:bg-[#151F35] px-1 py-0.5 rounded border border-[#E4E8F0] dark:border-[#293650]">
                         /api/auth/login
                       </code>{' '}
                       (plus matching{' '}
-                      <code className="font-mono text-black bg-white px-1 py-0.5 rounded border border-[#E5E5E5]">
+                      <code className="font-mono text-[#7C3AED] dark:text-[#38BDF8] bg-white dark:bg-[#151F35] px-1 py-0.5 rounded border border-[#E4E8F0] dark:border-[#293650]">
                         X-CSRF-Token
                       </code>{' '}
                       header on state-changing requests) or a verified Firebase ID token in{' '}
-                      <code className="font-mono text-black bg-white px-1 py-0.5 rounded border border-[#E5E5E5]">
+                      <code className="font-mono text-[#7C3AED] dark:text-[#38BDF8] bg-white dark:bg-[#151F35] px-1 py-0.5 rounded border border-[#E4E8F0] dark:border-[#293650]">
                         Authorization: Bearer &lt;token&gt;
                       </code>
                       .
@@ -403,34 +389,36 @@ export function DocumentationPage({
                   {API_ENDPOINTS.map((ep) => (
                     <div
                       key={ep.path}
-                      className="rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] p-5 space-y-3"
+                      className="rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] p-5 space-y-3"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2.5">
                         <div className="flex items-center gap-2.5">
-                          <span className="px-2 py-0.5 rounded bg-black text-white font-mono text-[11px] font-bold">
+                          <span className="px-2 py-0.5 rounded bg-[#7C3AED] dark:bg-[#8B5CF6] text-white font-mono text-[11px] font-bold">
                             {ep.method}
                           </span>
-                          <code className="font-mono text-xs sm:text-sm font-semibold text-black">
+                          <code className="font-mono text-xs sm:text-sm font-semibold">
                             {ep.path}
                           </code>
                         </div>
                         <MpCopyButton value={ep.path} label="Copy path" />
                       </div>
-                      <p className="text-xs text-[#555555] leading-relaxed">{ep.summary}</p>
+                      <p className="text-xs text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
+                        {ep.summary}
+                      </p>
                       <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 pt-1">
                         <div className="space-y-1">
-                          <div className="text-[11px] font-mono uppercase text-[#888888]">
+                          <div className="text-[11px] font-mono uppercase text-[#8791A3] dark:text-[#75819A]">
                             Request Payload / Headers
                           </div>
-                          <pre className="p-3 rounded-lg bg-[#111111] text-[11px] font-mono text-[#E5E5E5] overflow-x-auto leading-relaxed">
+                          <pre className="p-3 rounded-lg bg-[#0B1020] border border-[#293650] text-[11px] font-mono text-[#A7B1C5] overflow-x-auto leading-relaxed">
                             {ep.requestExample}
                           </pre>
                         </div>
                         <div className="space-y-1">
-                          <div className="text-[11px] font-mono uppercase text-[#888888]">
+                          <div className="text-[11px] font-mono uppercase text-[#8791A3] dark:text-[#75819A]">
                             Sample JSON Response
                           </div>
-                          <pre className="p-3 rounded-lg bg-[#111111] text-[11px] font-mono text-white overflow-x-auto leading-relaxed">
+                          <pre className="p-3 rounded-lg bg-[#0B1020] border border-[#293650] text-[11px] font-mono text-[#F8FAFC] overflow-x-auto leading-relaxed">
                             {ep.responseExample}
                           </pre>
                         </div>
@@ -443,27 +431,29 @@ export function DocumentationPage({
 
             {activeTopic === 'faq' && (
               <div className="space-y-6">
-                <div className="space-y-2 border-b border-[#E5E5E5] pb-5">
-                  <div className="text-xs font-mono text-[#666666]">Reference</div>
-                  <h2 className="text-2xl font-bold text-black">
-                    Frequently Asked Questions
-                  </h2>
+                <div className="space-y-2 border-b border-[#E4E8F0] dark:border-[#293650] pb-5">
+                  <div className="text-xs font-mono text-[#7C3AED] dark:text-[#38BDF8]">
+                    Reference
+                  </div>
+                  <h2 className="text-2xl font-bold">Frequently Asked Questions</h2>
                 </div>
                 <div className="space-y-4">
                   {DOCUMENTATION_FAQS.map((item) => (
                     <div
                       key={item.question}
-                      className="p-5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-2"
+                      className="p-5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] space-y-2"
                     >
-                      <h3 className="text-sm font-semibold text-black">{item.question}</h3>
-                      <p className="text-xs text-[#555555] leading-relaxed">{item.answer}</p>
+                      <h3 className="text-sm font-semibold">{item.question}</h3>
+                      <p className="text-xs text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
+                        {item.answer}
+                      </p>
                     </div>
                   ))}
                 </div>
                 <button
                   type="button"
                   onClick={() => onNavigate('/help')}
-                  className="inline-flex items-center gap-2 text-xs font-semibold text-black hover:underline cursor-pointer"
+                  className="inline-flex items-center gap-2 text-xs font-semibold text-[#7C3AED] dark:text-[#38BDF8] hover:underline cursor-pointer"
                 >
                   <span>Browse full searchable Help Centre</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -473,50 +463,55 @@ export function DocumentationPage({
 
             {selectedTool && (
               <div className="space-y-6">
-                <div className="space-y-2 border-b border-[#E5E5E5] pb-5">
-                  <div className="text-xs font-mono text-[#666666]">Tool Guide</div>
-                  <h2 className="text-2xl font-bold text-black">{selectedTool.name}</h2>
-                  <p className="text-sm text-[#555555] leading-relaxed">
+                <div className="space-y-2 border-b border-[#E4E8F0] dark:border-[#293650] pb-5">
+                  <div className="text-xs font-mono text-[#7C3AED] dark:text-[#38BDF8]">
+                    Tool Guide
+                  </div>
+                  <h2 className="text-2xl font-bold">{selectedTool.name}</h2>
+                  <p className="text-sm text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
                     {selectedTool.description}
                   </p>
                 </div>
 
                 <div className="space-y-3">
-                  <h3 className="text-xs font-mono font-semibold uppercase tracking-wider text-[#666666]">
+                  <h3 className="text-xs font-mono font-semibold uppercase tracking-wider text-[#596579] dark:text-[#A7B1C5]">
                     How to Run
                   </h3>
                   <ol className="space-y-2">
                     {selectedTool.docsSteps.map((step, i) => (
                       <li
                         key={step}
-                        className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] flex items-start gap-3 text-xs text-[#333333]"
+                        className="p-3.5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] flex items-start gap-3 text-xs"
                       >
-                        <span className="font-mono text-black font-semibold tabular-nums">
+                        <span className="font-mono text-[#7C3AED] dark:text-[#38BDF8] font-semibold tabular-nums">
                           0{i + 1}
                         </span>
-                        <span>{step}</span>
+                        <span className="text-[#596579] dark:text-[#A7B1C5]">{step}</span>
                       </li>
                     ))}
                   </ol>
                 </div>
 
                 <div className="space-y-3">
-                  <h3 className="text-xs font-mono font-semibold uppercase tracking-wider text-[#666666]">
+                  <h3 className="text-xs font-mono font-semibold uppercase tracking-wider text-[#596579] dark:text-[#A7B1C5]">
                     Returned Telemetry Fields
                   </h3>
                   <ul className="space-y-2">
                     {selectedTool.docsOutputs.map((out) => (
-                      <li key={out} className="flex items-start gap-2 text-xs text-[#333333]">
-                        <CheckCircle2 className="w-3.5 h-3.5 text-black shrink-0 mt-0.5" />
+                      <li
+                        key={out}
+                        className="flex items-start gap-2 text-xs text-[#596579] dark:text-[#A7B1C5]"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
                         <span>{out}</span>
                       </li>
                     ))}
                   </ul>
                 </div>
 
-                <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] text-xs">
-                  <span className="text-[#666666]">Accepted input format: </span>
-                  <span className="font-mono font-semibold text-black">
+                <div className="p-4 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] text-xs">
+                  <span className="text-[#596579] dark:text-[#A7B1C5]">Accepted input format: </span>
+                  <span className="font-mono font-semibold text-[#172033] dark:text-[#F8FAFC]">
                     {selectedTool.inputExample}
                   </span>
                 </div>

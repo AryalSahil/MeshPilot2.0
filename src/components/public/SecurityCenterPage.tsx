@@ -16,7 +16,7 @@ import { useGsapReveal } from '../../lib/gsapAnimations.ts';
 import { usePageSeo } from '../../lib/usePageSeo.ts';
 import { SECURITY_REPORT_CATEGORIES } from '../../shared/cmsDefaults.ts';
 import type { SecurityReportCategory } from '../../shared/types.ts';
-import { MP_INPUT_CLASS, MpButton, MpCard } from '../ui/MonochromePrimitives.tsx';
+import { MP_INPUT_CLASS, MpBadge, MpButton, MpCard } from '../ui/MonochromePrimitives.tsx';
 import type { PublicRoute } from './publicTypes.ts';
 
 interface SecurityCenterPageProps {
@@ -181,25 +181,28 @@ export function SecurityCenterPage({ mode, onNavigate }: SecurityCenterPageProps
 
   if (mode === 'report') {
     return (
-      <div ref={pageRef} className="bg-white text-[#111111] py-16 lg:py-24">
+      <div
+        ref={pageRef}
+        className="bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] py-16 lg:py-24 transition-colors"
+      >
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-10">
           <div className="space-y-3">
             <button
               type="button"
               onClick={() => onNavigate('/security')}
-              className="text-xs font-mono text-[#666666] hover:text-black cursor-pointer"
+              className="text-xs font-mono text-[#7C3AED] dark:text-[#38BDF8] hover:underline cursor-pointer"
             >
               ← Back to Security Center
             </button>
             <h1
               data-gsap="hero-stagger"
-              className="text-3xl sm:text-4xl font-bold tracking-tight text-black"
+              className="text-3xl sm:text-4xl font-bold tracking-tight text-[#172033] dark:text-[#F8FAFC]"
             >
               Responsible Security Disclosure
             </h1>
             <p
               data-gsap="hero-stagger"
-              className="text-sm sm:text-base text-[#666666] leading-relaxed"
+              className="text-sm sm:text-base text-[#596579] dark:text-[#A7B1C5] leading-relaxed"
             >
               Submit potential security findings directly to our platform administration console.
               Please avoid accessing customer records, exfiltrating data beyond minimal proof of
@@ -207,32 +210,28 @@ export function SecurityCenterPage({ mode, onNavigate }: SecurityCenterPageProps
             </p>
           </div>
 
-          <MpCard data-gsap="fade-up" soft className="p-6 sm:p-8 rounded-2xl">
+          <MpCard data-gsap="fade-up" className="p-6 sm:p-8 rounded-2xl">
             {submittedRef ? (
-              <div className="py-8 text-center space-y-4 bg-white rounded-xl border border-[#E5E5E5] p-6">
-                <div className="w-12 h-12 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] flex items-center justify-center mx-auto">
-                  <CheckCircle2 className="w-6 h-6 text-black" />
+              <div className="py-8 text-center space-y-4 bg-[#F7F8FC] dark:bg-[#10182B] rounded-xl border border-[#E4E8F0] dark:border-[#293650] p-6">
+                <div className="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/25 flex items-center justify-center mx-auto">
+                  <CheckCircle2 className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
                 </div>
                 <div className="space-y-1.5">
-                  <h2 className="text-xl font-semibold text-black">Security Report Logged</h2>
-                  <p className="text-sm text-[#555555]">
+                  <h2 className="text-xl font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                    Security Report Logged
+                  </h2>
+                  <p className="text-sm text-[#596579] dark:text-[#A7B1C5]">
                     Your report has been persisted for engineering triage. Reference ID:{' '}
-                    <span className="font-mono font-semibold text-black">{submittedRef}</span>
+                    <span className="font-mono font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                      {submittedRef}
+                    </span>
                   </p>
                 </div>
                 <div className="flex flex-wrap justify-center gap-3">
-                  <MpButton
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setSubmittedRef(null)}
-                  >
+                  <MpButton variant="outline" size="sm" onClick={() => setSubmittedRef(null)}>
                     Submit Another Report
                   </MpButton>
-                  <MpButton
-                    variant="primary"
-                    size="sm"
-                    onClick={() => onNavigate('/security')}
-                  >
+                  <MpButton variant="primary" size="sm" onClick={() => onNavigate('/security')}>
                     Return to Security Center
                   </MpButton>
                 </div>
@@ -253,7 +252,10 @@ export function SecurityCenterPage({ mode, onNavigate }: SecurityCenterPageProps
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
-                    <label htmlFor="sec-name" className="block text-xs font-medium text-[#111111]">
+                    <label
+                      htmlFor="sec-name"
+                      className="block text-xs font-medium text-[#172033] dark:text-[#F8FAFC]"
+                    >
                       Your Name / Handle (Optional)
                     </label>
                     <input
@@ -267,8 +269,11 @@ export function SecurityCenterPage({ mode, onNavigate }: SecurityCenterPageProps
                     />
                   </div>
                   <div className="space-y-1.5">
-                    <label htmlFor="sec-email" className="block text-xs font-medium text-[#111111]">
-                      Contact Email <span className="text-black">*</span>
+                    <label
+                      htmlFor="sec-email"
+                      className="block text-xs font-medium text-[#172033] dark:text-[#F8FAFC]"
+                    >
+                      Contact Email <span className="text-[#7C3AED] dark:text-[#8B5CF6]">*</span>
                     </label>
                     <input
                       id="sec-email"
@@ -285,7 +290,10 @@ export function SecurityCenterPage({ mode, onNavigate }: SecurityCenterPageProps
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div className="space-y-1.5">
-                    <label htmlFor="sec-cat" className="block text-xs font-medium text-[#111111]">
+                    <label
+                      htmlFor="sec-cat"
+                      className="block text-xs font-medium text-[#172033] dark:text-[#F8FAFC]"
+                    >
                       Issue Category
                     </label>
                     <select
@@ -302,8 +310,12 @@ export function SecurityCenterPage({ mode, onNavigate }: SecurityCenterPageProps
                     </select>
                   </div>
                   <div className="space-y-1.5">
-                    <label htmlFor="sec-comp" className="block text-xs font-medium text-[#111111]">
-                      Affected URL / Endpoint / Component <span className="text-black">*</span>
+                    <label
+                      htmlFor="sec-comp"
+                      className="block text-xs font-medium text-[#172033] dark:text-[#F8FAFC]"
+                    >
+                      Affected URL / Endpoint / Component{' '}
+                      <span className="text-[#7C3AED] dark:text-[#8B5CF6]">*</span>
                     </label>
                     <input
                       id="sec-comp"
@@ -319,8 +331,12 @@ export function SecurityCenterPage({ mode, onNavigate }: SecurityCenterPageProps
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="sec-desc" className="block text-xs font-medium text-[#111111]">
-                    Vulnerability Summary &amp; Impact <span className="text-black">*</span>
+                  <label
+                    htmlFor="sec-desc"
+                    className="block text-xs font-medium text-[#172033] dark:text-[#F8FAFC]"
+                  >
+                    Vulnerability Summary &amp; Impact{' '}
+                    <span className="text-[#7C3AED] dark:text-[#8B5CF6]">*</span>
                   </label>
                   <textarea
                     id="sec-desc"
@@ -335,8 +351,11 @@ export function SecurityCenterPage({ mode, onNavigate }: SecurityCenterPageProps
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="sec-steps" className="block text-xs font-medium text-[#111111]">
-                    Steps to Reproduce <span className="text-black">*</span>
+                  <label
+                    htmlFor="sec-steps"
+                    className="block text-xs font-medium text-[#172033] dark:text-[#F8FAFC]"
+                  >
+                    Steps to Reproduce <span className="text-[#7C3AED] dark:text-[#8B5CF6]">*</span>
                   </label>
                   <textarea
                     id="sec-steps"
@@ -351,21 +370,24 @@ export function SecurityCenterPage({ mode, onNavigate }: SecurityCenterPageProps
                 </div>
 
                 <div className="space-y-1.5">
-                  <label htmlFor="sec-file" className="block text-xs font-medium text-[#111111]">
+                  <label
+                    htmlFor="sec-file"
+                    className="block text-xs font-medium text-[#172033] dark:text-[#F8FAFC]"
+                  >
                     Optional Proof-of-Concept Attachment (.txt, .md, .pdf, .png, .jpg, .json — Max 5
                     MB)
                   </label>
-                  <div className="flex flex-wrap items-center gap-3 p-3.5 rounded-lg bg-white border border-[#E5E5E5]">
-                    <FileUp className="w-4 h-4 text-black shrink-0" />
+                  <div className="flex flex-wrap items-center gap-3 p-3.5 rounded-lg bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650]">
+                    <FileUp className="w-4 h-4 text-[#7C3AED] dark:text-[#8B5CF6] shrink-0" />
                     <input
                       id="sec-file"
                       type="file"
                       accept=".txt,.md,.pdf,.png,.jpg,.jpeg,.json"
                       onChange={handleAttachmentChange}
-                      className="text-xs text-[#444444] file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border file:border-[#E5E5E5] file:text-xs file:font-semibold file:bg-[#F7F7F7] file:text-black hover:file:bg-[#EDEDED] file:cursor-pointer"
+                      className="text-xs text-[#596579] dark:text-[#A7B1C5] file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border file:border-[#E4E8F0] dark:file:border-[#293650] file:text-xs file:font-semibold file:bg-white dark:file:bg-[#151F35] file:text-[#172033] dark:file:text-[#F8FAFC] hover:file:bg-[#F0F2FA] dark:hover:file:bg-[#1B2740] file:cursor-pointer"
                     />
                     {attachmentFile && (
-                      <span className="text-xs font-mono text-black">
+                      <span className="text-xs font-mono text-[#172033] dark:text-[#F8FAFC]">
                         {attachmentFile.name} ({Math.max(1, Math.round(attachmentFile.size / 1024))}{' '}
                         KB)
                       </span>
@@ -374,7 +396,7 @@ export function SecurityCenterPage({ mode, onNavigate }: SecurityCenterPageProps
                 </div>
 
                 {error && (
-                  <div className="p-3.5 rounded-lg bg-white border border-black text-xs text-black font-medium">
+                  <div className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 font-medium">
                     {error}
                   </div>
                 )}
@@ -397,25 +419,27 @@ export function SecurityCenterPage({ mode, onNavigate }: SecurityCenterPageProps
   }
 
   return (
-    <div ref={pageRef} className="bg-white text-[#111111] py-16 lg:py-24">
+    <div
+      ref={pageRef}
+      className="bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] py-16 lg:py-24 transition-colors"
+    >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
         {/* Hero */}
         <section className="max-w-3xl space-y-4">
-          <div
-            data-gsap="hero-stagger"
-            className="text-xs font-mono uppercase tracking-[0.14em] text-[#666666]"
-          >
-            MeshPilot Security Center
+          <div data-gsap="hero-stagger">
+            <MpBadge tone="accent" className="font-mono uppercase tracking-[0.12em]">
+              MeshPilot Security Center
+            </MpBadge>
           </div>
           <h1
             data-gsap="hero-stagger"
-            className="text-3xl sm:text-4xl lg:text-[48px] font-bold tracking-[-0.03em] leading-[1.08] text-black"
+            className="text-3xl sm:text-4xl lg:text-[48px] font-bold tracking-[-0.03em] leading-[1.08] text-[#172033] dark:text-[#F8FAFC]"
           >
             Security Is Built Into Everything We Do
           </h1>
           <p
             data-gsap="hero-stagger"
-            className="text-base sm:text-lg text-[#666666] leading-relaxed"
+            className="text-base sm:text-lg text-[#596579] dark:text-[#A7B1C5] leading-relaxed"
           >
             A security and diagnostic platform earns trust through verifiable architecture. Below is
             an accurate summary of the controls currently enforced in MeshPilot alongside our
@@ -436,15 +460,14 @@ export function SecurityCenterPage({ mode, onNavigate }: SecurityCenterPageProps
         {/* Implemented Controls */}
         <section className="space-y-6">
           <div data-gsap="fade-up" className="space-y-1">
-            <h2 className="text-xl font-bold text-black">Implemented Security Controls</h2>
-            <p className="text-sm text-[#666666]">
+            <h2 className="text-xl font-bold text-[#172033] dark:text-[#F8FAFC]">
+              Implemented Security Controls
+            </h2>
+            <p className="text-sm text-[#596579] dark:text-[#A7B1C5]">
               Active technical safeguards enforced across our application runtime and API routes.
             </p>
           </div>
-          <div
-            data-gsap="stagger-group"
-            className="grid grid-cols-1 md:grid-cols-2 gap-6"
-          >
+          <div data-gsap="stagger-group" className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {IMPLEMENTED_CONTROLS.map((block) => {
               const Icon = block.icon;
               return (
@@ -455,12 +478,14 @@ export function SecurityCenterPage({ mode, onNavigate }: SecurityCenterPageProps
                   className="p-6 space-y-4 rounded-2xl"
                 >
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] flex items-center justify-center shrink-0">
-                      <Icon className="w-5 h-5 text-black" />
+                    <div className="w-10 h-10 rounded-lg bg-[#7C3AED]/10 dark:bg-[#8B5CF6]/15 border border-[#7C3AED]/20 dark:border-[#8B5CF6]/25 flex items-center justify-center shrink-0">
+                      <Icon className="w-5 h-5 text-[#7C3AED] dark:text-[#C4B5FD]" />
                     </div>
-                    <h3 className="text-base font-semibold text-black">{block.title}</h3>
+                    <h3 className="text-base font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                      {block.title}
+                    </h3>
                   </div>
-                  <ul className="space-y-2.5 text-xs text-[#555555] leading-relaxed list-disc pl-4">
+                  <ul className="space-y-2.5 text-xs text-[#596579] dark:text-[#A7B1C5] leading-relaxed list-disc pl-4">
                     {block.items.map((item) => (
                       <li key={item}>{item}</li>
                     ))}
@@ -473,35 +498,35 @@ export function SecurityCenterPage({ mode, onNavigate }: SecurityCenterPageProps
 
         {/* Trust & Compliance Transparency */}
         <section data-gsap="fade-up" className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-7 rounded-2xl bg-[#F7F7F7] border border-[#E5E5E5] p-6 sm:p-8 space-y-4">
-            <div className="text-xs font-mono uppercase tracking-wider text-[#666666]">
+          <MpCard soft className="lg:col-span-7 rounded-2xl p-6 sm:p-8 space-y-4">
+            <div className="text-xs font-mono uppercase tracking-wider text-[#7C3AED] dark:text-[#38BDF8]">
               Trust &amp; Evaluation Transparency
             </div>
-            <h2 className="text-xl font-bold text-black">
+            <h2 className="text-xl font-bold text-[#172033] dark:text-[#F8FAFC]">
               Implemented Controls vs. Planned Evaluations
             </h2>
-            <p className="text-sm text-[#555555] leading-relaxed">
+            <p className="text-sm text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
               MeshPilot does not claim third-party SOC 2, ISO 27001, or completed external audit
               certifications until formal evaluations are completed and verified. Our focus today is
               enforcing concrete engineering controls in production while preparing for structured
               future assessments:
             </p>
-            <ul className="space-y-2 text-xs text-[#555555] leading-relaxed list-disc pl-4">
+            <ul className="space-y-2 text-xs text-[#596579] dark:text-[#A7B1C5] leading-relaxed list-disc pl-4">
               {PLANNED_EVALUATIONS.map((item) => (
                 <li key={item}>{item}</li>
               ))}
             </ul>
-          </div>
+          </MpCard>
 
-          <div className="lg:col-span-5 rounded-2xl bg-black text-white p-6 sm:p-8 flex flex-col justify-between space-y-5">
+          <div className="lg:col-span-5 rounded-2xl bg-gradient-to-br from-[#10182B] via-[#151F35] to-[#1B2740] text-[#F8FAFC] border border-[#293650] p-6 sm:p-8 flex flex-col justify-between space-y-5 shadow-[0_18px_40px_rgba(11,16,32,0.22)]">
             <div className="space-y-3">
-              <div className="w-10 h-10 rounded-lg bg-[#1C1C1C] border border-[#333333] flex items-center justify-center">
-                <AlertTriangle className="w-5 h-5 text-white" />
+              <div className="w-10 h-10 rounded-lg bg-[#8B5CF6]/15 border border-[#8B5CF6]/30 flex items-center justify-center">
+                <AlertTriangle className="w-5 h-5 text-[#C4B5FD]" />
               </div>
-              <h2 className="text-lg font-bold text-white">
+              <h2 className="text-lg font-bold text-[#F8FAFC]">
                 Coordinated Vulnerability Disclosure
               </h2>
-              <p className="text-xs text-[#BBBBBB] leading-relaxed">
+              <p className="text-xs text-[#A7B1C5] leading-relaxed">
                 Found a bug in authentication, SSRF validation, RBAC enforcement, or report
                 generation? Submit a detailed report directly through our dedicated disclosure
                 intake form so it routes straight to administrative security triage.
@@ -509,7 +534,7 @@ export function SecurityCenterPage({ mode, onNavigate }: SecurityCenterPageProps
             </div>
             <div className="flex flex-wrap gap-3">
               <MpButton
-                variant="inverted"
+                variant="primary"
                 size="sm"
                 onClick={() => onNavigate('/security/report')}
               >
@@ -519,7 +544,7 @@ export function SecurityCenterPage({ mode, onNavigate }: SecurityCenterPageProps
               <button
                 type="button"
                 onClick={() => onNavigate('/contact')}
-                className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#1C1C1C] hover:bg-[#2A2A2A] text-white border border-[#333333] whitespace-nowrap shrink-0 cursor-pointer"
+                className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#1B2740] hover:bg-[#233252] text-[#F8FAFC] border border-[#293650] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
               >
                 General Security Inquiry
               </button>

@@ -16,7 +16,7 @@ import { loginAdminWithEmail } from '../../lib/authApiClient.ts';
 import { useGsapReveal } from '../../lib/gsapAnimations.ts';
 import { usePageSeo } from '../../lib/usePageSeo.ts';
 import type { AdminSessionInfo } from '../../shared/types.ts';
-import { MP_INPUT_CLASS, MpButton, MpCard } from '../ui/MonochromePrimitives.tsx';
+import { MP_INPUT_CLASS, MpButton, MpCard, ThemeToggleButton } from '../ui/MonochromePrimitives.tsx';
 import type { PublicRoute } from '../public/publicTypes.ts';
 
 interface AdminAuthGateProps {
@@ -103,45 +103,48 @@ export function AdminAuthGate({
   return (
     <div
       ref={pageRef}
-      className="min-h-screen bg-[#F7F7F7] text-[#111111] flex flex-col justify-center px-4 py-12"
+      className="min-h-screen bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] flex flex-col justify-center px-4 py-12"
     >
       <div data-gsap="hero-stagger" className="max-w-md w-full mx-auto">
-        <MpCard className="p-7 sm:p-8 space-y-6 shadow-[0_20px_50px_rgba(0,0,0,0.06)]">
+        <MpCard className="p-7 sm:p-8 space-y-6 shadow-[0_24px_60px_rgba(11,16,32,0.12)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.45)]">
           {/* Branding Header */}
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-lg bg-black border border-[#E5E5E5] overflow-hidden shrink-0">
+              <div className="w-10 h-10 rounded-lg bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] overflow-hidden shrink-0">
                 <img
                   src="/assets/aistudio/logo-128_8b9eedd3.png"
                   alt="MeshPilot logo"
-                  className="w-full h-full object-cover grayscale contrast-125"
+                  className="w-full h-full object-cover"
                 />
               </div>
               <div className="min-w-0">
-                <div className="text-sm font-semibold text-[#111111] truncate">
+                <div className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC] truncate">
                   MeshPilot Admin
                 </div>
-                <div className="text-[11px] font-mono text-[#666666]">
+                <div className="text-[11px] font-mono text-[#596579] dark:text-[#A7B1C5]">
                   Restricted Operations Access
                 </div>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => onNavigate('/')}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-[#666666] hover:text-black transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to Website</span>
-            </button>
+            <div className="flex items-center gap-2 shrink-0">
+              <ThemeToggleButton />
+              <button
+                type="button"
+                onClick={() => onNavigate('/')}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[#596579] dark:text-[#A7B1C5] hover:text-[#7C3AED] dark:hover:text-[#38BDF8] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Back</span>
+              </button>
+            </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] flex items-start gap-2.5 text-xs">
-            <ShieldCheck className="w-4 h-4 text-[#111111] shrink-0 mt-0.5" />
+          <div className="p-3.5 rounded-xl bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] flex items-start gap-2.5 text-xs">
+            <ShieldCheck className="w-4 h-4 text-[#7C3AED] dark:text-[#8B5CF6] shrink-0 mt-0.5" />
             <div className="space-y-0.5">
-              <h1 className="text-base font-bold text-[#111111]">Admin Login</h1>
-              <p className="text-[#666666] leading-relaxed">
+              <h1 className="text-base font-bold text-[#172033] dark:text-[#F8FAFC]">Admin Login</h1>
+              <p className="text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
                 Authorized Super Admin, Admin, and Support Admin personnel only. Self-registration is
                 disabled; all login attempts are audited.
               </p>
@@ -149,26 +152,26 @@ export function AdminAuthGate({
           </div>
 
           {sessionNotice && !formError && (
-            <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#CCCCCC] flex items-start gap-2.5 text-xs text-[#111111]">
-              <ShieldAlert className="w-4 h-4 text-[#111111] shrink-0 mt-0.5" />
+            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-200">
+              <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
               <span>{sessionNotice}</span>
             </div>
           )}
 
           {formError && (
-            <div className="p-3.5 rounded-xl bg-[#111111] border border-black flex items-start gap-2.5 text-xs text-white">
-              <AlertTriangle className="w-4 h-4 text-white shrink-0 mt-0.5" />
+            <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-start gap-2.5 text-xs text-rose-700 dark:text-rose-200">
+              <AlertTriangle className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0 mt-0.5" />
               <span>{formError}</span>
             </div>
           )}
 
           <form onSubmit={handleEmailAdminLogin} className="space-y-4">
             <div className="space-y-1.5">
-              <label htmlFor="adm-email" className="block text-xs font-medium text-[#111111]">
+              <label htmlFor="adm-email" className="block text-xs font-medium text-[#172033] dark:text-[#F8FAFC]">
                 Email
               </label>
               <div className="relative">
-                <Mail className="w-4 h-4 text-[#888888] absolute left-3.5 top-3" />
+                <Mail className="w-4 h-4 text-[#8791A3] dark:text-[#75819A] absolute left-3.5 top-3" />
                 <input
                   id="adm-email"
                   type="email"
@@ -184,12 +187,12 @@ export function AdminAuthGate({
 
             {needsInitialSetup ? (
               <div className="space-y-3">
-                <div className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] text-xs text-[#111111] leading-relaxed">
+                <div className="p-3 rounded-lg bg-[#7C3AED]/10 dark:bg-[#8B5CF6]/15 border border-[#7C3AED]/25 text-xs text-[#172033] dark:text-[#F8FAFC] leading-relaxed">
                   First-time Super Admin setup detected. Establish your administrator password
                   (minimum 10 characters) to initialize console authentication.
                 </div>
                 <div className="space-y-1.5">
-                  <label htmlFor="adm-setup-pw" className="block text-xs font-medium text-[#111111]">
+                  <label htmlFor="adm-setup-pw" className="block text-xs font-medium text-[#172033] dark:text-[#F8FAFC]">
                     New Password
                   </label>
                   <input
@@ -204,7 +207,7 @@ export function AdminAuthGate({
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label htmlFor="adm-confirm-pw" className="block text-xs font-medium text-[#111111]">
+                  <label htmlFor="adm-confirm-pw" className="block text-xs font-medium text-[#172033] dark:text-[#F8FAFC]">
                     Confirm Password
                   </label>
                   <input
@@ -222,19 +225,19 @@ export function AdminAuthGate({
             ) : (
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="adm-pw" className="block text-xs font-medium text-[#111111]">
+                  <label htmlFor="adm-pw" className="block text-xs font-medium text-[#172033] dark:text-[#F8FAFC]">
                     Password
                   </label>
                   <button
                     type="button"
                     onClick={() => onNavigate('/admin/forgot-password')}
-                    className="text-xs text-[#666666] hover:text-black underline underline-offset-2 font-medium cursor-pointer"
+                    className="text-xs text-[#7C3AED] dark:text-[#38BDF8] hover:underline underline-offset-2 font-medium cursor-pointer"
                   >
                     Forgot password?
                   </button>
                 </div>
                 <div className="relative">
-                  <Lock className="w-4 h-4 text-[#888888] absolute left-3.5 top-3" />
+                  <Lock className="w-4 h-4 text-[#8791A3] dark:text-[#75819A] absolute left-3.5 top-3" />
                   <input
                     id="adm-pw"
                     type={showAdminPassword ? 'text' : 'password'}
@@ -249,7 +252,7 @@ export function AdminAuthGate({
                     type="button"
                     onClick={() => setShowAdminPassword((p) => !p)}
                     aria-label={showAdminPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-3 top-2.5 p-0.5 text-[#888888] hover:text-black cursor-pointer"
+                    className="absolute right-3 top-2.5 p-0.5 text-[#8791A3] dark:text-[#75819A] hover:text-[#172033] dark:hover:text-[#F8FAFC] cursor-pointer"
                   >
                     {showAdminPassword ? (
                       <EyeOff className="w-4 h-4" />
@@ -263,11 +266,11 @@ export function AdminAuthGate({
 
             {showTotpField && (
               <div className="space-y-1.5">
-                <label htmlFor="adm-email-totp" className="block text-xs font-medium text-[#111111]">
+                <label htmlFor="adm-email-totp" className="block text-xs font-medium text-[#172033] dark:text-[#F8FAFC]">
                   2FA Verification Code (6 digits)
                 </label>
                 <div className="relative">
-                  <KeyRound className="w-4 h-4 text-[#888888] absolute left-3.5 top-3" />
+                  <KeyRound className="w-4 h-4 text-[#8791A3] dark:text-[#75819A] absolute left-3.5 top-3" />
                   <input
                     id="adm-email-totp"
                     type="text"
@@ -282,12 +285,12 @@ export function AdminAuthGate({
               </div>
             )}
 
-            <label className="flex items-center gap-2.5 text-xs text-[#666666] cursor-pointer select-none">
+            <label className="flex items-center gap-2.5 text-xs text-[#596579] dark:text-[#A7B1C5] cursor-pointer select-none">
               <input
                 type="checkbox"
                 checked={rememberMe}
                 onChange={(e) => setRememberMe(e.target.checked)}
-                className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                className="h-4 w-4 rounded border-[#E4E8F0] dark:border-[#293650] accent-[#7C3AED] dark:accent-[#8B5CF6]"
               />
               <span>Remember me</span>
             </label>
@@ -298,18 +301,18 @@ export function AdminAuthGate({
             </MpButton>
           </form>
 
-          <div className="pt-3 border-t border-[#E5E5E5] flex items-center justify-between text-xs text-[#666666]">
+          <div className="pt-3 border-t border-[#E4E8F0] dark:border-[#293650] flex items-center justify-between text-xs text-[#596579] dark:text-[#A7B1C5]">
             <button
               type="button"
               onClick={() => onNavigate('/')}
-              className="hover:text-black transition-colors cursor-pointer"
+              className="hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors cursor-pointer"
             >
               Back to Website
             </button>
             <button
               type="button"
               onClick={() => onNavigate('/login')}
-              className="inline-flex items-center gap-1.5 text-[#111111] font-medium hover:underline underline-offset-2 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1.5 text-[#7C3AED] dark:text-[#38BDF8] font-medium hover:underline underline-offset-2 transition-colors cursor-pointer"
             >
               <UserIcon className="w-3.5 h-3.5" />
               <span>User Login</span>

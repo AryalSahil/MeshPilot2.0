@@ -193,8 +193,8 @@ export function AdminApiManagementView({ session, onToast }: AdminApiManagementV
         <MpCard className="p-5 space-y-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-[#111111]" />
-              <h3 className="text-sm font-semibold text-[#111111]">
+              <KeyRound className="w-4 h-4 text-[#172033] dark:text-[#F8FAFC]" />
+              <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
                 Geekflare API Credential Status
               </h3>
             </div>
@@ -209,20 +209,20 @@ export function AdminApiManagementView({ session, onToast }: AdminApiManagementV
             </MpButton>
           </div>
 
-          <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] text-xs space-y-2">
+          <div className="p-4 rounded-xl bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650] text-xs space-y-2">
             <div className="flex justify-between">
-              <span className="text-[#666666]">Configuration State</span>
+              <span className="text-[#596579] dark:text-[#A7B1C5]">Configuration State</span>
               <MpBadge tone={status?.geekflareConfigured ? 'black' : 'outline'}>
                 {status?.geekflareConfigured ? 'Configured' : 'Not Configured'}
               </MpBadge>
             </div>
             <div className="flex justify-between">
-              <span className="text-[#666666]">Masked Key</span>
-              <span className="font-mono text-[#111111]">{status?.geekflareMaskedKey || '—'}</span>
+              <span className="text-[#596579] dark:text-[#A7B1C5]">Masked Key</span>
+              <span className="font-mono text-[#172033] dark:text-[#F8FAFC]">{status?.geekflareMaskedKey || '—'}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-[#666666]">Credential Source</span>
-              <span className="font-mono text-[#111111]">{status?.geekflareSource || 'unconfigured'}</span>
+              <span className="text-[#596579] dark:text-[#A7B1C5]">Credential Source</span>
+              <span className="font-mono text-[#172033] dark:text-[#F8FAFC]">{status?.geekflareSource || 'unconfigured'}</span>
             </div>
           </div>
 
@@ -230,16 +230,16 @@ export function AdminApiManagementView({ session, onToast }: AdminApiManagementV
             <div
               className={`p-3 rounded-lg border text-xs ${
                 probeResult.reachable
-                  ? 'bg-[#F7F7F7] border-[#CCCCCC] text-[#111111]'
-                  : 'bg-[#111111] border-black text-white'
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-200'
+                  : 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-200'
               }`}
             >
               {probeResult.message}
             </div>
           )}
 
-          <form onSubmit={handleSaveKey} className="space-y-3 pt-3 border-t border-[#E5E5E5] text-xs">
-            <label className="block text-[#111111] font-medium">
+          <form onSubmit={handleSaveKey} className="space-y-3 pt-3 border-t border-[#E4E8F0] dark:border-[#293650] text-xs">
+            <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">
               Runtime API Key Override (Memory-Only; never logged or persisted in browser/disk)
             </label>
             <div className="flex flex-col sm:flex-row gap-2">
@@ -272,26 +272,26 @@ export function AdminApiManagementView({ session, onToast }: AdminApiManagementV
         <div className="space-y-4">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
             <MpCard className="p-4">
-              <div className="text-[#666666]">Recent Calls</div>
-              <div className="mt-1 font-mono text-xl font-semibold text-[#111111] tabular-nums">
+              <div className="text-[#596579] dark:text-[#A7B1C5]">Recent Calls</div>
+              <div className="mt-1 font-mono text-xl font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                 {status?.summary.totalCalls ?? 0}
               </div>
             </MpCard>
             <MpCard className="p-4">
-              <div className="text-[#666666]">Failed Calls</div>
-              <div className="mt-1 font-mono text-xl font-semibold text-[#111111] tabular-nums">
+              <div className="text-[#596579] dark:text-[#A7B1C5]">Failed Calls</div>
+              <div className="mt-1 font-mono text-xl font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                 {status?.summary.failedCalls ?? 0}
               </div>
             </MpCard>
             <MpCard className="p-4">
-              <div className="text-[#666666]">Avg Latency</div>
-              <div className="mt-1 font-mono text-xl font-semibold text-[#111111] tabular-nums">
+              <div className="text-[#596579] dark:text-[#A7B1C5]">Avg Latency</div>
+              <div className="mt-1 font-mono text-xl font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                 {status?.summary.avgLatencyMs ?? 0} ms
               </div>
             </MpCard>
             <MpCard className="p-4">
-              <div className="text-[#666666]">Credits Remaining</div>
-              <div className="mt-1 font-mono text-xl font-semibold text-black tabular-nums">
+              <div className="text-[#596579] dark:text-[#A7B1C5]">Credits Remaining</div>
+              <div className="mt-1 font-mono text-xl font-semibold text-[#7C3AED] dark:text-[#38BDF8] tabular-nums">
                 {status?.summary.lastCreditsRemaining ?? '—'}
               </div>
             </MpCard>
@@ -308,8 +308,8 @@ export function AdminApiManagementView({ session, onToast }: AdminApiManagementV
 
       {/* Request & Error Log Table */}
       <MpCard className="overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#E5E5E5] flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-[#111111]">
+        <div className="px-5 py-4 border-b border-[#E4E8F0] dark:border-[#293650] flex items-center justify-between">
+          <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
             API Request & Error Telemetry ({status?.logs.length ?? 0})
           </h3>
           <MpButton variant="ghost" size="xs" onClick={() => void loadConfig()}>
@@ -318,14 +318,14 @@ export function AdminApiManagementView({ session, onToast }: AdminApiManagementV
           </MpButton>
         </div>
         {!status || status.logs.length === 0 ? (
-          <div className="p-6 text-xs text-[#888888]">
+          <div className="p-6 text-xs text-[#8791A3] dark:text-[#75819A]">
             No runtime Geekflare API calls logged since last server restart.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
+                <tr className="border-b border-[#E4E8F0] dark:border-[#293650] bg-[#F0F2FA] dark:bg-[#1B2740] text-[#596579] dark:text-[#A7B1C5]">
                   <th className="py-3 px-4 font-semibold">Timestamp</th>
                   <th className="py-3 px-4 font-semibold">Tool / Endpoint</th>
                   <th className="py-3 px-4 font-semibold">Target</th>
@@ -334,17 +334,17 @@ export function AdminApiManagementView({ session, onToast }: AdminApiManagementV
                   <th className="py-3 px-4 font-semibold text-right">Latency</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E5E5E5]">
+              <tbody className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
                 {status.logs.slice(0, 60).map((log) => (
-                  <tr key={log.id} className="hover:bg-[#FAFAFA] transition-colors">
-                    <td className="py-2.5 px-4 font-mono text-[#666666] whitespace-nowrap">
+                  <tr key={log.id} className="hover:bg-[#F0F2FA]/70 dark:hover:bg-[#1B2740]/70 transition-colors">
+                    <td className="py-2.5 px-4 font-mono text-[#596579] dark:text-[#A7B1C5] whitespace-nowrap">
                       {new Date(log.createdAt).toLocaleString()}
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-[#111111]">{log.endpoint}</td>
-                    <td className="py-2.5 px-4 font-mono text-[#666666] max-w-[180px] truncate">
+                    <td className="py-2.5 px-4 font-mono text-[#172033] dark:text-[#F8FAFC]">{log.endpoint}</td>
+                    <td className="py-2.5 px-4 font-mono text-[#596579] dark:text-[#A7B1C5] max-w-[180px] truncate">
                       {log.target}
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-[#666666] truncate max-w-[160px]">
+                    <td className="py-2.5 px-4 font-mono text-[#596579] dark:text-[#A7B1C5] truncate max-w-[160px]">
                       {log.userEmail || log.userId}
                     </td>
                     <td className="py-2.5 px-4">
@@ -360,7 +360,7 @@ export function AdminApiManagementView({ session, onToast }: AdminApiManagementV
                         </span>
                       )}
                     </td>
-                    <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#111111]">
+                    <td className="py-2.5 px-4 text-right font-mono tabular-nums text-[#172033] dark:text-[#F8FAFC]">
                       {log.durationMs} ms
                     </td>
                   </tr>
@@ -500,7 +500,7 @@ export function AdminScansView({
     <div className="space-y-6">
       <MpCard className="p-4 flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-[#888888] absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-[#8791A3] dark:text-[#75819A] absolute left-3 top-2.5" />
           <input
             type="text"
             value={search}
@@ -544,7 +544,7 @@ export function AdminScansView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
+                <tr className="border-b border-[#E4E8F0] dark:border-[#293650] bg-[#F0F2FA] dark:bg-[#1B2740] text-[#596579] dark:text-[#A7B1C5]">
                   <th className="py-3 px-4 font-semibold">Target</th>
                   <th className="py-3 px-4 font-semibold">Tool</th>
                   <th className="py-3 px-4 font-semibold">User</th>
@@ -554,16 +554,16 @@ export function AdminScansView({
                   <th className="py-3 px-4 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E5E5E5]">
+              <tbody className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
                 {filteredScans.slice(0, 120).map((s) => (
-                  <tr key={s.id} className="hover:bg-[#FAFAFA] transition-colors">
-                    <td className="py-3 px-4 font-mono text-[#111111] max-w-[200px] truncate">
+                  <tr key={s.id} className="hover:bg-[#F0F2FA]/70 dark:hover:bg-[#1B2740]/70 transition-colors">
+                    <td className="py-3 px-4 font-mono text-[#172033] dark:text-[#F8FAFC] max-w-[200px] truncate">
                       {s.target}
                     </td>
-                    <td className="py-3 px-4 text-[#666666] whitespace-nowrap">
+                    <td className="py-3 px-4 text-[#596579] dark:text-[#A7B1C5] whitespace-nowrap">
                       {TOOL_SPECS[s.tool]?.title ?? s.tool}
                     </td>
-                    <td className="py-3 px-4 font-mono text-[#666666] max-w-[160px] truncate">
+                    <td className="py-3 px-4 font-mono text-[#596579] dark:text-[#A7B1C5] max-w-[160px] truncate">
                       {userEmailMap.get(s.userId) || s.userId}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
@@ -579,10 +579,10 @@ export function AdminScansView({
                         </MpBadge>
                       )}
                     </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-[#111111]">
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-[#172033] dark:text-[#F8FAFC]">
                       {s.durationMs} ms
                     </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-[#666666] whitespace-nowrap">
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-[#596579] dark:text-[#A7B1C5] whitespace-nowrap">
                       {formatDateTime(timestampToMillis(s.createdAt))}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -613,7 +613,7 @@ export function AdminScansView({
                             type="button"
                             onClick={() => setConfirmDelete(s)}
                             aria-label={`Delete scan ${s.id}`}
-                            className="p-1.5 text-[#888888] hover:text-black hover:bg-[#F7F7F7] rounded-md transition-colors cursor-pointer"
+                            className="p-1.5 text-[#8791A3] dark:text-[#75819A] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740] rounded-md transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -641,14 +641,14 @@ export function AdminScansView({
       >
         {inspectedScan && (
           <div className="p-6 space-y-4">
-            <p className="text-xs text-[#666666]">{inspectedScan.summary}</p>
+            <p className="text-xs text-[#596579] dark:text-[#A7B1C5]">{inspectedScan.summary}</p>
             {inspectedScan.results?.normalized ? (
               <ScanResultRenderer
                 normalized={inspectedScan.results.normalized}
                 raw={inspectedScan.results.raw}
               />
             ) : (
-              <div className="p-4 rounded-lg bg-[#F7F7F7] border border-black text-xs text-[#111111]">
+              <div className="p-4 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-200">
                 {inspectedScan.errorMessage || 'No structured payload stored for this failed scan.'}
               </div>
             )}
@@ -663,19 +663,19 @@ export function AdminScansView({
         maxWidthClass="max-w-md"
       >
         {retryScan && (
-          <div className="p-6 space-y-4 text-xs text-[#111111]">
-            <p className="text-[#666666] leading-relaxed">
-              Re-run <span className="font-semibold text-[#111111]">{TOOL_SPECS[retryScan.tool]?.title}</span> against{' '}
-              <span className="font-mono font-semibold text-black">{retryScan.target}</span> under full SSRF
+          <div className="p-6 space-y-4 text-xs text-[#172033] dark:text-[#F8FAFC]">
+            <p className="text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
+              Re-run <span className="font-semibold text-[#172033] dark:text-[#F8FAFC]">{TOOL_SPECS[retryScan.tool]?.title}</span> against{' '}
+              <span className="font-mono font-semibold text-[#7C3AED] dark:text-[#38BDF8]">{retryScan.target}</span> under full SSRF
               & private-IP security enforcement.
             </p>
             {retryScan.tool === 'openport' && (
-              <label className="flex items-start gap-2.5 p-3 rounded-lg bg-[#F7F7F7] border border-black cursor-pointer text-[#111111]">
+              <label className="flex items-start gap-2.5 p-3 rounded-lg bg-amber-500/10 border border-amber-500/35 cursor-pointer text-[#172033] dark:text-[#F8FAFC]">
                 <input
                   type="checkbox"
                   checked={openPortAuthChecked}
                   onChange={(e) => setOpenPortAuthChecked(e.target.checked)}
-                  className="h-4 w-4 mt-0.5 rounded border-[#CCCCCC] accent-black"
+                  className="h-4 w-4 mt-0.5 rounded border-[#CBD5E1] dark:border-[#334155] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                 />
                 <span>
                   I confirm explicit authorization exists for this Open Port Scanner retry on behalf
@@ -683,7 +683,7 @@ export function AdminScansView({
                 </span>
               </label>
             )}
-            <div className="flex justify-end gap-2 pt-2 border-t border-[#E5E5E5]">
+            <div className="flex justify-end gap-2 pt-2 border-t border-[#E4E8F0] dark:border-[#293650]">
               <MpButton variant="secondary" size="sm" onClick={() => setRetryScan(null)}>
                 Cancel
               </MpButton>
@@ -860,7 +860,7 @@ export function AdminReportsView({
       <MpCard className="p-4 flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
         <div className="flex flex-1 flex-wrap gap-2 items-center">
           <div className="relative flex-1 min-w-[200px] max-w-md">
-            <Search className="w-4 h-4 text-[#888888] absolute left-3 top-2.5" />
+            <Search className="w-4 h-4 text-[#8791A3] dark:text-[#75819A] absolute left-3 top-2.5" />
             <input
               type="text"
               value={search}
@@ -906,7 +906,7 @@ export function AdminReportsView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
+                <tr className="border-b border-[#E4E8F0] dark:border-[#293650] bg-[#F0F2FA] dark:bg-[#1B2740] text-[#596579] dark:text-[#A7B1C5]">
                   <th className="py-3 px-4 font-semibold">Target</th>
                   <th className="py-3 px-4 font-semibold">Tool</th>
                   <th className="py-3 px-4 font-semibold">Owner</th>
@@ -916,14 +916,14 @@ export function AdminReportsView({
                   <th className="py-3 px-4 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E5E5E5]">
+              <tbody className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
                 {filteredReports.map((r) => (
-                  <tr key={r.id} className="hover:bg-[#FAFAFA] transition-colors">
-                    <td className="py-3 px-4 font-mono text-[#111111] max-w-[180px] truncate">
+                  <tr key={r.id} className="hover:bg-[#F0F2FA]/70 dark:hover:bg-[#1B2740]/70 transition-colors">
+                    <td className="py-3 px-4 font-mono text-[#172033] dark:text-[#F8FAFC] max-w-[180px] truncate">
                       {r.target}
                     </td>
-                    <td className="py-3 px-4 text-[#666666]">{TOOL_SPECS[r.tool]?.title ?? r.tool}</td>
-                    <td className="py-3 px-4 font-mono text-[#666666] max-w-[160px] truncate">
+                    <td className="py-3 px-4 text-[#596579] dark:text-[#A7B1C5]">{TOOL_SPECS[r.tool]?.title ?? r.tool}</td>
+                    <td className="py-3 px-4 font-mono text-[#596579] dark:text-[#A7B1C5] max-w-[160px] truncate">
                       {userEmailMap.get(r.userId) || r.userId}
                     </td>
                     <td className="py-3 px-4">
@@ -931,8 +931,8 @@ export function AdminReportsView({
                         {r.format}
                       </MpBadge>
                     </td>
-                    <td className="py-3 px-4 text-[#111111]">{r.overallAssessment}</td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-[#666666] whitespace-nowrap">
+                    <td className="py-3 px-4 text-[#172033] dark:text-[#F8FAFC]">{r.overallAssessment}</td>
+                    <td className="py-3 px-4 text-right font-mono tabular-nums text-[#596579] dark:text-[#A7B1C5] whitespace-nowrap">
                       {formatDateTime(timestampToMillis(r.createdAt))}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -959,7 +959,7 @@ export function AdminReportsView({
                             type="button"
                             onClick={() => setConfirmDelete(r)}
                             aria-label={`Delete report ${r.id}`}
-                            className="p-1.5 text-[#888888] hover:text-black hover:bg-[#F7F7F7] rounded-md transition-colors cursor-pointer"
+                            className="p-1.5 text-[#8791A3] dark:text-[#75819A] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740] rounded-md transition-colors cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
                           </button>
@@ -986,26 +986,26 @@ export function AdminReportsView({
         maxWidthClass="max-w-3xl"
       >
         {inspectReport && (
-          <div className="p-6 space-y-4 text-xs text-[#111111]">
-            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-2">
-              <div className="font-semibold text-[#111111]">
+          <div className="p-6 space-y-4 text-xs text-[#172033] dark:text-[#F8FAFC]">
+            <div className="p-4 rounded-xl bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650] space-y-2">
+              <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
                 Overall Assessment: {inspectReport.overallAssessment}
               </div>
-              <p className="text-[#666666] leading-relaxed">
+              <p className="text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
                 {inspectReport.reportData?.analysis?.executiveSummary || inspectReport.reportData?.summary}
               </p>
             </div>
             {inspectReport.reportData?.analysis?.findings?.length ? (
               <div className="space-y-2">
-                <div className="font-semibold text-[#111111]">
+                <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
                   Findings ({inspectReport.reportData.analysis.findings.length})
                 </div>
                 {inspectReport.reportData.analysis.findings.map((f) => (
-                  <div key={f.id} className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] space-y-1">
-                    <div className="font-semibold text-[#111111]">
+                  <div key={f.id} className="p-3 rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650] space-y-1">
+                    <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
                       [{f.severity.toUpperCase()}] {f.title}
                     </div>
-                    <div className="text-[#666666]">{f.explanation}</div>
+                    <div className="text-[#596579] dark:text-[#A7B1C5]">{f.explanation}</div>
                   </div>
                 ))}
               </div>
@@ -1138,7 +1138,7 @@ export function AdminWebsitesView({
     <div className="space-y-6">
       <MpCard className="p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-[#888888] absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-[#8791A3] dark:text-[#75819A] absolute left-3 top-2.5" />
           <input
             type="text"
             value={search}
@@ -1171,7 +1171,7 @@ export function AdminWebsitesView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
+                <tr className="border-b border-[#E4E8F0] dark:border-[#293650] bg-[#F0F2FA] dark:bg-[#1B2740] text-[#596579] dark:text-[#A7B1C5]">
                   <th className="py-3 px-4 font-semibold">Domain / Asset</th>
                   <th className="py-3 px-4 font-semibold">Owner</th>
                   <th className="py-3 px-4 font-semibold">Tools</th>
@@ -1180,20 +1180,20 @@ export function AdminWebsitesView({
                   <th className="py-3 px-4 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E5E5E5]">
+              <tbody className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
                 {filtered.map((site) => (
-                  <tr key={site.id} className="hover:bg-[#FAFAFA] transition-colors">
+                  <tr key={site.id} className="hover:bg-[#F0F2FA]/70 dark:hover:bg-[#1B2740]/70 transition-colors">
                     <td className="py-3 px-4">
-                      <div className="font-mono font-medium text-[#111111] flex items-center gap-1.5">
-                        <Globe className="w-3.5 h-3.5 text-[#111111] shrink-0" />
+                      <div className="font-mono font-medium text-[#172033] dark:text-[#F8FAFC] flex items-center gap-1.5">
+                        <Globe className="w-3.5 h-3.5 text-[#172033] dark:text-[#F8FAFC] shrink-0" />
                         <span>{site.domain}</span>
                       </div>
-                      <div className="text-[#666666]">{site.label}</div>
+                      <div className="text-[#596579] dark:text-[#A7B1C5]">{site.label}</div>
                     </td>
-                    <td className="py-3 px-4 font-mono text-[#666666]">
+                    <td className="py-3 px-4 font-mono text-[#596579] dark:text-[#A7B1C5]">
                       {site.userEmail || site.userId}
                     </td>
-                    <td className="py-3 px-4 font-mono text-[#666666]">
+                    <td className="py-3 px-4 font-mono text-[#596579] dark:text-[#A7B1C5]">
                       {site.associatedTools?.join(', ') || 'status, tls'}
                     </td>
                     <td className="py-3 px-4">

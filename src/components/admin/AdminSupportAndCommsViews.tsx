@@ -254,7 +254,7 @@ export function AdminTicketsView({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex p-1 rounded-xl bg-white border border-[#E5E5E5] gap-1">
+        <div className="inline-flex p-1 rounded-xl bg-white dark:bg-[#151F35] border border-[#E4E8F0] dark:border-[#293650] gap-1">
           <MpButton
             variant={tab === 'tickets' ? 'primary' : 'ghost'}
             size="sm"
@@ -276,7 +276,7 @@ export function AdminTicketsView({
         <>
           <MpCard className="p-4 flex flex-col lg:flex-row gap-3 items-stretch lg:items-center justify-between">
             <div className="relative flex-1 max-w-md">
-              <Search className="w-4 h-4 text-[#888888] absolute left-3 top-2.5" />
+              <Search className="w-4 h-4 text-[#8791A3] dark:text-[#75819A] absolute left-3 top-2.5" />
               <input
                 type="text"
                 value={search}
@@ -322,7 +322,7 @@ export function AdminTicketsView({
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
+                    <tr className="border-b border-[#E4E8F0] dark:border-[#293650] bg-[#F0F2FA] dark:bg-[#1B2740] text-[#596579] dark:text-[#A7B1C5]">
                       <th className="py-3 px-4 font-semibold">Subject / Category</th>
                       <th className="py-3 px-4 font-semibold">Customer</th>
                       <th className="py-3 px-4 font-semibold">Priority</th>
@@ -332,14 +332,14 @@ export function AdminTicketsView({
                       <th className="py-3 px-4 font-semibold text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#EFEFEF]">
+                  <tbody className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
                     {filteredTickets.map((t) => (
-                      <tr key={t.id} className="hover:bg-[#F7F7F7]/70 transition-colors">
+                      <tr key={t.id} className="hover:bg-[#F0F2FA]/70 dark:hover:bg-[#1B2740]/70 transition-colors">
                         <td className="py-3 px-4">
-                          <div className="font-semibold text-[#111111]">{t.subject}</div>
-                          <div className="text-[11px] font-mono text-[#666666]">{t.category}</div>
+                          <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">{t.subject}</div>
+                          <div className="text-[11px] font-mono text-[#596579] dark:text-[#A7B1C5]">{t.category}</div>
                         </td>
-                        <td className="py-3 px-4 font-mono text-[#111111]">{t.userEmail}</td>
+                        <td className="py-3 px-4 font-mono text-[#172033] dark:text-[#F8FAFC]">{t.userEmail}</td>
                         <td className="py-3 px-4">
                           <MpBadge
                             tone={
@@ -362,10 +362,10 @@ export function AdminTicketsView({
                             {t.status}
                           </MpBadge>
                         </td>
-                        <td className="py-3 px-4 font-mono text-[#666666]">
+                        <td className="py-3 px-4 font-mono text-[#596579] dark:text-[#A7B1C5]">
                           {t.assignedAdminEmail || 'Unassigned'}
                         </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums text-[#666666] whitespace-nowrap">
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-[#596579] dark:text-[#A7B1C5] whitespace-nowrap">
                           {formatDateTime(timestampToMillis(t.updatedAt))}
                         </td>
                         <td className="py-3 px-4 text-right">
@@ -392,7 +392,7 @@ export function AdminTicketsView({
           description="Messages submitted from the public Contact page are listed here."
         />
       ) : (
-        <MpCard className="divide-y divide-[#EFEFEF]">
+        <MpCard className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
           {inquiries.map((inq) => (
             <div
               key={inq.id}
@@ -400,13 +400,13 @@ export function AdminTicketsView({
             >
               <div className="space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-sm text-[#111111]">{inq.subject}</span>
+                  <span className="font-semibold text-sm text-[#172033] dark:text-[#F8FAFC]">{inq.subject}</span>
                   <MpBadge tone={inq.status === 'new' ? 'black' : 'soft'}>{inq.status}</MpBadge>
                 </div>
-                <div className="font-mono text-[#666666]">
+                <div className="font-mono text-[#596579] dark:text-[#A7B1C5]">
                   {inq.name} &lt;{inq.email}&gt; · {formatDateTime(timestampToMillis(inq.createdAt))}
                 </div>
-                <p className="text-[#111111] leading-relaxed max-w-3xl">{inq.message}</p>
+                <p className="text-[#172033] dark:text-[#F8FAFC] leading-relaxed max-w-3xl">{inq.message}</p>
               </div>
               <MpButton
                 variant="secondary"
@@ -434,9 +434,9 @@ export function AdminTicketsView({
       >
         {activeTicket && (
           <div className="p-6 space-y-5 text-xs">
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650]">
               <label className="space-y-1">
-                <span className="text-[#666666] block font-medium">Status</span>
+                <span className="text-[#596579] dark:text-[#A7B1C5] block font-medium">Status</span>
                 <select
                   value={activeTicket.status}
                   onChange={(e) =>
@@ -455,7 +455,7 @@ export function AdminTicketsView({
               </label>
 
               <label className="space-y-1">
-                <span className="text-[#666666] block font-medium">Priority</span>
+                <span className="text-[#596579] dark:text-[#A7B1C5] block font-medium">Priority</span>
                 <select
                   value={activeTicket.priority}
                   onChange={(e) =>
@@ -473,7 +473,7 @@ export function AdminTicketsView({
               </label>
 
               <label className="space-y-1">
-                <span className="text-[#666666] block font-medium">Assigned Staff</span>
+                <span className="text-[#596579] dark:text-[#A7B1C5] block font-medium">Assigned Staff</span>
                 <select
                   value={activeTicket.assignedAdminUid || ''}
                   onChange={(e) => {
@@ -495,47 +495,43 @@ export function AdminTicketsView({
               </label>
             </div>
 
-            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-1.5">
-              <div className="text-[#666666] font-semibold">Original Customer Description</div>
-              <p className="text-[#111111] whitespace-pre-wrap leading-relaxed">
+            <div className="p-4 rounded-xl bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650] space-y-1.5">
+              <div className="text-[#596579] dark:text-[#A7B1C5] font-semibold">Original Customer Description</div>
+              <p className="text-[#172033] dark:text-[#F8FAFC] whitespace-pre-wrap leading-relaxed">
                 {activeTicket.description}
               </p>
             </div>
 
             <div className="space-y-3">
-              <div className="font-semibold text-[#111111]">
+              <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
                 Conversation & Internal Notes ({replies.length})
               </div>
               {loadingReplies ? (
-                <div className="text-[#888888]">Loading thread...</div>
+                <div className="text-[#8791A3] dark:text-[#75819A]">Loading thread...</div>
               ) : replies.length === 0 ? (
-                <div className="text-[#888888]">No replies yet.</div>
+                <div className="text-[#8791A3] dark:text-[#75819A]">No replies yet.</div>
               ) : (
                 replies.map((rep) => (
                   <div
                     key={rep.id}
                     className={`p-3.5 rounded-xl border space-y-1 ${
                       rep.isInternal
-                        ? 'bg-[#F7F7F7] border-black border-dashed text-[#111111]'
+                        ? 'bg-amber-500/10 border-amber-500/35 border-dashed text-[#172033] dark:text-[#F8FAFC]'
                         : rep.authorRole === 'customer'
-                          ? 'bg-white border-[#E5E5E5] text-[#111111]'
-                          : 'bg-[#111111] border-[#111111] text-white'
+                          ? 'bg-white dark:bg-[#10182B] border-[#E4E8F0] dark:border-[#293650] text-[#172033] dark:text-[#F8FAFC]'
+                          : 'bg-[#7C3AED]/10 dark:bg-[#8B5CF6]/15 border-[#7C3AED]/30 dark:border-[#8B5CF6]/35 text-[#172033] dark:text-[#F8FAFC]'
                     }`}
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="font-semibold">
                         {rep.authorName} ({rep.authorEmail})
                         {rep.isInternal && (
-                          <span className="ml-2 font-mono text-[11px] opacity-80">[Internal Note]</span>
+                          <span className="ml-2 font-mono text-[11px] text-amber-600 dark:text-amber-400">
+                            [Internal Note]
+                          </span>
                         )}
                       </span>
-                      <span
-                        className={`font-mono ${
-                          rep.isInternal || rep.authorRole === 'customer'
-                            ? 'text-[#888888]'
-                            : 'text-[#AAAAAA]'
-                        }`}
-                      >
+                      <span className="font-mono text-[#8791A3] dark:text-[#75819A]">
                         {formatDateTime(timestampToMillis(rep.createdAt))}
                       </span>
                     </div>
@@ -545,14 +541,14 @@ export function AdminTicketsView({
               )}
             </div>
 
-            <form onSubmit={handleSendReply} className="space-y-3 pt-3 border-t border-[#E5E5E5]">
+            <form onSubmit={handleSendReply} className="space-y-3 pt-3 border-t border-[#E4E8F0] dark:border-[#293650]">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <label className="flex items-center gap-2 cursor-pointer text-[#111111] font-medium">
+                <label className="flex items-center gap-2 cursor-pointer text-[#172033] dark:text-[#F8FAFC] font-medium">
                   <input
                     type="checkbox"
                     checked={isInternalNote}
                     onChange={(e) => setIsInternalNote(e.target.checked)}
-                    className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                    className="h-4 w-4 rounded border-[#E4E8F0] dark:border-[#293650] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                   />
                   <span>Internal Admin Note (hidden from customer)</span>
                 </label>
@@ -766,8 +762,8 @@ export function AdminCouponsView({
         {/* Create Coupon */}
         <MpCard className="lg:col-span-2 p-5 space-y-4">
           <div className="flex items-center gap-2">
-            <Tag className="w-4 h-4 text-[#111111]" />
-            <h3 className="text-sm font-semibold text-[#111111]">Create Discount Coupon</h3>
+            <Tag className="w-4 h-4 text-[#172033] dark:text-[#F8FAFC]" />
+            <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">Create Discount Coupon</h3>
           </div>
           <form onSubmit={handleCreateCoupon} className="space-y-3 text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -799,7 +795,7 @@ export function AdminCouponsView({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <label className="space-y-1">
-                <span className="text-[#666666] block">Min Purchase (INR)</span>
+                <span className="text-[#596579] dark:text-[#A7B1C5] block">Min Purchase (INR)</span>
                 <input
                   type="number"
                   min={0}
@@ -809,7 +805,7 @@ export function AdminCouponsView({
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-[#666666] block">Max Redemptions</span>
+                <span className="text-[#596579] dark:text-[#A7B1C5] block">Max Redemptions</span>
                 <input
                   type="number"
                   min={1}
@@ -819,7 +815,7 @@ export function AdminCouponsView({
                 />
               </label>
               <label className="space-y-1">
-                <span className="text-[#666666] block">Expiry Date</span>
+                <span className="text-[#596579] dark:text-[#A7B1C5] block">Expiry Date</span>
                 <input
                   type="date"
                   required
@@ -832,10 +828,10 @@ export function AdminCouponsView({
 
             {plans.length > 0 && (
               <div className="space-y-1.5">
-                <span className="text-[#666666] block">
+                <span className="text-[#596579] dark:text-[#A7B1C5] block">
                   Applicable Plans (leave empty for all paid plans)
                 </span>
-                <div className="flex flex-wrap gap-3 p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
+                <div className="flex flex-wrap gap-3 p-3 rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650]">
                   {plans.map((p) => (
                     <label key={p.id} className="flex items-center gap-1.5 cursor-pointer">
                       <input
@@ -846,9 +842,9 @@ export function AdminCouponsView({
                             e.target.checked ? [...prev, p.id] : prev.filter((id) => id !== p.id)
                           )
                         }
-                        className="h-3.5 w-3.5 rounded border-[#CCCCCC] accent-black"
+                        className="h-3.5 w-3.5 rounded border-[#E4E8F0] dark:border-[#293650] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                       />
-                      <span className="text-[#111111]">{p.name}</span>
+                      <span className="text-[#172033] dark:text-[#F8FAFC]">{p.name}</span>
                     </label>
                   ))}
                 </div>
@@ -866,7 +862,7 @@ export function AdminCouponsView({
 
         {/* Backend Coupon Validation Probe */}
         <MpCard className="p-5 space-y-4">
-          <h3 className="text-sm font-semibold text-[#111111]">Test Backend Coupon Validation</h3>
+          <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">Test Backend Coupon Validation</h3>
           <form onSubmit={handleValidateTest} className="space-y-3 text-xs">
             <input
               type="text"
@@ -898,7 +894,7 @@ export function AdminCouponsView({
               Validate via /api/coupons/validate
             </MpButton>
             {testOutcome && (
-              <div className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] font-mono text-[#111111]">
+              <div className="p-3 rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650] font-mono text-[#172033] dark:text-[#F8FAFC]">
                 {testOutcome}
               </div>
             )}
@@ -908,18 +904,18 @@ export function AdminCouponsView({
 
       {/* Coupons Table */}
       <MpCard className="overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#E5E5E5]">
-          <h3 className="text-sm font-semibold text-[#111111]">
+        <div className="px-5 py-4 border-b border-[#E4E8F0] dark:border-[#293650]">
+          <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
             Active & Archived Coupons ({coupons.length})
           </h3>
         </div>
         {coupons.length === 0 ? (
-          <div className="p-6 text-xs text-[#888888]">No promotional coupons created yet.</div>
+          <div className="p-6 text-xs text-[#8791A3] dark:text-[#75819A]">No promotional coupons created yet.</div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
+                <tr className="border-b border-[#E4E8F0] dark:border-[#293650] bg-[#F0F2FA] dark:bg-[#1B2740] text-[#596579] dark:text-[#A7B1C5]">
                   <th className="py-3 px-4 font-semibold">Code</th>
                   <th className="py-3 px-4 font-semibold">Discount</th>
                   <th className="py-3 px-4 font-semibold">Redemptions</th>
@@ -928,19 +924,19 @@ export function AdminCouponsView({
                   <th className="py-3 px-4 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#EFEFEF]">
+              <tbody className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
                 {coupons.map((c) => (
-                  <tr key={c.id} className="hover:bg-[#F7F7F7]/70 transition-colors">
-                    <td className="py-3 px-4 font-mono font-semibold text-[#111111]">{c.code}</td>
-                    <td className="py-3 px-4 font-mono text-[#111111]">
+                  <tr key={c.id} className="hover:bg-[#F0F2FA]/70 dark:hover:bg-[#1B2740]/70 transition-colors">
+                    <td className="py-3 px-4 font-mono font-semibold text-[#172033] dark:text-[#F8FAFC]">{c.code}</td>
+                    <td className="py-3 px-4 font-mono text-[#172033] dark:text-[#F8FAFC]">
                       {c.discountType === 'percentage'
                         ? `${c.discountValue}% off`
                         : `${formatInr(c.discountValue)} off`}
                     </td>
-                    <td className="py-3 px-4 font-mono tabular-nums text-[#666666]">
+                    <td className="py-3 px-4 font-mono tabular-nums text-[#596579] dark:text-[#A7B1C5]">
                       {c.redemptionCount} / {c.maxRedemptions}
                     </td>
-                    <td className="py-3 px-4 font-mono text-[#666666]">
+                    <td className="py-3 px-4 font-mono text-[#596579] dark:text-[#A7B1C5]">
                       {c.expiresAt ? c.expiresAt.slice(0, 10) : '—'}
                     </td>
                     <td className="py-3 px-4">
@@ -977,19 +973,19 @@ export function AdminCouponsView({
 
       {redemptions.length > 0 && (
         <MpCard className="overflow-hidden">
-          <div className="px-5 py-4 border-b border-[#E5E5E5]">
-            <h3 className="text-sm font-semibold text-[#111111]">
+          <div className="px-5 py-4 border-b border-[#E4E8F0] dark:border-[#293650]">
+            <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
               Redemption History ({redemptions.length})
             </h3>
           </div>
-          <div className="divide-y divide-[#EFEFEF] text-xs">
+          <div className="divide-y divide-[#E4E8F0] dark:divide-[#293650] text-xs">
             {redemptions.map((r) => (
               <div key={r.id} className="px-5 py-3 flex items-center justify-between gap-2">
                 <div>
-                  <span className="font-mono font-semibold text-[#111111]">{r.code}</span> ·{' '}
-                  <span className="font-mono text-[#666666]">{r.userEmail}</span>
+                  <span className="font-mono font-semibold text-[#172033] dark:text-[#F8FAFC]">{r.code}</span> ·{' '}
+                  <span className="font-mono text-[#596579] dark:text-[#A7B1C5]">{r.userEmail}</span>
                 </div>
-                <div className="font-mono text-[#666666]">
+                <div className="font-mono text-[#596579] dark:text-[#A7B1C5]">
                   Saved {formatInr(r.discountAppliedInr)} · {formatDateTime(timestampToMillis(r.createdAt))}
                 </div>
               </div>
@@ -1141,8 +1137,8 @@ export function AdminAnnouncementsView({
     <div className="space-y-6">
       <MpCard className="p-5 space-y-4">
         <div className="flex items-center gap-2">
-          <Megaphone className="w-4 h-4 text-[#111111]" />
-          <h3 className="text-sm font-semibold text-[#111111]">Publish Platform Announcement</h3>
+          <Megaphone className="w-4 h-4 text-[#172033] dark:text-[#F8FAFC]" />
+          <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">Publish Platform Announcement</h3>
         </div>
         <form onSubmit={handlePublish} className="space-y-3 text-xs">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1176,7 +1172,7 @@ export function AdminAnnouncementsView({
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <label className="space-y-1">
-              <span className="text-[#666666] block">Audience Target</span>
+              <span className="text-[#596579] dark:text-[#A7B1C5] block">Audience Target</span>
               <select
                 value={targetType}
                 onChange={(e) => setTargetType(e.target.value as AnnouncementRecord['targetType'])}
@@ -1188,7 +1184,7 @@ export function AdminAnnouncementsView({
               </select>
             </label>
             <label className="space-y-1">
-              <span className="text-[#666666] block">Initial Status</span>
+              <span className="text-[#596579] dark:text-[#A7B1C5] block">Initial Status</span>
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value as AnnouncementRecord['status'])}
@@ -1199,7 +1195,7 @@ export function AdminAnnouncementsView({
               </select>
             </label>
             <label className="space-y-1">
-              <span className="text-[#666666] block">Auto-Expire Date (optional)</span>
+              <span className="text-[#596579] dark:text-[#A7B1C5] block">Auto-Expire Date (optional)</span>
               <input
                 type="date"
                 value={expiresAt}
@@ -1210,7 +1206,7 @@ export function AdminAnnouncementsView({
           </div>
 
           {targetType === 'plans' && (
-            <div className="flex flex-wrap gap-3 p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
+            <div className="flex flex-wrap gap-3 p-3 rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650]">
               {plans.map((p) => (
                 <label key={p.id} className="flex items-center gap-1.5 cursor-pointer">
                   <input
@@ -1221,16 +1217,16 @@ export function AdminAnnouncementsView({
                         e.target.checked ? [...prev, p.id] : prev.filter((id) => id !== p.id)
                       )
                     }
-                    className="h-3.5 w-3.5 rounded border-[#CCCCCC] accent-black"
+                    className="h-3.5 w-3.5 rounded border-[#E4E8F0] dark:border-[#293650] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                   />
-                  <span className="text-[#111111]">{p.name}</span>
+                  <span className="text-[#172033] dark:text-[#F8FAFC]">{p.name}</span>
                 </label>
               ))}
             </div>
           )}
 
           {targetType === 'users' && (
-            <div className="max-h-32 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
+            <div className="max-h-32 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 p-3 rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650]">
               {users.map((u) => (
                 <label key={u.uid} className="flex items-center gap-1.5 cursor-pointer truncate">
                   <input
@@ -1241,9 +1237,9 @@ export function AdminAnnouncementsView({
                         e.target.checked ? [...prev, u.uid] : prev.filter((id) => id !== u.uid)
                       )
                     }
-                    className="h-3.5 w-3.5 rounded border-[#CCCCCC] accent-black"
+                    className="h-3.5 w-3.5 rounded border-[#E4E8F0] dark:border-[#293650] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                   />
-                  <span className="font-mono text-[#111111] truncate">{u.email}</span>
+                  <span className="font-mono text-[#172033] dark:text-[#F8FAFC] truncate">{u.email}</span>
                 </label>
               ))}
             </div>
@@ -1258,20 +1254,20 @@ export function AdminAnnouncementsView({
       </MpCard>
 
       <MpCard className="overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#E5E5E5]">
-          <h3 className="text-sm font-semibold text-[#111111]">
+        <div className="px-5 py-4 border-b border-[#E4E8F0] dark:border-[#293650]">
+          <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
             Announcements ({announcements.length})
           </h3>
         </div>
         {announcements.length === 0 ? (
-          <div className="p-6 text-xs text-[#888888]">No announcements published yet.</div>
+          <div className="p-6 text-xs text-[#8791A3] dark:text-[#75819A]">No announcements published yet.</div>
         ) : (
-          <div className="divide-y divide-[#EFEFEF] text-xs">
+          <div className="divide-y divide-[#E4E8F0] dark:divide-[#293650] text-xs">
             {announcements.map((a) => (
               <div key={a.id} className="p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4">
                 <div className="space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold text-[#111111]">{a.title}</span>
+                    <span className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">{a.title}</span>
                     <MpBadge tone={a.severity === 'critical' ? 'black' : 'soft'}>
                       {a.severity}
                     </MpBadge>
@@ -1279,8 +1275,8 @@ export function AdminAnnouncementsView({
                       {a.status}
                     </MpBadge>
                   </div>
-                  <p className="text-[#111111] leading-relaxed">{a.message}</p>
-                  <div className="font-mono text-[#888888]">
+                  <p className="text-[#172033] dark:text-[#F8FAFC] leading-relaxed">{a.message}</p>
+                  <div className="font-mono text-[#8791A3] dark:text-[#75819A]">
                     Target: {a.targetType} · By {a.createdByEmail}
                     {a.expiresAt ? ` · Expires ${a.expiresAt.slice(0, 10)}` : ''}
                   </div>

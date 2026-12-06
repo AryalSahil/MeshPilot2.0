@@ -13,6 +13,7 @@ import {
   Link2Off,
   Lock,
   Radar,
+  Receipt,
   Route,
   Settings,
   Signal,
@@ -44,6 +45,7 @@ const ICONS: Record<NavSectionId, React.ComponentType<{ className?: string }>> =
   reports: FileText,
   history: History,
   subscription: CreditCard,
+  billing: Receipt,
   profile: User,
   settings: Settings,
 };
@@ -61,7 +63,7 @@ export function Sidebar({
   const groups: Array<{ key: 'core' | 'tools' | 'system'; heading: string }> = [
     { key: 'core', heading: 'Workspace' },
     { key: 'tools', heading: 'Diagnostic Scanners' },
-    { key: 'system', heading: 'Account & Operations' },
+    { key: 'system', heading: 'Account & Billing' },
   ];
 
   const renderNav = (isMobileDrawer: boolean) => {
@@ -69,12 +71,12 @@ export function Sidebar({
 
     return (
       <div
-        className={`flex flex-col h-full bg-white border-r border-[#E5E5E5] transition-[width] duration-200 ${
+        className={`flex flex-col h-full bg-white dark:bg-[#10182B] border-r border-[#E4E8F0] dark:border-[#293650] transition-[width] duration-200 ${
           isMini ? 'w-[76px]' : 'w-64'
         }`}
       >
         <div
-          className={`h-16 flex items-center justify-between border-b border-[#E5E5E5] shrink-0 ${
+          className={`h-16 flex items-center justify-between border-b border-[#E4E8F0] dark:border-[#293650] shrink-0 ${
             isMini ? 'px-3.5' : 'px-5'
           }`}
         >
@@ -84,17 +86,17 @@ export function Sidebar({
               onSelect('overview');
               onCloseMobile();
             }}
-            className="flex items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black rounded-md cursor-pointer"
+            className="flex items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED] dark:focus-visible:ring-[#8B5CF6] rounded-md cursor-pointer"
           >
-            <div className="w-8 h-8 rounded-lg bg-black border border-[#E5E5E5] overflow-hidden flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-[#10182B] border border-[#293650] overflow-hidden flex items-center justify-center shrink-0">
               <img
                 src="/assets/aistudio/logo-128_8b9eedd3.png"
                 alt="MeshPilot logo"
-                className="w-full h-full object-cover grayscale contrast-125"
+                className="w-full h-full object-cover"
               />
             </div>
             {!isMini && (
-              <span className="text-base font-semibold tracking-tight text-black whitespace-nowrap">
+              <span className="text-base font-bold tracking-tight text-[#172033] dark:text-[#F8FAFC] whitespace-nowrap">
                 MeshPilot
               </span>
             )}
@@ -105,7 +107,7 @@ export function Sidebar({
               type="button"
               onClick={onCloseMobile}
               aria-label="Close navigation menu"
-              className="lg:hidden p-2 text-[#666666] hover:text-black hover:bg-[#F7F7F7] rounded-md cursor-pointer"
+              className="lg:hidden p-2 text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740] rounded-md cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -115,7 +117,7 @@ export function Sidebar({
               onClick={() => setCollapsed((v) => !v)}
               aria-label={isMini ? 'Expand sidebar' : 'Collapse sidebar'}
               title={isMini ? 'Expand sidebar' : 'Collapse sidebar'}
-              className="hidden lg:inline-flex p-1.5 text-[#666666] hover:text-black hover:bg-[#F7F7F7] rounded-md transition-colors cursor-pointer"
+              className="hidden lg:inline-flex p-1.5 text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740] rounded-md transition-colors cursor-pointer"
             >
               {isMini ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
             </button>
@@ -128,7 +130,7 @@ export function Sidebar({
             return (
               <div key={group.key} className="space-y-1">
                 {!isMini && (
-                  <div className="px-3 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-[#888888]">
+                  <div className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-[#8791A3] dark:text-[#75819A]">
                     {group.heading}
                   </div>
                 )}
@@ -150,16 +152,18 @@ export function Sidebar({
                       }}
                       className={`w-full flex items-center ${
                         isMini ? 'justify-center px-2.5' : 'justify-between px-3'
-                      } gap-2 py-2.5 text-sm font-medium rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black ${
+                      } gap-2 py-2.5 text-sm font-medium rounded-lg transition-all duration-150 whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED] dark:focus-visible:ring-[#8B5CF6] ${
                         isActive
-                          ? 'bg-black text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
-                          : 'text-[#666666] hover:text-[#111111] hover:bg-[#F7F7F7]'
+                          ? 'bg-[#7C3AED] dark:bg-[#8B5CF6] text-white shadow-[0_4px_14px_rgba(124,58,237,0.28)]'
+                          : 'text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740]'
                       }`}
                     >
                       <span className="flex items-center gap-3 min-w-0">
                         <Icon
                           className={`w-4 h-4 shrink-0 ${
-                            isActive ? 'text-white' : 'text-[#888888]'
+                            isActive
+                              ? 'text-white'
+                              : 'text-[#8791A3] dark:text-[#75819A]'
                           }`}
                         />
                         {!isMini && <span className="truncate">{item.label}</span>}
@@ -167,7 +171,7 @@ export function Sidebar({
                       {!isMini && isLockedTool && (
                         <Lock
                           className={`w-3.5 h-3.5 shrink-0 ${
-                            isActive ? 'text-white/75' : 'text-[#888888]'
+                            isActive ? 'text-white/80' : 'text-[#8791A3] dark:text-[#75819A]'
                           }`}
                           aria-label="Requires plan upgrade"
                         />
@@ -180,7 +184,35 @@ export function Sidebar({
           })}
         </nav>
 
-        <div className="px-3 py-3.5 border-t border-[#E5E5E5] space-y-2">
+        <div className="px-3 py-3.5 border-t border-[#E4E8F0] dark:border-[#293650] space-y-2.5">
+          {!isMini && entitlement && (
+            <div className="px-3 py-2.5 rounded-xl bg-[#F7F8FC] dark:bg-[#151F35] border border-[#E4E8F0] dark:border-[#293650] space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-[#172033] dark:text-[#F8FAFC] truncate">
+                  {entitlement.plan.name}
+                </span>
+                <span className="font-mono text-[#7C3AED] dark:text-[#38BDF8] tabular-nums">
+                  {entitlement.usage.totalScans}/{entitlement.features.monthlyScanLimit}
+                </span>
+              </div>
+              <div className="h-1.5 rounded-full bg-[#E4E8F0] dark:bg-[#1B2740] overflow-hidden">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-[#7C3AED] to-[#38BDF8] transition-all duration-300"
+                  style={{
+                    width: `${Math.min(
+                      100,
+                      Math.round(
+                        (entitlement.usage.totalScans /
+                          Math.max(1, entitlement.features.monthlyScanLimit)) *
+                          100
+                      )
+                    )}%`,
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
           {onGoPublic && (
             <button
               type="button"
@@ -191,14 +223,11 @@ export function Sidebar({
               }}
               className={`w-full flex items-center ${
                 isMini ? 'justify-center px-2' : 'gap-2 px-3'
-              } py-2 text-xs font-medium text-[#666666] hover:text-black hover:bg-[#F7F7F7] rounded-lg transition-colors cursor-pointer`}
+              } py-2 text-xs font-medium text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740] rounded-lg transition-colors cursor-pointer`}
             >
               <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
               {!isMini && <span>Back to Website</span>}
             </button>
-          )}
-          {!isMini && (
-            <div className="px-3 text-[11px] font-mono text-[#888888]">MeshPilot Core</div>
           )}
         </div>
       </div>
@@ -211,7 +240,7 @@ export function Sidebar({
       {mobileOpen && (
         <div className="fixed inset-0 z-50 lg:hidden flex">
           <div
-            className="fixed inset-0 bg-black/50 backdrop-blur-[2px]"
+            className="fixed inset-0 bg-[#0B1020]/70 backdrop-blur-[2px]"
             onClick={onCloseMobile}
             aria-hidden="true"
           />

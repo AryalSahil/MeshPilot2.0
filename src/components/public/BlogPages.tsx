@@ -50,7 +50,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
       return (
         <code
           key={idx}
-          className="px-1.5 py-0.5 mx-0.5 rounded bg-[#F7F7F7] border border-[#E5E5E5] font-mono text-xs text-black"
+          className="px-1.5 py-0.5 mx-0.5 rounded bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] font-mono text-xs text-[#7C3AED] dark:text-[#38BDF8]"
         >
           {seg.slice(1, -1)}
         </code>
@@ -58,7 +58,7 @@ function renderInlineFormatting(text: string): React.ReactNode[] {
     }
     if (seg.startsWith('**') && seg.endsWith('**') && seg.length > 4) {
       return (
-        <strong key={idx} className="font-semibold text-black">
+        <strong key={idx} className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
           {seg.slice(2, -2)}
         </strong>
       );
@@ -229,9 +229,9 @@ function BlogDetailView({
 
   if (loading) {
     return (
-      <div className="bg-white text-[#111111] py-20">
-        <div className="max-w-4xl mx-auto px-4 flex items-center gap-3 text-sm text-[#666666]">
-          <Loader2 className="w-4 h-4 animate-spin text-black" />
+      <div className="bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] py-20">
+        <div className="max-w-4xl mx-auto px-4 flex items-center gap-3 text-sm text-[#596579] dark:text-[#A7B1C5]">
+          <Loader2 className="w-4 h-4 animate-spin text-[#7C3AED] dark:text-[#8B5CF6]" />
           <span>Loading article...</span>
         </div>
       </div>
@@ -240,10 +240,10 @@ function BlogDetailView({
 
   if (notFound || !post) {
     return (
-      <div className="bg-white text-[#111111] py-20">
+      <div className="bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] py-20">
         <div className="max-w-3xl mx-auto px-4 text-center space-y-5">
-          <h1 className="text-2xl font-bold text-black">Article Not Found</h1>
-          <p className="text-sm text-[#666666]">
+          <h1 className="text-2xl font-bold">Article Not Found</h1>
+          <p className="text-sm text-[#596579] dark:text-[#A7B1C5]">
             The requested article is unavailable, unpublished, or the URL slug changed.
           </p>
           <MpButton variant="primary" size="sm" onClick={() => onNavigate('/blog')}>
@@ -256,13 +256,16 @@ function BlogDetailView({
   }
 
   return (
-    <div ref={pageRef} className="bg-white text-[#111111] py-16 lg:py-24">
+    <div
+      ref={pageRef}
+      className="bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] py-16 lg:py-24"
+    >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
         <div className="space-y-4 max-w-4xl">
           <button
             type="button"
             onClick={() => onNavigate('/blog')}
-            className="inline-flex items-center gap-1.5 text-xs font-mono text-[#666666] hover:text-black cursor-pointer"
+            className="inline-flex items-center gap-1.5 text-xs font-mono text-[#596579] dark:text-[#A7B1C5] hover:text-[#7C3AED] dark:hover:text-[#38BDF8] cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>MeshPilot Blog</span>
@@ -270,14 +273,14 @@ function BlogDetailView({
 
           <div
             data-gsap="hero-stagger"
-            className="flex flex-wrap items-center gap-3 text-xs font-mono text-[#666666]"
+            className="flex flex-wrap items-center gap-3 text-xs font-mono text-[#596579] dark:text-[#A7B1C5]"
           >
             <button
               type="button"
               onClick={() =>
                 onNavigate(`/blog/category/${encodeURIComponent(post.category)}` as PublicRoute)
               }
-              className="text-black hover:underline font-semibold cursor-pointer"
+              className="text-[#7C3AED] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer"
             >
               {post.category}
             </button>
@@ -295,30 +298,29 @@ function BlogDetailView({
 
           <h1
             data-gsap="hero-stagger"
-            className="text-3xl sm:text-4xl font-bold tracking-[-0.025em] text-black leading-tight"
+            className="text-3xl sm:text-4xl font-bold tracking-[-0.025em] leading-tight"
           >
             {post.title}
           </h1>
-          <p data-gsap="hero-stagger" className="text-base text-[#555555] leading-relaxed">
+          <p data-gsap="hero-stagger" className="text-base text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
             {post.excerpt}
           </p>
-          <div data-gsap="hero-stagger" className="text-xs font-mono text-[#888888]">
+          <div data-gsap="hero-stagger" className="text-xs font-mono text-[#8791A3] dark:text-[#75819A]">
             By {post.authorName}
           </div>
         </div>
 
         {post.coverImageUrl && (
-          <div className="max-w-4xl rounded-2xl overflow-hidden border border-[#E5E5E5] bg-[#F7F7F7]">
+          <div className="max-w-4xl rounded-2xl overflow-hidden border border-[#E4E8F0] dark:border-[#293650] bg-[#10182B]">
             <img
               src={post.coverImageUrl}
               alt={post.title}
-              className="w-full max-h-[420px] object-cover grayscale"
+              className="w-full max-h-[420px] object-cover"
             />
           </div>
         )}
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 items-start">
-          {/* Article Body */}
           <MpCard className="lg:col-span-8 space-y-6 rounded-2xl p-6 sm:p-8">
             {parsed.blocks.map((block, idx) => {
               if (block.type === 'heading') {
@@ -326,7 +328,7 @@ function BlogDetailView({
                   <h2
                     key={`${block.id}-${idx}`}
                     id={block.id}
-                    className="text-xl font-bold text-black pt-4 border-t border-[#E5E5E5] first:border-t-0 first:pt-0 scroll-mt-24"
+                    className="text-xl font-bold text-[#172033] dark:text-[#F8FAFC] pt-4 border-t border-[#E4E8F0] dark:border-[#293650] first:border-t-0 first:pt-0 scroll-mt-24"
                   >
                     {block.text}
                   </h2>
@@ -336,7 +338,7 @@ function BlogDetailView({
                 return (
                   <ul
                     key={idx}
-                    className="space-y-2 text-sm text-[#333333] list-disc pl-5 leading-relaxed"
+                    className="space-y-2 text-sm text-[#596579] dark:text-[#A7B1C5] list-disc pl-5 leading-relaxed"
                   >
                     {block.items.map((item, liIdx) => (
                       <li key={liIdx}>{renderInlineFormatting(item)}</li>
@@ -345,30 +347,32 @@ function BlogDetailView({
                 );
               }
               return (
-                <p key={idx} className="text-sm sm:text-base text-[#333333] leading-relaxed">
+                <p
+                  key={idx}
+                  className="text-sm sm:text-base text-[#596579] dark:text-[#A7B1C5] leading-relaxed"
+                >
                   {renderInlineFormatting(block.text)}
                 </p>
               );
             })}
 
             {post.tags.length > 0 && (
-              <div className="pt-4 border-t border-[#E5E5E5] flex flex-wrap items-center gap-3 text-xs font-mono text-[#666666]">
+              <div className="pt-4 border-t border-[#E4E8F0] dark:border-[#293650] flex flex-wrap items-center gap-3 text-xs font-mono text-[#596579] dark:text-[#A7B1C5]">
                 <span>Topics:</span>
                 {post.tags.map((tag, idx) => (
                   <React.Fragment key={tag}>
                     {idx > 0 && <span aria-hidden="true">·</span>}
-                    <span className="text-[#111111]">#{tag}</span>
+                    <span className="text-[#172033] dark:text-[#F8FAFC]">#{tag}</span>
                   </React.Fragment>
                 ))}
               </div>
             )}
           </MpCard>
 
-          {/* Sticky Table of Contents & Scanner CTA */}
           <aside className="lg:col-span-4 space-y-5 lg:sticky lg:top-24">
             {parsed.headings.length > 0 && (
-              <div className="p-5 rounded-2xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-3">
-                <div className="text-xs font-mono uppercase tracking-wider text-[#666666]">
+              <div className="p-5 rounded-2xl bg-white dark:bg-[#151F35] border border-[#E4E8F0] dark:border-[#293650] space-y-3">
+                <div className="text-xs font-mono uppercase tracking-wider text-[#8791A3] dark:text-[#75819A]">
                   In This Article
                 </div>
                 <nav className="space-y-2 text-xs">
@@ -376,7 +380,7 @@ function BlogDetailView({
                     <a
                       key={h.id}
                       href={`#${h.id}`}
-                      className="block text-[#444444] hover:text-black transition-colors"
+                      className="block text-[#596579] dark:text-[#A7B1C5] hover:text-[#7C3AED] dark:hover:text-[#38BDF8] transition-colors"
                     >
                       {h.text}
                     </a>
@@ -385,21 +389,21 @@ function BlogDetailView({
               </div>
             )}
 
-            <div className="p-5 rounded-2xl bg-black text-white space-y-3">
-              <div className="text-xs font-mono text-[#AAAAAA] uppercase tracking-wider">
+            <div className="p-5 rounded-2xl bg-[#10182B] text-white border border-[#293650] space-y-3">
+              <div className="text-xs font-mono text-[#38BDF8] uppercase tracking-wider">
                 MeshPilot Workspace
               </div>
               <h3 className="text-base font-bold text-white">
                 Run These Checks Against Your Domains
               </h3>
-              <p className="text-xs text-[#BBBBBB] leading-relaxed">
+              <p className="text-xs text-[#A7B1C5] leading-relaxed">
                 Inspect live DNS records, TLS certificates, redirect chains, and page load timings
                 inside an authenticated dashboard.
               </p>
               <button
                 type="button"
                 onClick={() => onNavigate('/features')}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-white hover:underline cursor-pointer"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#8B5CF6] hover:text-[#38BDF8] transition-colors cursor-pointer"
               >
                 <span>Explore Platform Diagnostics</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -408,21 +412,27 @@ function BlogDetailView({
           </aside>
         </div>
 
-        {/* Related Posts */}
         {related.length > 0 && (
-          <section data-gsap="fade-up" className="space-y-5 pt-6 border-t border-[#E5E5E5]">
-            <h2 className="text-lg font-bold text-black">Related Articles</h2>
+          <section
+            data-gsap="fade-up"
+            className="space-y-5 pt-6 border-t border-[#E4E8F0] dark:border-[#293650]"
+          >
+            <h2 className="text-lg font-bold">Related Articles</h2>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
               {related.map((item) => (
                 <button
                   key={item.id}
                   type="button"
                   onClick={() => onNavigate(`/blog/${item.slug}` as PublicRoute)}
-                  className="text-left p-5 rounded-xl bg-white border border-[#E5E5E5] hover:border-black transition-colors space-y-2.5 cursor-pointer"
+                  className="text-left p-5 rounded-xl bg-white dark:bg-[#151F35] border border-[#E4E8F0] dark:border-[#293650] hover:border-[#7C3AED] dark:hover:border-[#8B5CF6] transition-colors space-y-2.5 cursor-pointer"
                 >
-                  <div className="text-[11px] font-mono text-[#666666]">{item.category}</div>
-                  <h3 className="text-sm font-semibold text-black leading-snug">{item.title}</h3>
-                  <p className="text-xs text-[#666666] line-clamp-2">{item.excerpt}</p>
+                  <div className="text-[11px] font-mono text-[#7C3AED] dark:text-[#38BDF8]">
+                    {item.category}
+                  </div>
+                  <h3 className="text-sm font-semibold leading-snug">{item.title}</h3>
+                  <p className="text-xs text-[#596579] dark:text-[#A7B1C5] line-clamp-2">
+                    {item.excerpt}
+                  </p>
                 </button>
               ))}
             </div>
@@ -554,33 +564,35 @@ function BlogIndexView({
   };
 
   return (
-    <div ref={pageRef} className="bg-white text-[#111111] py-16 lg:py-24">
+    <div
+      ref={pageRef}
+      className="bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] py-16 lg:py-24"
+    >
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-12">
-        {/* Header */}
         <section className="flex flex-col md:flex-row md:items-end justify-between gap-6">
           <div className="max-w-2xl space-y-3">
             <div
               data-gsap="hero-stagger"
-              className="text-xs font-mono uppercase tracking-[0.14em] text-[#666666]"
+              className="text-xs font-mono uppercase tracking-[0.14em] text-[#7C3AED] dark:text-[#38BDF8]"
             >
               Resources · Editorial
             </div>
             <h1
               data-gsap="hero-stagger"
-              className="text-3xl sm:text-4xl lg:text-[44px] font-bold tracking-[-0.03em] leading-[1.1] text-black"
+              className="text-3xl sm:text-4xl lg:text-[44px] font-bold tracking-[-0.03em] leading-[1.1]"
             >
               MeshPilot Engineering &amp; Security Blog
             </h1>
             <p
               data-gsap="hero-stagger"
-              className="text-sm sm:text-base text-[#666666] leading-relaxed"
+              className="text-sm sm:text-base text-[#596579] dark:text-[#A7B1C5] leading-relaxed"
             >
               Practical field guides on DNS diagnostics, TLS certificates, HTTP status hygiene, and
               network latency analysis.
             </p>
           </div>
           <div data-gsap="hero-stagger" className="relative w-full md:w-72 shrink-0">
-            <Search className="w-4 h-4 text-[#888888] absolute left-3 top-3" />
+            <Search className="w-4 h-4 text-[#8791A3] dark:text-[#75819A] absolute left-3 top-3" />
             <input
               type="text"
               value={search}
@@ -594,22 +606,21 @@ function BlogIndexView({
           </div>
         </section>
 
-        {/* Featured Post */}
         {featured && !selectedCategory && !search.trim() && (
           <section
             data-gsap="fade-up"
-            className="rounded-2xl bg-[#111111] text-white border border-black p-6 sm:p-8 flex flex-col lg:flex-row gap-6 items-start justify-between"
+            className="rounded-2xl bg-[#10182B] text-white border border-[#293650] p-6 sm:p-8 flex flex-col lg:flex-row gap-6 items-start justify-between shadow-[0_20px_50px_rgba(11,16,32,0.22)]"
           >
             <div className="space-y-3 max-w-3xl">
-              <div className="inline-flex items-center gap-2 text-xs font-mono text-[#CCCCCC]">
-                <Sparkles className="w-3.5 h-3.5 text-white" />
+              <div className="inline-flex items-center gap-2 text-xs font-mono text-[#38BDF8]">
+                <Sparkles className="w-3.5 h-3.5 text-[#8B5CF6]" />
                 <span>Featured · {featured.category}</span>
               </div>
               <h2 className="text-2xl sm:text-3xl font-bold text-white leading-snug">
                 {featured.title}
               </h2>
-              <p className="text-sm text-[#CCCCCC] leading-relaxed">{featured.excerpt}</p>
-              <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-[#999999]">
+              <p className="text-sm text-[#A7B1C5] leading-relaxed">{featured.excerpt}</p>
+              <div className="flex flex-wrap items-center gap-3 text-xs font-mono text-[#75819A]">
                 <span>{featured.authorName}</span>
                 <span>·</span>
                 <span>{formatDateLabel(featured.publishedAt || featured.createdAt)}</span>
@@ -618,7 +629,7 @@ function BlogIndexView({
               </div>
             </div>
             <MpButton
-              variant="inverted"
+              variant="primary"
               size="sm"
               onClick={() => onNavigate(`/blog/${featured.slug}` as PublicRoute)}
             >
@@ -628,16 +639,15 @@ function BlogIndexView({
           </section>
         )}
 
-        {/* Category Filter Tabs */}
-        <section className="border-b border-[#E5E5E5] pb-3 overflow-x-auto">
+        <section className="border-b border-[#E4E8F0] dark:border-[#293650] pb-3 overflow-x-auto">
           <div className="flex items-center gap-2 min-w-max">
             <button
               type="button"
               onClick={() => handleCategorySelect('')}
               className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 !selectedCategory
-                  ? 'bg-black text-white'
-                  : 'text-[#666666] hover:text-black hover:bg-[#F7F7F7]'
+                  ? 'bg-[#7C3AED] dark:bg-[#8B5CF6] text-white'
+                  : 'text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#151F35]'
               }`}
             >
               All Topics
@@ -651,8 +661,8 @@ function BlogIndexView({
                   onClick={() => handleCategorySelect(cat)}
                   className={`px-3.5 py-1.5 text-xs font-medium rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     active
-                      ? 'bg-black text-white'
-                      : 'text-[#666666] hover:text-black hover:bg-[#F7F7F7]'
+                      ? 'bg-[#7C3AED] dark:bg-[#8B5CF6] text-white'
+                      : 'text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#151F35]'
                   }`}
                 >
                   {cat}
@@ -662,7 +672,6 @@ function BlogIndexView({
           </div>
         </section>
 
-        {/* Article Grid */}
         {loading ? (
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {Array.from({ length: 3 }).map((_, idx) => (
@@ -670,10 +679,10 @@ function BlogIndexView({
             ))}
           </div>
         ) : posts.length === 0 ? (
-          <div className="rounded-2xl bg-[#F7F7F7] border border-[#E5E5E5] p-10 text-center space-y-3">
-            <BookOpen className="w-8 h-8 text-[#888888] mx-auto" />
-            <h2 className="text-base font-semibold text-black">No Matching Articles</h2>
-            <p className="text-xs text-[#666666]">
+          <div className="rounded-2xl bg-white dark:bg-[#151F35] border border-[#E4E8F0] dark:border-[#293650] p-10 text-center space-y-3">
+            <BookOpen className="w-8 h-8 text-[#8791A3] dark:text-[#75819A] mx-auto" />
+            <h2 className="text-base font-semibold">No Matching Articles</h2>
+            <p className="text-xs text-[#596579] dark:text-[#A7B1C5]">
               Try clearing your search filter or switching to another topic category.
             </p>
             <MpButton
@@ -697,23 +706,25 @@ function BlogIndexView({
               >
                 <div className="space-y-3">
                   <div className="flex items-center justify-between gap-2 text-[11px] font-mono">
-                    <MpBadge tone="soft">{post.category}</MpBadge>
-                    <span className="text-[#888888] tabular-nums">{post.readMinutes} min</span>
+                    <MpBadge tone="accent">{post.category}</MpBadge>
+                    <span className="text-[#8791A3] dark:text-[#75819A] tabular-nums">
+                      {post.readMinutes} min
+                    </span>
                   </div>
-                  <h2 className="text-lg font-bold text-black leading-snug">{post.title}</h2>
-                  <p className="text-xs text-[#666666] leading-relaxed line-clamp-3">
+                  <h2 className="text-lg font-bold leading-snug">{post.title}</h2>
+                  <p className="text-xs text-[#596579] dark:text-[#A7B1C5] leading-relaxed line-clamp-3">
                     {post.excerpt}
                   </p>
                 </div>
 
-                <div className="pt-3 border-t border-[#E5E5E5] flex items-center justify-between gap-3 text-xs">
-                  <span className="font-mono text-[#888888]">
+                <div className="pt-3 border-t border-[#E4E8F0] dark:border-[#293650] flex items-center justify-between gap-3 text-xs">
+                  <span className="font-mono text-[#8791A3] dark:text-[#75819A]">
                     {formatDateLabel(post.publishedAt || post.createdAt)}
                   </span>
                   <button
                     type="button"
                     onClick={() => onNavigate(`/blog/${post.slug}` as PublicRoute)}
-                    className="inline-flex items-center gap-1 font-semibold text-black hover:underline whitespace-nowrap shrink-0 cursor-pointer"
+                    className="inline-flex items-center gap-1 font-semibold text-[#7C3AED] dark:text-[#38BDF8] hover:underline whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <span>Read Article</span>
                     <ArrowRight className="w-3.5 h-3.5" />
@@ -724,7 +735,6 @@ function BlogIndexView({
           </div>
         )}
 
-        {/* Pagination */}
         {totalPages > 1 && (
           <div className="flex items-center justify-center gap-3 text-xs">
             <MpButton
@@ -735,7 +745,7 @@ function BlogIndexView({
             >
               Previous
             </MpButton>
-            <span className="font-mono text-[#666666] tabular-nums">
+            <span className="font-mono text-[#596579] dark:text-[#A7B1C5] tabular-nums">
               Page {page} of {totalPages}
             </span>
             <MpButton
@@ -749,18 +759,17 @@ function BlogIndexView({
           </div>
         )}
 
-        {/* Newsletter Subscription */}
         <section
           data-gsap="fade-up"
-          className="rounded-2xl bg-[#F7F7F7] border border-[#E5E5E5] p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6"
+          className="rounded-2xl bg-white dark:bg-[#151F35] border border-[#E4E8F0] dark:border-[#293650] p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-6"
         >
           <div className="space-y-1.5 max-w-xl">
-            <div className="inline-flex items-center gap-2 text-xs font-mono text-[#666666]">
-              <Mail className="w-3.5 h-3.5 text-black" />
+            <div className="inline-flex items-center gap-2 text-xs font-mono text-[#7C3AED] dark:text-[#38BDF8]">
+              <Mail className="w-3.5 h-3.5" />
               <span>Release Notes &amp; Diagnostics Digest</span>
             </div>
-            <h2 className="text-lg font-bold text-black">Subscribe to MeshPilot Updates</h2>
-            <p className="text-xs text-[#666666] leading-relaxed">
+            <h2 className="text-lg font-bold">Subscribe to MeshPilot Updates</h2>
+            <p className="text-xs text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
               Receive occasional technical notes when we publish new diagnostic guides, security
               checklists, or changelog updates.
             </p>
@@ -797,12 +806,16 @@ function BlogIndexView({
               </MpButton>
             </div>
             {newsletterMessage && (
-              <div className="text-xs text-black font-medium flex items-center gap-1.5">
+              <div className="text-xs text-emerald-700 dark:text-emerald-300 font-medium flex items-center gap-1.5">
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 <span>{newsletterMessage}</span>
               </div>
             )}
-            {newsletterError && <div className="text-xs text-black underline">{newsletterError}</div>}
+            {newsletterError && (
+              <div className="text-xs text-rose-600 dark:text-rose-400 font-medium">
+                {newsletterError}
+              </div>
+            )}
           </form>
         </section>
       </div>

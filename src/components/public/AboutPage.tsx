@@ -73,25 +73,27 @@ export function AboutPage({ user, onNavigate }: AboutPageProps) {
   useGsapReveal(pageRef, []);
 
   return (
-    <div ref={pageRef} className="bg-white text-[#111111] py-16 lg:py-24">
+    <div
+      ref={pageRef}
+      className="bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] py-16 lg:py-24"
+    >
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
-        {/* 1. Hero */}
         <section className="space-y-4">
           <div
             data-gsap="hero-stagger"
-            className="text-xs font-mono uppercase tracking-[0.14em] text-[#666666]"
+            className="text-xs font-mono uppercase tracking-[0.14em] text-[#7C3AED] dark:text-[#38BDF8]"
           >
             About MeshPilot
           </div>
           <h1
             data-gsap="hero-stagger"
-            className="text-3xl sm:text-4xl lg:text-[48px] font-bold tracking-[-0.03em] leading-[1.08] text-black"
+            className="text-3xl sm:text-4xl lg:text-[48px] font-bold tracking-[-0.03em] leading-[1.08]"
           >
             Making Website Visibility Simpler
           </h1>
           <p
             data-gsap="hero-stagger"
-            className="text-base sm:text-lg text-[#666666] leading-relaxed max-w-3xl"
+            className="text-base sm:text-lg text-[#596579] dark:text-[#A7B1C5] leading-relaxed max-w-3xl"
           >
             MeshPilot is a web security diagnostics and infrastructure visibility SaaS platform built
             to unify website health checks, DNS inspection, TLS validation, redirect analysis, and
@@ -99,14 +101,10 @@ export function AboutPage({ user, onNavigate }: AboutPageProps) {
           </p>
         </section>
 
-        {/* 2. Mission & Vision */}
-        <section
-          data-gsap="stagger-group"
-          className="grid grid-cols-1 md:grid-cols-2 gap-6"
-        >
+        <section data-gsap="stagger-group" className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <MpCard data-gsap="stagger-item" className="p-6 sm:p-7 space-y-3 rounded-2xl">
-            <h2 className="text-lg font-bold text-black">Our Mission</h2>
-            <p className="text-sm text-[#555555] leading-relaxed">
+            <h2 className="text-lg font-bold">Our Mission</h2>
+            <p className="text-sm text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
               Give developers, website owners, agencies, and IT operators direct, dependable
               visibility into how their domains resolve, connect, encrypt, and perform without
               juggling scattered utilities.
@@ -114,22 +112,21 @@ export function AboutPage({ user, onNavigate }: AboutPageProps) {
           </MpCard>
 
           <MpCard data-gsap="stagger-item" className="p-6 sm:p-7 space-y-3 rounded-2xl">
-            <h2 className="text-lg font-bold text-black">Our Vision</h2>
-            <p className="text-sm text-[#555555] leading-relaxed">
+            <h2 className="text-lg font-bold">Our Vision</h2>
+            <p className="text-sm text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
               Make disciplined website security hygiene and infrastructure diagnostics accessible,
               auditable, and fast enough to verify on every deployment and domain update.
             </p>
           </MpCard>
         </section>
 
-        {/* 3. What MeshPilot Covers */}
         <section
           data-gsap="fade-up"
-          className="rounded-2xl bg-[#F7F7F7] border border-[#E5E5E5] p-6 sm:p-8 space-y-5"
+          className="rounded-2xl bg-white dark:bg-[#151F35] border border-[#E4E8F0] dark:border-[#293650] p-6 sm:p-8 space-y-5"
         >
           <div className="space-y-2">
-            <h2 className="text-xl font-bold text-black">Eight Integrated Diagnostic Tools</h2>
-            <p className="text-sm text-[#555555] leading-relaxed">
+            <h2 className="text-xl font-bold">Eight Integrated Diagnostic Tools</h2>
+            <p className="text-sm text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
               Confirming a site launch or diagnosing an outage typically forces teams across
               disconnected lookup tools with no unified history. MeshPilot consolidates all eight
               core diagnostics alongside role-based access control and downloadable reports.
@@ -141,26 +138,22 @@ export function AboutPage({ user, onNavigate }: AboutPageProps) {
               return (
                 <div
                   key={item.label}
-                  className="p-3.5 rounded-xl bg-white border border-[#E5E5E5] flex items-center gap-2.5"
+                  className="p-3.5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] flex items-center gap-2.5"
                 >
-                  <Icon className="w-4 h-4 text-black shrink-0" />
-                  <span className="font-medium text-[#111111]">{item.label}</span>
+                  <Icon className="w-4 h-4 text-[#7C3AED] dark:text-[#38BDF8] shrink-0" />
+                  <span className="font-medium">{item.label}</span>
                 </div>
               );
             })}
           </div>
         </section>
 
-        {/* 4. Engineering & Security Pillars */}
         <section className="space-y-6">
-          <h2 data-gsap="fade-up" className="text-xl font-bold text-black">
+          <h2 data-gsap="fade-up" className="text-xl font-bold">
             Our Security &amp; Monitoring Principles
           </h2>
-          <div
-            data-gsap="stagger-group"
-            className="grid grid-cols-1 md:grid-cols-2 gap-5"
-          >
-            {APPROACH_PILLARS.map((item) => {
+          <div data-gsap="stagger-group" className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {APPROACH_PILLARS.map((item, idx) => {
               const Icon = item.icon;
               return (
                 <MpCard
@@ -169,32 +162,39 @@ export function AboutPage({ user, onNavigate }: AboutPageProps) {
                   interactive
                   className="p-6 space-y-3"
                 >
-                  <div className="w-10 h-10 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] flex items-center justify-center">
-                    <Icon className="w-5 h-5 text-black" />
+                  <div className="w-10 h-10 rounded-lg bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] flex items-center justify-center">
+                    <Icon
+                      className={`w-5 h-5 ${
+                        idx % 2 === 0
+                          ? 'text-[#7C3AED] dark:text-[#8B5CF6]'
+                          : 'text-[#0284C7] dark:text-[#38BDF8]'
+                      }`}
+                    />
                   </div>
-                  <h3 className="text-base font-semibold text-black">{item.title}</h3>
-                  <p className="text-sm text-[#666666] leading-relaxed">{item.description}</p>
+                  <h3 className="text-base font-semibold">{item.title}</h3>
+                  <p className="text-sm text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
+                    {item.description}
+                  </p>
                 </MpCard>
               );
             })}
           </div>
         </section>
 
-        {/* 5. CTA Section */}
         <section
           data-gsap="fade-up"
-          className="rounded-2xl bg-black text-white p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-5"
+          className="rounded-2xl bg-[#10182B] text-white border border-[#293650] p-6 sm:p-8 flex flex-col sm:flex-row sm:items-center justify-between gap-5"
         >
           <div className="space-y-1.5">
             <h2 className="text-lg font-bold text-white">Explore MeshPilot in Practice</h2>
-            <p className="text-xs text-[#AAAAAA]">
+            <p className="text-xs text-[#A7B1C5]">
               Review all platform capabilities, check our architecture security controls, or reach
               our team directly.
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
             <MpButton
-              variant="inverted"
+              variant="primary"
               size="sm"
               onClick={() => onNavigate(user ? '/dashboard' : '/register')}
             >
@@ -204,14 +204,14 @@ export function AboutPage({ user, onNavigate }: AboutPageProps) {
             <button
               type="button"
               onClick={() => onNavigate('/features')}
-              className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#1C1C1C] hover:bg-[#2A2A2A] text-white border border-[#333333] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-4 py-2 text-xs font-semibold rounded-lg bg-[#151F35] hover:bg-[#1B2740] text-white border border-[#293650] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Platform Features
             </button>
             <button
               type="button"
               onClick={() => onNavigate('/contact')}
-              className="px-4 py-2 text-xs font-semibold rounded-lg bg-transparent hover:bg-[#1C1C1C] text-[#CCCCCC] hover:text-white border border-[#333333] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-4 py-2 text-xs font-semibold rounded-lg bg-transparent hover:bg-[#151F35] text-[#A7B1C5] hover:text-white border border-[#293650] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               Contact Us
             </button>

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Download,
   Eye,
@@ -31,11 +31,14 @@ import { ScanResultRenderer } from './results/ScanResultRenderer.tsx';
 import {
   MP_INPUT_CLASS,
   MP_SELECT_CLASS,
-  MpBadge,
   MpButton,
   MpCard,
+  MpEmptyState,
   MpModal,
+  MpPagination,
   MpSkeleton,
+  SemanticBadge,
+  type SemanticTone,
 } from './ui/MonochromePrimitives.tsx';
 
 interface ReportsViewProps {
@@ -44,6 +47,18 @@ interface ReportsViewProps {
   entitlement?: EntitlementSnapshot | null;
   onRefreshEntitlement?: () => Promise<void>;
   onNavigateSubscription?: () => void;
+}
+
+const PAGE_SIZE = 12;
+
+function getAssessmentTone(assessment: string): SemanticTone {
+  const lower = assessment.toLowerCase();
+  if (lower.includes('critical') || lower.includes('action required')) return 'critical';
+  if (lower.includes('attention') || lower.includes('warning')) return 'warning';
+  if (lower.includes('healthy') || lower.includes('optimal') || lower.includes('nominal')) {
+    return 'operational';
+  }
+  return 'info';
 }
 
 export function ReportsView({
@@ -58,6 +73,7 @@ export function ReportsView({
   const [formatFilter, setFormatFilter] = useState<'all' | ReportFormat>('all');
   const [selectedCompareIds, setSelectedCompareIds] = useState<string[]>([]);
   const [compareMode, setCompareMode] = useState(false);
+  const [page, setPage] = useState(1);
 
   const [viewingReport, setViewingReport] = useState<ReportRecord | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
@@ -86,6 +102,16 @@ export function ReportsView({
       return true;
     });
   }, [reports, searchQuery, toolFilter, formatFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  useEffect(() => {
+    if (page > totalPages) setPage(1);
+  }, [page, totalPages]);
+
+  const pagedReports = useMemo(() => {
+    const start = (page - 1) * PAGE_SIZE;
+    return filtered.slice(start, start + PAGE_SIZE);
+  }, [filtered, page]);
 
   const compareReportsDiff = useMemo(() => {
     if (selectedCompareIds.length !== 2) return null;
@@ -201,14 +227,17 @@ export function ReportsView({
   return (
     <div className="space-y-6">
       {entitlement && !reportsEnabled && (
-        <MpCard className="p-4 border-black bg-[#F7F7F7] flex flex-wrap items-center justify-between gap-3 text-xs text-[#111111]">
+        <MpCard
+          soft
+          className="p-4 border-[#7C3AED]/30 dark:border-[#8B5CF6]/35 flex flex-wrap items-center justify-between gap-3 text-xs"
+        >
           <div className="flex items-start gap-2.5">
-            <Lock className="w-4 h-4 text-black shrink-0 mt-0.5" />
+            <Lock className="w-4 h-4 text-[#7C3AED] dark:text-[#C4B5FD] shrink-0 mt-0.5" />
             <div>
-              <div className="font-semibold text-black">
-                Reports & Exports Locked on {entitlement.plan.name}
+              <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                Reports &amp; Exports Locked on {entitlement.plan.name}
               </div>
-              <div className="text-[#666666] mt-0.5">
+              <div className="text-[#596579] dark:text-[#A7B1C5] mt-0.5">
                 Upgrade to Starter, Pro, Business, or Agency to generate and download PDF, CSV, and
                 JSON reports.
               </div>
@@ -223,14 +252,14 @@ export function ReportsView({
       )}
 
       {entitlement && reportsEnabled && (
-        <MpCard className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#666666]">
+        <MpCard soft className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#596579] dark:text-[#A7B1C5]">
           <span>
             Monthly Report Quota:{' '}
-            <span className="font-mono text-black font-semibold tabular-nums">
+            <span className="font-mono text-[#172033] dark:text-[#F8FAFC] font-semibold tabular-nums">
               {entitlement.usage.reportsGenerated} / {entitlement.features.reportGenerationLimit}
             </span>
           </span>
-          <span className="font-mono text-[#666666]">
+          <span className="font-mono">
             Formats:{' '}
             {allowedFormats.length > 0
               ? allowedFormats.map((f) => f.toUpperCase()).join(', ')
@@ -243,26 +272,28 @@ export function ReportsView({
       {/* Summary Strip */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MpCard className="p-4">
-          <div className="text-xs text-[#666666]">Saved Reports</div>
-          <div className="mt-1 font-mono text-2xl font-semibold text-black tabular-nums">
+          <div className="text-xs text-[#596579] dark:text-[#A7B1C5]">Saved Reports</div>
+          <div className="mt-1 font-mono text-2xl font-bold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
             {reports.length}
           </div>
         </MpCard>
         <MpCard className="p-4">
-          <div className="text-xs text-[#666666]">PDF Archives</div>
-          <div className="mt-1 font-mono text-2xl font-semibold text-black tabular-nums">
+          <div className="text-xs text-[#596579] dark:text-[#A7B1C5]">PDF Archives</div>
+          <div className="mt-1 font-mono text-2xl font-bold text-[#7C3AED] dark:text-[#C4B5FD] tabular-nums">
             {reports.filter((r) => r.format === 'pdf').length}
           </div>
         </MpCard>
         <MpCard className="p-4">
-          <div className="text-xs text-[#666666]">CSV & JSON Exports</div>
-          <div className="mt-1 font-mono text-2xl font-semibold text-black tabular-nums">
+          <div className="text-xs text-[#596579] dark:text-[#A7B1C5]">CSV &amp; JSON Exports</div>
+          <div className="mt-1 font-mono text-2xl font-bold text-[#0284C7] dark:text-[#38BDF8] tabular-nums">
             {reports.filter((r) => r.format !== 'pdf').length}
           </div>
         </MpCard>
         <MpCard className="p-4">
-          <div className="text-xs text-[#666666]">Action / Attention Items</div>
-          <div className="mt-1 font-mono text-2xl font-semibold text-black tabular-nums">
+          <div className="text-xs text-[#596579] dark:text-[#A7B1C5]">
+            Action / Attention Items
+          </div>
+          <div className="mt-1 font-mono text-2xl font-bold text-amber-600 dark:text-amber-400 tabular-nums">
             {
               reports.filter((r) =>
                 ['Critical Issues Detected', 'Action Required', 'Attention Recommended'].includes(
@@ -278,11 +309,14 @@ export function ReportsView({
       <MpCard className="p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3 flex-1">
           <div className="relative flex-1 min-w-[200px] max-w-xs">
-            <Search className="w-4 h-4 text-[#888888] absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-[#8791A3] dark:text-[#75819A] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search domain, report ID, assessment..."
               className={`${MP_INPUT_CLASS} pl-9 py-2 text-xs`}
             />
@@ -290,7 +324,10 @@ export function ReportsView({
 
           <select
             value={toolFilter}
-            onChange={(e) => setToolFilter(e.target.value as 'all' | ScanToolId)}
+            onChange={(e) => {
+              setToolFilter(e.target.value as 'all' | ScanToolId);
+              setPage(1);
+            }}
             aria-label="Filter reports by tool"
             className={`${MP_SELECT_CLASS} text-xs`}
           >
@@ -304,7 +341,10 @@ export function ReportsView({
 
           <select
             value={formatFilter}
-            onChange={(e) => setFormatFilter(e.target.value as 'all' | ReportFormat)}
+            onChange={(e) => {
+              setFormatFilter(e.target.value as 'all' | ReportFormat);
+              setPage(1);
+            }}
             aria-label="Filter reports by format"
             className={`${MP_SELECT_CLASS} text-xs`}
           >
@@ -316,13 +356,13 @@ export function ReportsView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <div className="flex items-center gap-1.5 bg-[#F7F7F7] border border-[#E5E5E5] rounded-lg px-2.5 py-1.5 text-xs">
-            <span className="text-[#666666]">Retention:</span>
+          <div className="flex items-center gap-1.5 bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] rounded-lg px-2.5 py-1.5 text-xs">
+            <span className="text-[#596579] dark:text-[#A7B1C5]">Retention:</span>
             <select
               value={retentionDays}
               onChange={(e) => setRetentionDays(Number(e.target.value))}
               aria-label="Report retention window"
-              className="bg-transparent text-black font-medium focus:outline-none"
+              className="bg-transparent text-[#172033] dark:text-[#F8FAFC] font-medium focus:outline-none"
             >
               <option value={30}>30d</option>
               <option value={90}>90d</option>
@@ -332,7 +372,7 @@ export function ReportsView({
               type="button"
               onClick={() => void handlePurgeExpired()}
               disabled={purging || reports.length === 0}
-              className="ml-1 text-black hover:underline disabled:opacity-50 font-semibold cursor-pointer"
+              className="ml-1 text-[#7C3AED] dark:text-[#A78BFA] hover:underline disabled:opacity-50 font-semibold cursor-pointer"
             >
               {purging ? 'Purging...' : 'Purge Older'}
             </button>
@@ -371,23 +411,25 @@ export function ReportsView({
       </MpCard>
 
       {actionMsg && (
-        <div className="p-3 rounded-xl bg-[#F7F7F7] border border-[#111111] text-xs text-black font-medium">
+        <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-700 dark:text-emerald-300 font-medium">
           {actionMsg}
         </div>
       )}
       {actionErr && (
-        <div className="p-3 rounded-xl bg-[#F7F7F7] border border-black text-xs text-black font-medium">
+        <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 font-medium">
           {actionErr}
         </div>
       )}
 
       {/* Report Comparison Panel */}
       {compareReportsDiff && (
-        <MpCard className="p-5 border-black space-y-4">
+        <MpCard className="p-5 border-[#7C3AED]/40 dark:border-[#8B5CF6]/45 space-y-4">
           <div className="flex items-center justify-between gap-4">
             <div>
-              <h3 className="text-sm font-semibold text-black">Report Comparison</h3>
-              <p className="text-xs text-[#666666]">
+              <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                Report Comparison
+              </h3>
+              <p className="text-xs text-[#596579] dark:text-[#A7B1C5]">
                 {compareReportsDiff.diff
                   ? compareReportsDiff.diff.summaryNote
                   : 'Cross-tool side-by-side summary'}
@@ -396,7 +438,7 @@ export function ReportsView({
             <button
               type="button"
               onClick={() => setSelectedCompareIds([])}
-              className="p-1.5 text-[#666666] hover:text-black rounded-md cursor-pointer"
+              className="p-1.5 text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] rounded-md cursor-pointer"
               aria-label="Clear report comparison"
             >
               <X className="w-4 h-4" />
@@ -408,11 +450,15 @@ export function ReportsView({
               {compareReportsDiff.diff.fieldChanges.map((fc) => (
                 <div
                   key={fc.field}
-                  className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] space-y-1"
+                  className="p-3 rounded-lg bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] space-y-1"
                 >
-                  <div className="text-[#666666]">{fc.field}</div>
-                  <div className="font-mono text-[11px] text-[#888888]">Prev: {fc.previous}</div>
-                  <div className="font-mono font-semibold text-black">Curr: {fc.current}</div>
+                  <div className="text-[#596579] dark:text-[#A7B1C5]">{fc.field}</div>
+                  <div className="font-mono text-[11px] text-[#8791A3] dark:text-[#75819A]">
+                    Prev: {fc.previous}
+                  </div>
+                  <div className="font-mono font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                    Curr: {fc.current}
+                  </div>
                 </div>
               ))}
             </div>
@@ -423,134 +469,151 @@ export function ReportsView({
       {/* Reports Table */}
       <MpCard className="overflow-hidden">
         {filtered.length === 0 ? (
-          <div className="p-10 text-center space-y-2">
-            <div className="text-sm font-semibold text-black">No Reports Found</div>
-            <p className="text-xs text-[#666666] max-w-md mx-auto">
-              Run any of the eight diagnostic tools and open the Reports tab to generate and save
-              downloadable PDF, CSV, or JSON reports.
-            </p>
-          </div>
+          <MpEmptyState
+            icon={<FileText className="w-5 h-5" />}
+            title="No Reports Found"
+            description="Run any of the eight diagnostic tools and open the Reports tab to generate and save downloadable PDF, CSV, or JSON reports."
+            className="border-0 rounded-none"
+          />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-xs font-medium text-[#666666]">
-                  {compareMode && <th className="py-3 px-4 w-12">Select</th>}
-                  <th className="py-3 px-4">Target</th>
-                  <th className="py-3 px-4">Scanner</th>
-                  <th className="py-3 px-4">Format</th>
-                  <th className="py-3 px-4">Assessment</th>
-                  <th className="py-3 px-4 text-right">Findings</th>
-                  <th className="py-3 px-4 text-right">Generated</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E5E5E5] text-xs">
-                {filtered.map((rep) => {
-                  const ts = timestampToMillis(rep.createdAt);
-                  const isSel = selectedCompareIds.includes(rep.id);
-                  return (
-                    <tr
-                      key={rep.id}
-                      onClick={() =>
-                        compareMode ? toggleCompareId(rep.id) : setViewingReport(rep)
-                      }
-                      className={`cursor-pointer transition-colors ${
-                        isSel ? 'bg-[#EFEFEF]' : 'hover:bg-[#F7F7F7]'
-                      }`}
-                    >
-                      {compareMode && (
-                        <td className="py-3 px-4">
-                          <input
-                            type="checkbox"
-                            checked={isSel}
-                            onChange={() => toggleCompareId(rep.id)}
-                            onClick={(e) => e.stopPropagation()}
-                            aria-label={`Select report ${rep.id}`}
-                            className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E4E8F0] dark:border-[#293650] bg-[#F7F8FC] dark:bg-[#10182B] text-xs font-medium text-[#596579] dark:text-[#A7B1C5]">
+                    {compareMode && <th className="py-3 px-4 w-12">Select</th>}
+                    <th className="py-3 px-4">Target</th>
+                    <th className="py-3 px-4">Scanner</th>
+                    <th className="py-3 px-4">Format</th>
+                    <th className="py-3 px-4">Assessment</th>
+                    <th className="py-3 px-4 text-right">Findings</th>
+                    <th className="py-3 px-4 text-right">Generated</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E4E8F0] dark:divide-[#293650] text-xs">
+                  {pagedReports.map((rep) => {
+                    const ts = timestampToMillis(rep.createdAt);
+                    const isSel = selectedCompareIds.includes(rep.id);
+                    return (
+                      <tr
+                        key={rep.id}
+                        onClick={() =>
+                          compareMode ? toggleCompareId(rep.id) : setViewingReport(rep)
+                        }
+                        className={`cursor-pointer transition-colors ${
+                          isSel
+                            ? 'bg-[#7C3AED]/10 dark:bg-[#8B5CF6]/15'
+                            : 'hover:bg-[#F7F8FC] dark:hover:bg-[#1B2740]/60'
+                        }`}
+                      >
+                        {compareMode && (
+                          <td className="py-3 px-4">
+                            <input
+                              type="checkbox"
+                              checked={isSel}
+                              onChange={() => toggleCompareId(rep.id)}
+                              onClick={(e) => e.stopPropagation()}
+                              aria-label={`Select report ${rep.id}`}
+                              className="h-4 w-4 rounded border-[#CBD5E1] dark:border-[#293650] accent-[#7C3AED]"
+                            />
+                          </td>
+                        )}
+                        <td className="py-3 px-4 font-mono text-[#172033] dark:text-[#F8FAFC] font-medium max-w-[210px] truncate">
+                          {rep.target}
+                        </td>
+                        <td className="py-3 px-4 text-[#596579] dark:text-[#A7B1C5] whitespace-nowrap">
+                          {TOOL_SPECS[rep.tool]?.title ?? rep.tool}
+                        </td>
+                        <td className="py-3 px-4 font-mono uppercase text-[#7C3AED] dark:text-[#38BDF8] font-semibold whitespace-nowrap">
+                          {rep.format}
+                        </td>
+                        <td className="py-3 px-4 whitespace-nowrap">
+                          <SemanticBadge
+                            tone={getAssessmentTone(rep.overallAssessment)}
+                            label={rep.overallAssessment}
+                            showIcon={false}
                           />
                         </td>
-                      )}
-                      <td className="py-3 px-4 font-mono text-black font-medium max-w-[210px] truncate">
-                        {rep.target}
-                      </td>
-                      <td className="py-3 px-4 text-[#444444] whitespace-nowrap">
-                        {TOOL_SPECS[rep.tool]?.title ?? rep.tool}
-                      </td>
-                      <td className="py-3 px-4 font-mono uppercase text-black font-semibold whitespace-nowrap">
-                        {rep.format}
-                      </td>
-                      <td className="py-3 px-4 text-[#444444] whitespace-nowrap">
-                        {rep.overallAssessment}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono text-black tabular-nums">
-                        {rep.findingsCount}
-                      </td>
-                      <td className="py-3 px-4 text-right text-[#666666] tabular-nums whitespace-nowrap">
-                        {ts ? new Date(ts).toLocaleString() : 'Just now'}
-                      </td>
-                      <td
-                        className="py-3 px-4 text-right whitespace-nowrap"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => setViewingReport(rep)}
-                            title="View report details"
-                            aria-label={`View report ${rep.id}`}
-                            className="p-1.5 text-[#666666] hover:text-black rounded-md cursor-pointer"
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                          </button>
-                          {(() => {
-                            const rowDownloadAllowed =
-                              reportsEnabled && allowedFormats.includes(rep.format);
-                            return (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (rowDownloadAllowed) void handleDownload(rep);
-                                }}
-                                disabled={
-                                  !rowDownloadAllowed || busyKey === `${rep.id}_${rep.format}`
-                                }
-                                title={
-                                  rowDownloadAllowed
-                                    ? `Download ${rep.format.toUpperCase()}`
-                                    : `${rep.format.toUpperCase()} export locked on ${entitlement?.plan.name || 'current plan'}`
-                                }
-                                aria-label={`Download report ${rep.id}`}
-                                className="p-1.5 text-black hover:bg-[#EAEAEA] rounded-md disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                              >
-                                {busyKey === `${rep.id}_${rep.format}` ? (
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                                ) : rowDownloadAllowed ? (
-                                  <Download className="w-3.5 h-3.5" />
-                                ) : (
-                                  <Lock className="w-3.5 h-3.5 text-[#888888]" />
-                                )}
-                              </button>
-                            );
-                          })()}
-                          <button
-                            type="button"
-                            onClick={() => void handleDelete(rep.id)}
-                            disabled={busyKey === `del_${rep.id}`}
-                            title="Delete report"
-                            aria-label={`Delete report ${rep.id}`}
-                            className="p-1.5 text-[#888888] hover:text-black rounded-md disabled:opacity-50 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        <td className="py-3 px-4 text-right font-mono text-[#172033] dark:text-[#F8FAFC] tabular-nums">
+                          {rep.findingsCount}
+                        </td>
+                        <td className="py-3 px-4 text-right text-[#596579] dark:text-[#A7B1C5] tabular-nums whitespace-nowrap">
+                          {ts ? new Date(ts).toLocaleString() : 'Just now'}
+                        </td>
+                        <td
+                          className="py-3 px-4 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <div className="inline-flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setViewingReport(rep)}
+                              title="View report details"
+                              aria-label={`View report ${rep.id}`}
+                              className="p-1.5 text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] rounded-md cursor-pointer"
+                            >
+                              <Eye className="w-3.5 h-3.5" />
+                            </button>
+                            {(() => {
+                              const rowDownloadAllowed =
+                                reportsEnabled && allowedFormats.includes(rep.format);
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (rowDownloadAllowed) void handleDownload(rep);
+                                  }}
+                                  disabled={
+                                    !rowDownloadAllowed || busyKey === `${rep.id}_${rep.format}`
+                                  }
+                                  title={
+                                    rowDownloadAllowed
+                                      ? `Download ${rep.format.toUpperCase()}`
+                                      : `${rep.format.toUpperCase()} export locked on ${entitlement?.plan.name || 'current plan'}`
+                                  }
+                                  aria-label={`Download report ${rep.id}`}
+                                  className="p-1.5 text-[#7C3AED] dark:text-[#38BDF8] hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740] rounded-md disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                                >
+                                  {busyKey === `${rep.id}_${rep.format}` ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : rowDownloadAllowed ? (
+                                    <Download className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Lock className="w-3.5 h-3.5 text-[#8791A3] dark:text-[#75819A]" />
+                                  )}
+                                </button>
+                              );
+                            })()}
+                            <button
+                              type="button"
+                              onClick={() => void handleDelete(rep.id)}
+                              disabled={busyKey === `del_${rep.id}`}
+                              title="Delete report"
+                              aria-label={`Delete report ${rep.id}`}
+                              className="p-1.5 text-[#8791A3] dark:text-[#75819A] hover:text-rose-600 dark:hover:text-rose-400 rounded-md disabled:opacity-50 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            {totalPages > 1 && (
+              <div className="px-4 py-3 border-t border-[#E4E8F0] dark:border-[#293650]">
+                <MpPagination
+                  page={page}
+                  totalPages={totalPages}
+                  totalItems={filtered.length}
+                  onPageChange={setPage}
+                />
+              </div>
+            )}
+          </>
         )}
       </MpCard>
 
@@ -572,18 +635,19 @@ export function ReportsView({
       >
         {viewingReport && (
           <div className="p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#E5E5E5]">
-              <div className="text-xs text-[#444444] space-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#E4E8F0] dark:border-[#293650]">
+              <div className="text-xs text-[#596579] dark:text-[#A7B1C5] space-y-1">
                 <div>
                   Assessment:{' '}
-                  <span className="font-semibold text-black">
+                  <span className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
                     {viewingReport.overallAssessment}
                   </span>{' '}
-                  · Ref: <span className="font-mono text-[#666666]">{viewingReport.scanId}</span>
+                  · Ref:{' '}
+                  <span className="font-mono text-[#7C3AED] dark:text-[#38BDF8]">
+                    {viewingReport.scanId}
+                  </span>
                 </div>
-                <div className="text-[#666666]">
-                  {viewingReport.reportData.analysis.executiveSummary}
-                </div>
+                <div>{viewingReport.reportData.analysis.executiveSummary}</div>
               </div>
 
               <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -592,9 +656,7 @@ export function ReportsView({
                   variant="primary"
                   size="xs"
                   disabled={
-                    busyKey !== null ||
-                    !reportsEnabled ||
-                    !allowedFormats.includes('pdf')
+                    busyKey !== null || !reportsEnabled || !allowedFormats.includes('pdf')
                   }
                   title={
                     reportsEnabled && allowedFormats.includes('pdf')
@@ -615,9 +677,7 @@ export function ReportsView({
                   variant="outline"
                   size="xs"
                   disabled={
-                    busyKey !== null ||
-                    !reportsEnabled ||
-                    !allowedFormats.includes('csv')
+                    busyKey !== null || !reportsEnabled || !allowedFormats.includes('csv')
                   }
                   title={
                     reportsEnabled && allowedFormats.includes('csv')
@@ -638,9 +698,7 @@ export function ReportsView({
                   variant="outline"
                   size="xs"
                   disabled={
-                    busyKey !== null ||
-                    !reportsEnabled ||
-                    !allowedFormats.includes('json')
+                    busyKey !== null || !reportsEnabled || !allowedFormats.includes('json')
                   }
                   title={
                     reportsEnabled && allowedFormats.includes('json')
@@ -661,22 +719,35 @@ export function ReportsView({
 
             {viewingReport.reportData.analysis.findings.length > 0 && (
               <div className="space-y-2">
-                <h4 className="text-xs font-semibold text-black">
+                <h4 className="text-xs font-semibold text-[#172033] dark:text-[#F8FAFC]">
                   Documented Findings ({viewingReport.reportData.analysis.findings.length})
                 </h4>
                 <div className="space-y-2">
                   {viewingReport.reportData.analysis.findings.map((f) => (
                     <div
                       key={f.id}
-                      className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] text-xs space-y-1"
+                      className="p-3 rounded-lg bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] text-xs space-y-1"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-black">{f.title}</span>
-                        <MpBadge tone="outline" className="font-mono uppercase text-[10px]">
-                          {f.severity}
-                        </MpBadge>
+                        <span className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                          {f.title}
+                        </span>
+                        <SemanticBadge
+                          tone={
+                            f.severity === 'high'
+                              ? 'critical'
+                              : f.severity === 'medium'
+                              ? 'warning'
+                              : f.severity === 'low'
+                              ? 'info'
+                              : 'neutral'
+                          }
+                          label={f.severity}
+                          showIcon={false}
+                          className="font-mono uppercase text-[10px]"
+                        />
                       </div>
-                      <div className="text-[#666666]">{f.explanation}</div>
+                      <div className="text-[#596579] dark:text-[#A7B1C5]">{f.explanation}</div>
                     </div>
                   ))}
                 </div>

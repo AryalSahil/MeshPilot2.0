@@ -99,22 +99,28 @@ export function SolutionsPage({ user, onNavigate }: SolutionsPageProps) {
   useGsapReveal(pageRef, []);
 
   return (
-    <div ref={pageRef} className="bg-white text-[#111111] py-16 lg:py-24">
+    <div
+      ref={pageRef}
+      className="bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] py-16 lg:py-24"
+    >
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
         <div className="max-w-3xl space-y-4">
           <div
             data-gsap="hero-stagger"
-            className="text-xs font-mono uppercase tracking-[0.14em] text-[#666666]"
+            className="text-xs font-mono uppercase tracking-[0.14em] text-[#7C3AED] dark:text-[#38BDF8]"
           >
             Solutions by Role
           </div>
           <h1
             data-gsap="hero-stagger"
-            className="text-3xl sm:text-4xl lg:text-[48px] font-bold tracking-[-0.03em] leading-[1.08] text-black"
+            className="text-3xl sm:text-4xl lg:text-[48px] font-bold tracking-[-0.03em] leading-[1.08]"
           >
             Tailored Diagnostics for Every Web Operator
           </h1>
-          <p data-gsap="hero-stagger" className="text-base sm:text-lg text-[#666666] leading-relaxed">
+          <p
+            data-gsap="hero-stagger"
+            className="text-base sm:text-lg text-[#596579] dark:text-[#A7B1C5] leading-relaxed"
+          >
             Whether you ship code daily, manage client websites, or harden public servers, MeshPilot
             groups essential network and security telemetry into one coherent workflow.
           </p>
@@ -124,7 +130,7 @@ export function SolutionsPage({ user, onNavigate }: SolutionsPageProps) {
           data-gsap="stagger-group"
           className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6"
         >
-          {SOLUTIONS.map((item) => {
+          {SOLUTIONS.map((item, idx) => {
             const Icon = item.icon;
             return (
               <MpCard
@@ -134,25 +140,33 @@ export function SolutionsPage({ user, onNavigate }: SolutionsPageProps) {
                 className="p-6 sm:p-7 flex flex-col justify-between gap-6"
               >
                 <div className="space-y-4">
-                  <div className="w-11 h-11 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] flex items-center justify-center">
-                    <Icon className="w-5 h-5 text-black" />
+                  <div className="w-11 h-11 rounded-xl bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] flex items-center justify-center">
+                    <Icon
+                      className={`w-5 h-5 ${
+                        idx % 2 === 0
+                          ? 'text-[#7C3AED] dark:text-[#8B5CF6]'
+                          : 'text-[#0284C7] dark:text-[#38BDF8]'
+                      }`}
+                    />
                   </div>
-                  <h2 className="text-xl font-bold tracking-tight text-black">{item.title}</h2>
-                  <p className="text-sm text-[#555555] leading-relaxed">{item.summary}</p>
+                  <h2 className="text-xl font-bold tracking-tight">{item.title}</h2>
+                  <p className="text-sm text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
+                    {item.summary}
+                  </p>
 
                   <div className="space-y-1.5 pt-1">
-                    <div className="text-[11px] font-mono uppercase tracking-wider text-[#888888]">
+                    <div className="text-[11px] font-mono uppercase tracking-wider text-[#8791A3] dark:text-[#75819A]">
                       Recommended Tools
                     </div>
-                    <div className="text-xs font-mono text-[#111111]">
+                    <div className="text-xs font-mono text-[#7C3AED] dark:text-[#38BDF8]">
                       {item.tools.join(' · ')}
                     </div>
                   </div>
 
-                  <ul className="space-y-2 pt-2 border-t border-[#E5E5E5] text-xs text-[#666666]">
+                  <ul className="space-y-2 pt-2 border-t border-[#E4E8F0] dark:border-[#293650] text-xs text-[#596579] dark:text-[#A7B1C5]">
                     {item.outcomes.map((out) => (
                       <li key={out} className="leading-relaxed flex items-start gap-2">
-                        <span className="text-black font-mono">—</span>
+                        <span className="text-[#7C3AED] dark:text-[#8B5CF6] font-mono">—</span>
                         <span>{out}</span>
                       </li>
                     ))}

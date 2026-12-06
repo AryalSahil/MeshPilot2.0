@@ -6,6 +6,7 @@ export type NavSectionId =
   | 'reports'
   | 'history'
   | 'subscription'
+  | 'billing'
   | 'profile'
   | 'settings';
 
@@ -27,7 +28,8 @@ export const SIDEBAR_NAV_ITEMS: NavItem[] = [
   { id: 'loadtime', label: 'Load Time', group: 'tools' },
   { id: 'reports', label: 'Reports', group: 'system' },
   { id: 'history', label: 'Scan History', group: 'system' },
-  { id: 'subscription', label: 'Billing & Plans', group: 'system' },
+  { id: 'subscription', label: 'Subscription', group: 'system' },
+  { id: 'billing', label: 'Billing', group: 'system' },
   { id: 'profile', label: 'Profile', group: 'system' },
   { id: 'settings', label: 'Settings', group: 'system' },
 ];

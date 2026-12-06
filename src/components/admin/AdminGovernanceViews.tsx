@@ -115,8 +115,8 @@ export function AdminMonitoringAlertsView({
       <MpCard className="p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Bell className="w-4 h-4 text-[#111111]" />
-            <h3 className="text-sm font-semibold text-[#111111]">
+            <Bell className="w-4 h-4 text-[#172033] dark:text-[#F8FAFC]" />
+            <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
               Platform Monitoring & Alert Rules
             </h3>
           </div>
@@ -145,15 +145,15 @@ export function AdminMonitoringAlertsView({
             return (
               <label
                 key={item.key}
-                className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] flex items-center justify-between gap-3 cursor-pointer"
+                className="p-3.5 rounded-xl bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650] flex items-center justify-between gap-3 cursor-pointer"
               >
-                <span className="text-[#111111] font-medium">{item.label}</span>
+                <span className="text-[#172033] dark:text-[#F8FAFC] font-medium">{item.label}</span>
                 <input
                   type="checkbox"
                   disabled={!isSuper}
                   checked={Boolean(draft[k])}
                   onChange={(e) => setDraft({ ...draft, [k]: e.target.checked })}
-                  className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                  className="h-4 w-4 rounded border-[#E4E8F0] dark:border-[#293650] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                 />
               </label>
             );
@@ -161,7 +161,7 @@ export function AdminMonitoringAlertsView({
         </div>
 
         <div className="max-w-xs text-xs space-y-1.5">
-          <label className="text-[#111111] font-medium block">
+          <label className="text-[#172033] dark:text-[#F8FAFC] font-medium block">
             TLS Expiry Warning Threshold (Days Before Expiry)
           </label>
           <input
@@ -182,20 +182,20 @@ export function AdminMonitoringAlertsView({
       </MpCard>
 
       <MpCard className="overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#E5E5E5]">
-          <h3 className="text-sm font-semibold text-[#111111]">
+        <div className="px-5 py-4 border-b border-[#E4E8F0] dark:border-[#293650]">
+          <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
             Notification Delivery Logs ({notificationLogs.length})
           </h3>
         </div>
         {notificationLogs.length === 0 ? (
-          <div className="p-6 text-xs text-[#888888]">
+          <div className="p-6 text-xs text-[#8791A3] dark:text-[#75819A]">
             No notification dispatches recorded yet.
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
+                <tr className="border-b border-[#E4E8F0] dark:border-[#293650] bg-[#F0F2FA] dark:bg-[#1B2740] text-[#596579] dark:text-[#A7B1C5]">
                   <th className="py-3 px-4 font-semibold">Timestamp</th>
                   <th className="py-3 px-4 font-semibold">Category</th>
                   <th className="py-3 px-4 font-semibold">Recipient</th>
@@ -203,15 +203,15 @@ export function AdminMonitoringAlertsView({
                   <th className="py-3 px-4 font-semibold">Status</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E5E5E5]">
+              <tbody className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
                 {notificationLogs.map((n) => (
-                  <tr key={n.id} className="hover:bg-[#FAFAFA] transition-colors">
-                    <td className="py-2.5 px-4 font-mono text-[#666666] whitespace-nowrap">
+                  <tr key={n.id} className="hover:bg-[#F0F2FA]/70 dark:hover:bg-[#1B2740]/70 transition-colors">
+                    <td className="py-2.5 px-4 font-mono text-[#596579] dark:text-[#A7B1C5] whitespace-nowrap">
                       {formatDateTime(timestampToMillis(n.createdAt))}
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-[#111111]">{n.category}</td>
-                    <td className="py-2.5 px-4 font-mono text-[#666666]">{n.recipient}</td>
-                    <td className="py-2.5 px-4 text-[#111111]">{n.subject}</td>
+                    <td className="py-2.5 px-4 font-mono text-[#172033] dark:text-[#F8FAFC]">{n.category}</td>
+                    <td className="py-2.5 px-4 font-mono text-[#596579] dark:text-[#A7B1C5]">{n.recipient}</td>
+                    <td className="py-2.5 px-4 text-[#172033] dark:text-[#F8FAFC]">{n.subject}</td>
                     <td className="py-2.5 px-4">
                       <MpBadge tone={n.status === 'sent' ? 'black' : n.status === 'failed' ? 'outline' : 'soft'}>
                         {n.status}
@@ -302,11 +302,11 @@ export function AdminAuditLogsView({
         </div>
       </div>
 
-      <MpCard soft className="p-4 text-xs text-[#666666]">
+      <MpCard soft className="p-4 text-xs text-[#596579] dark:text-[#A7B1C5]">
         {logTab === 'audit' ? (
           <>
             Audit logs are append-only in Firestore (
-            <span className="font-mono text-[#111111]">allow update, delete: if false</span>) to
+            <span className="font-mono text-[#172033] dark:text-[#F8FAFC]">allow update, delete: if false</span>) to
             preserve tamper-evident administrative history.
           </>
         ) : (
@@ -316,7 +316,7 @@ export function AdminAuditLogsView({
 
       <MpCard className="p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-[#888888] absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-[#8791A3] dark:text-[#75819A] absolute left-3 top-2.5" />
           <input
             type="text"
             value={search}
@@ -366,7 +366,7 @@ export function AdminAuditLogsView({
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
                 <thead>
-                  <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
+                  <tr className="border-b border-[#E4E8F0] dark:border-[#293650] bg-[#F0F2FA] dark:bg-[#1B2740] text-[#596579] dark:text-[#A7B1C5]">
                     <th className="py-3 px-4 font-semibold">Timestamp</th>
                     <th className="py-3 px-4 font-semibold">Actor</th>
                     <th className="py-3 px-4 font-semibold">Action</th>
@@ -374,23 +374,23 @@ export function AdminAuditLogsView({
                     <th className="py-3 px-4 font-semibold">Summary</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-[#E5E5E5]">
+                <tbody className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
                   {filtered.map((l) => (
-                    <tr key={l.id} className="hover:bg-[#FAFAFA] transition-colors">
-                      <td className="py-2.5 px-4 font-mono text-[#666666] whitespace-nowrap">
+                    <tr key={l.id} className="hover:bg-[#F0F2FA]/70 dark:hover:bg-[#1B2740]/70 transition-colors">
+                      <td className="py-2.5 px-4 font-mono text-[#596579] dark:text-[#A7B1C5] whitespace-nowrap">
                         {formatDateTime(timestampToMillis(l.createdAt))}
                       </td>
                       <td className="py-2.5 px-4">
-                        <div className="font-mono text-[#111111]">{l.actorEmail}</div>
-                        <div className="text-[11px] text-[#666666]">
+                        <div className="font-mono text-[#172033] dark:text-[#F8FAFC]">{l.actorEmail}</div>
+                        <div className="text-[11px] text-[#596579] dark:text-[#A7B1C5]">
                           {ADMIN_ROLE_LABELS[l.actorRole] || l.actorRole}
                         </div>
                       </td>
-                      <td className="py-2.5 px-4 font-mono font-medium text-[#111111]">{l.action}</td>
-                      <td className="py-2.5 px-4 font-mono text-[#666666]">
+                      <td className="py-2.5 px-4 font-mono font-medium text-[#172033] dark:text-[#F8FAFC]">{l.action}</td>
+                      <td className="py-2.5 px-4 font-mono text-[#596579] dark:text-[#A7B1C5]">
                         {l.targetType}:{l.targetId}
                       </td>
-                      <td className="py-2.5 px-4 text-[#111111] max-w-md">{l.summary}</td>
+                      <td className="py-2.5 px-4 text-[#172033] dark:text-[#F8FAFC] max-w-md">{l.summary}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -408,7 +408,7 @@ export function AdminAuditLogsView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
+                <tr className="border-b border-[#E4E8F0] dark:border-[#293650] bg-[#F0F2FA] dark:bg-[#1B2740] text-[#596579] dark:text-[#A7B1C5]">
                   <th className="py-3 px-4 font-semibold">Timestamp</th>
                   <th className="py-3 px-4 font-semibold">Email</th>
                   <th className="py-3 px-4 font-semibold">Portal / Role</th>
@@ -417,26 +417,26 @@ export function AdminAuditLogsView({
                   <th className="py-3 px-4 font-semibold">Detail / IP</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E5E5E5]">
+              <tbody className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
                 {filteredLoginLogs.map((l) => (
-                  <tr key={l.id} className="hover:bg-[#FAFAFA] transition-colors">
-                    <td className="py-2.5 px-4 font-mono text-[#666666] whitespace-nowrap">
+                  <tr key={l.id} className="hover:bg-[#F0F2FA]/70 dark:hover:bg-[#1B2740]/70 transition-colors">
+                    <td className="py-2.5 px-4 font-mono text-[#596579] dark:text-[#A7B1C5] whitespace-nowrap">
                       {formatDateTime(Date.parse(l.createdAt))}
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-[#111111]">{l.email}</td>
+                    <td className="py-2.5 px-4 font-mono text-[#172033] dark:text-[#F8FAFC]">{l.email}</td>
                     <td className="py-2.5 px-4">
-                      <span className="font-mono font-medium text-[#111111]">{l.portal}</span>{' '}
-                      <span className="text-[#888888]">({l.role})</span>
+                      <span className="font-mono font-medium text-[#172033] dark:text-[#F8FAFC]">{l.portal}</span>{' '}
+                      <span className="text-[#8791A3] dark:text-[#75819A]">({l.role})</span>
                     </td>
-                    <td className="py-2.5 px-4 font-mono text-[#666666]">{l.method}</td>
+                    <td className="py-2.5 px-4 font-mono text-[#596579] dark:text-[#A7B1C5]">{l.method}</td>
                     <td className="py-2.5 px-4">
                       <MpBadge tone={l.outcome === 'success' ? 'black' : 'outline'}>
                         {l.outcome}
                       </MpBadge>
                     </td>
-                    <td className="py-2.5 px-4 text-[#111111]">
+                    <td className="py-2.5 px-4 text-[#172033] dark:text-[#F8FAFC]">
                       <div>{l.reason || '—'}</div>
-                      <div className="font-mono text-[11px] text-[#888888]">{l.ip}</div>
+                      <div className="font-mono text-[11px] text-[#8791A3] dark:text-[#75819A]">{l.ip}</div>
                     </td>
                   </tr>
                 ))}
@@ -527,7 +527,7 @@ export function AdminSystemHealthView({
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-xs text-[#666666]">
+        <div className="text-xs text-[#596579] dark:text-[#A7B1C5]">
           Real-time server diagnostics, memory telemetry, integration readiness, and maintenance switches.
         </div>
         <MpButton
@@ -545,53 +545,53 @@ export function AdminSystemHealthView({
         <>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
             <MpCard className="p-5 space-y-1.5">
-              <div className="flex items-center gap-2 text-[#666666]">
-                <Server className="w-3.5 h-3.5 text-[#111111]" />
+              <div className="flex items-center gap-2 text-[#596579] dark:text-[#A7B1C5]">
+                <Server className="w-3.5 h-3.5 text-[#172033] dark:text-[#F8FAFC]" />
                 <span>Backend Runtime</span>
               </div>
-              <div className="text-base font-semibold text-[#111111]">Healthy ({health.nodeVersion})</div>
-              <div className="font-mono text-[#666666] tabular-nums">
+              <div className="text-base font-semibold text-[#172033] dark:text-[#F8FAFC]">Healthy ({health.nodeVersion})</div>
+              <div className="font-mono text-[#596579] dark:text-[#A7B1C5] tabular-nums">
                 Uptime: {health.uptimeSeconds}s · RSS {health.memoryRssMb} MB
               </div>
             </MpCard>
 
             <MpCard className="p-5 space-y-1.5">
-              <div className="flex items-center gap-2 text-[#666666]">
-                <Activity className="w-3.5 h-3.5 text-[#111111]" />
+              <div className="flex items-center gap-2 text-[#596579] dark:text-[#A7B1C5]">
+                <Activity className="w-3.5 h-3.5 text-[#172033] dark:text-[#F8FAFC]" />
                 <span>Geekflare Engine</span>
               </div>
-              <div className="text-base font-semibold text-[#111111]">
+              <div className="text-base font-semibold text-[#172033] dark:text-[#F8FAFC]">
                 {health.geekflareConfigured ? 'Key Configured' : 'Unconfigured'}
               </div>
-              <div className="text-[#666666]">
+              <div className="text-[#596579] dark:text-[#A7B1C5]">
                 {health.geekflareReachabilityMessage ||
                   `Source: ${health.geekflareSource} (${health.geekflareMaskedKey || 'none'})`}
               </div>
             </MpCard>
 
             <MpCard className="p-5 space-y-1.5">
-              <div className="flex items-center gap-2 text-[#666666]">
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#111111]" />
+              <div className="flex items-center gap-2 text-[#596579] dark:text-[#A7B1C5]">
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#172033] dark:text-[#F8FAFC]" />
                 <span>Report & AI Engines</span>
               </div>
-              <div className="text-base font-semibold text-[#111111]">
+              <div className="text-base font-semibold text-[#172033] dark:text-[#F8FAFC]">
                 Reports: {health.reportEngine.status}
               </div>
-              <div className="font-mono text-[#666666] tabular-nums">
+              <div className="font-mono text-[#596579] dark:text-[#A7B1C5] tabular-nums">
                 Active Jobs: {health.reportEngine.activeJobs} · Gemini:{' '}
                 {health.geminiConfigured ? 'Ready' : 'Off'}
               </div>
             </MpCard>
 
             <MpCard className="p-5 space-y-1.5">
-              <div className="flex items-center gap-2 text-[#666666]">
-                <Wrench className="w-3.5 h-3.5 text-[#111111]" />
+              <div className="flex items-center gap-2 text-[#596579] dark:text-[#A7B1C5]">
+                <Wrench className="w-3.5 h-3.5 text-[#172033] dark:text-[#F8FAFC]" />
                 <span>Maintenance & Gateway</span>
               </div>
-              <div className="text-base font-semibold text-[#111111]">
+              <div className="text-base font-semibold text-[#172033] dark:text-[#F8FAFC]">
                 {health.maintenanceMode ? 'Maintenance Active' : 'Normal Operation'}
               </div>
-              <div className="font-mono text-[#666666]">
+              <div className="font-mono text-[#596579] dark:text-[#A7B1C5]">
                 Razorpay Webhook: {health.razorpayWebhookConfigured ? 'Configured' : 'Unconfigured'}
               </div>
             </MpCard>
@@ -600,8 +600,8 @@ export function AdminSystemHealthView({
           {isSuper && (
             <MpCard className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
               <div className="space-y-1">
-                <div className="text-sm font-semibold text-[#111111]">Platform Maintenance Mode</div>
-                <p className="text-[#666666]">
+                <div className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">Platform Maintenance Mode</div>
+                <p className="text-[#596579] dark:text-[#A7B1C5]">
                   When active, public pages and customer dashboards display the maintenance notice and scan endpoints pause, while administrators retain access to `/admin`.
                 </p>
               </div>
@@ -616,25 +616,25 @@ export function AdminSystemHealthView({
           )}
 
           <MpCard className="overflow-hidden">
-            <div className="px-5 py-4 border-b border-[#E5E5E5]">
-              <h3 className="text-sm font-semibold text-[#111111]">
+            <div className="px-5 py-4 border-b border-[#E4E8F0] dark:border-[#293650]">
+              <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
                 Recent Backend API Errors ({health.recentApiErrors.length})
               </h3>
             </div>
             {health.recentApiErrors.length === 0 ? (
-              <div className="p-6 text-xs text-[#888888]">
+              <div className="p-6 text-xs text-[#8791A3] dark:text-[#75819A]">
                 Zero failed upstream API calls in the active runtime ring buffer.
               </div>
             ) : (
-              <div className="divide-y divide-[#E5E5E5] text-xs">
+              <div className="divide-y divide-[#E4E8F0] dark:divide-[#293650] text-xs">
                 {health.recentApiErrors.map((err) => (
                   <div key={err.id} className="px-5 py-3 flex flex-wrap items-center justify-between gap-2">
                     <div>
-                      <span className="font-mono font-semibold text-[#111111]">{err.endpoint}</span> ·{' '}
-                      <span className="font-mono text-[#666666]">{err.target}</span>
-                      <div className="text-[#666666] mt-0.5">{err.errorMessage || 'Upstream failure'}</div>
+                      <span className="font-mono font-semibold text-[#172033] dark:text-[#F8FAFC]">{err.endpoint}</span> ·{' '}
+                      <span className="font-mono text-[#596579] dark:text-[#A7B1C5]">{err.target}</span>
+                      <div className="text-[#596579] dark:text-[#A7B1C5] mt-0.5">{err.errorMessage || 'Upstream failure'}</div>
                     </div>
-                    <span className="font-mono text-[#888888]">{new Date(err.createdAt).toLocaleString()}</span>
+                    <span className="font-mono text-[#8791A3] dark:text-[#75819A]">{new Date(err.createdAt).toLocaleString()}</span>
                   </div>
                 ))}
               </div>
@@ -853,7 +853,7 @@ export function AdminGlobalSettingsView({
           {tab === 'general' && (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <label className="space-y-1.5">
-                <span className="text-[#111111] font-medium block">Platform Name</span>
+                <span className="text-[#172033] dark:text-[#F8FAFC] font-medium block">Platform Name</span>
                 <input
                   type="text"
                   value={draft.platformName}
@@ -862,7 +862,7 @@ export function AdminGlobalSettingsView({
                 />
               </label>
               <label className="space-y-1.5">
-                <span className="text-[#111111] font-medium block">Support Contact Email</span>
+                <span className="text-[#172033] dark:text-[#F8FAFC] font-medium block">Support Contact Email</span>
                 <input
                   type="email"
                   value={draft.supportEmail}
@@ -871,7 +871,7 @@ export function AdminGlobalSettingsView({
                 />
               </label>
               <label className="space-y-1.5 md:col-span-2">
-                <span className="text-[#111111] font-medium block">Brand Tagline</span>
+                <span className="text-[#172033] dark:text-[#F8FAFC] font-medium block">Brand Tagline</span>
                 <input
                   type="text"
                   value={draft.brandTagline}
@@ -886,7 +886,7 @@ export function AdminGlobalSettingsView({
             <div className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <label className="space-y-1.5">
-                  <span className="text-[#111111] font-medium block">
+                  <span className="text-[#172033] dark:text-[#F8FAFC] font-medium block">
                     Admin Session Timeout (Minutes)
                   </span>
                   <input
@@ -904,7 +904,7 @@ export function AdminGlobalSettingsView({
                   />
                 </label>
                 <label className="space-y-1.5">
-                  <span className="text-[#111111] font-medium block">
+                  <span className="text-[#172033] dark:text-[#F8FAFC] font-medium block">
                     Brute-Force Lockout Threshold (Attempts)
                   </span>
                   <input
@@ -922,23 +922,23 @@ export function AdminGlobalSettingsView({
                   />
                 </label>
               </div>
-              <label className="flex items-center gap-2.5 cursor-pointer text-[#111111]">
+              <label className="flex items-center gap-2.5 cursor-pointer text-[#172033] dark:text-[#F8FAFC]">
                 <input
                   type="checkbox"
                   checked={draft.enforceEmailVerification}
                   onChange={(e) =>
                     setDraft({ ...draft, enforceEmailVerification: e.target.checked })
                   }
-                  className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                  className="h-4 w-4 rounded border-[#E4E8F0] dark:border-[#293650] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                 />
                 <span>Require verified email on admin claims and sensitive actions</span>
               </label>
-              <label className="flex items-center gap-2.5 cursor-pointer text-[#111111]">
+              <label className="flex items-center gap-2.5 cursor-pointer text-[#172033] dark:text-[#F8FAFC]">
                 <input
                   type="checkbox"
                   checked={draft.requireAdmin2FA}
                   onChange={(e) => setDraft({ ...draft, requireAdmin2FA: e.target.checked })}
-                  className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                  className="h-4 w-4 rounded border-[#E4E8F0] dark:border-[#293650] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                 />
                 <span>Require TOTP 2FA on Admin Portal logins (once enrolled)</span>
               </label>
@@ -948,7 +948,7 @@ export function AdminGlobalSettingsView({
           {tab === 'api' && (
             <div className="space-y-3 max-w-md">
               <label className="space-y-1.5 block">
-                <span className="text-[#111111] font-medium block">
+                <span className="text-[#172033] dark:text-[#F8FAFC] font-medium block">
                   Default Upstream API Timeout (Milliseconds)
                 </span>
                 <input
@@ -972,7 +972,7 @@ export function AdminGlobalSettingsView({
           {tab === 'reports' && (
             <div className="space-y-4">
               <label className="space-y-1.5 block max-w-xs">
-                <span className="text-[#111111] font-medium block">
+                <span className="text-[#172033] dark:text-[#F8FAFC] font-medium block">
                   Report Retention Policy (Days)
                 </span>
                 <input
@@ -990,12 +990,12 @@ export function AdminGlobalSettingsView({
                 />
               </label>
               <div className="space-y-2">
-                <span className="text-[#111111] font-medium block">Enabled Export Formats</span>
+                <span className="text-[#172033] dark:text-[#F8FAFC] font-medium block">Enabled Export Formats</span>
                 <div className="flex gap-4">
                   {(['pdf', 'csv', 'json'] as ReportFormat[]).map((fmt) => {
                     const checked = draft.defaultReportFormats.includes(fmt);
                     return (
-                      <label key={fmt} className="flex items-center gap-2 cursor-pointer uppercase font-mono text-[#111111]">
+                      <label key={fmt} className="flex items-center gap-2 cursor-pointer uppercase font-mono text-[#172033] dark:text-[#F8FAFC]">
                         <input
                           type="checkbox"
                           checked={checked}
@@ -1008,7 +1008,7 @@ export function AdminGlobalSettingsView({
                               defaultReportFormats: next.length ? next : ['pdf'],
                             });
                           }}
-                          className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                          className="h-4 w-4 rounded border-[#E4E8F0] dark:border-[#293650] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                         />
                         <span>{fmt}</span>
                       </label>
@@ -1022,23 +1022,23 @@ export function AdminGlobalSettingsView({
           {tab === 'toggles' && (
             <div className="space-y-6">
               <div className="space-y-3">
-                <label className="flex items-center gap-2.5 cursor-pointer text-[#111111]">
+                <label className="flex items-center gap-2.5 cursor-pointer text-[#172033] dark:text-[#F8FAFC]">
                   <input
                     type="checkbox"
                     checked={draft.registrationEnabled}
                     onChange={(e) => setDraft({ ...draft, registrationEnabled: e.target.checked })}
-                    className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                    className="h-4 w-4 rounded border-[#E4E8F0] dark:border-[#293650] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                   />
                   <span>Allow New Public Workspace Registrations (`/register`)</span>
                 </label>
 
-                <div className="p-4 rounded-xl border border-[#E5E5E5] bg-[#F7F7F7] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <label className="flex items-center gap-2.5 cursor-pointer text-[#111111] font-semibold">
+                <div className="p-4 rounded-xl border border-[#E4E8F0] dark:border-[#293650] bg-[#F0F2FA] dark:bg-[#1B2740] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <label className="flex items-center gap-2.5 cursor-pointer text-[#172033] dark:text-[#F8FAFC] font-semibold">
                     <input
                       type="checkbox"
                       checked={draft.maintenanceMode}
                       onChange={(e) => setDraft({ ...draft, maintenanceMode: e.target.checked })}
-                      className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                      className="h-4 w-4 rounded border-[#E4E8F0] dark:border-[#293650] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                     />
                     <span>Enable Platform Maintenance Mode (Blocks non-admin traffic)</span>
                   </label>
@@ -1048,13 +1048,13 @@ export function AdminGlobalSettingsView({
                 </div>
               </div>
 
-              <div className="border-t border-[#E5E5E5] pt-5 space-y-4">
+              <div className="border-t border-[#E4E8F0] dark:border-[#293650] pt-5 space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h4 className="text-sm font-semibold text-[#111111]">
+                    <h4 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
                       Maintenance Page & Status Configuration
                     </h4>
-                    <p className="text-[11px] text-[#666666] mt-0.5">
+                    <p className="text-[11px] text-[#596579] dark:text-[#A7B1C5] mt-0.5">
                       Only fields configured below appear publicly on the maintenance screen. Blank fields remain hidden rather than showing placeholder values.
                     </p>
                   </div>
@@ -1062,7 +1062,7 @@ export function AdminGlobalSettingsView({
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <label className="space-y-1.5 block">
-                    <span className="text-[#111111] font-medium block">
+                    <span className="text-[#172033] dark:text-[#F8FAFC] font-medium block">
                       Maintenance Heading (Optional)
                     </span>
                     <input
@@ -1078,7 +1078,7 @@ export function AdminGlobalSettingsView({
                   </label>
 
                   <label className="space-y-1.5 block">
-                    <span className="text-[#111111] font-medium block">
+                    <span className="text-[#172033] dark:text-[#F8FAFC] font-medium block">
                       Support / Contact Link
                     </span>
                     <input
@@ -1094,7 +1094,7 @@ export function AdminGlobalSettingsView({
                   </label>
 
                   <label className="space-y-1.5 block md:col-span-2">
-                    <span className="text-[#111111] font-medium block">
+                    <span className="text-[#172033] dark:text-[#F8FAFC] font-medium block">
                       Primary Maintenance Message
                     </span>
                     <textarea
@@ -1109,7 +1109,7 @@ export function AdminGlobalSettingsView({
                   </label>
 
                   <label className="space-y-1.5 block md:col-span-2">
-                    <span className="text-[#111111] font-medium block">
+                    <span className="text-[#172033] dark:text-[#F8FAFC] font-medium block">
                       Reason for Maintenance (Optional)
                     </span>
                     <input
@@ -1126,12 +1126,12 @@ export function AdminGlobalSettingsView({
 
                   <label className="space-y-1.5 block">
                     <div className="flex items-center justify-between">
-                      <span className="text-[#111111] font-medium">Start Date & Time</span>
+                      <span className="text-[#172033] dark:text-[#F8FAFC] font-medium">Start Date & Time</span>
                       {draft.maintenanceStartAt && (
                         <button
                           type="button"
                           onClick={() => setDraft({ ...draft, maintenanceStartAt: '' })}
-                          className="text-[11px] text-[#666666] hover:text-black underline cursor-pointer"
+                          className="text-[11px] text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] underline cursor-pointer"
                         >
                           Clear
                         </button>
@@ -1152,14 +1152,14 @@ export function AdminGlobalSettingsView({
 
                   <label className="space-y-1.5 block">
                     <div className="flex items-center justify-between">
-                      <span className="text-[#111111] font-medium">
+                      <span className="text-[#172033] dark:text-[#F8FAFC] font-medium">
                         Expected Completion Date & Time
                       </span>
                       {draft.maintenanceEndAt && (
                         <button
                           type="button"
                           onClick={() => setDraft({ ...draft, maintenanceEndAt: '' })}
-                          className="text-[11px] text-[#666666] hover:text-black underline cursor-pointer"
+                          className="text-[11px] text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] underline cursor-pointer"
                         >
                           Clear
                         </button>
@@ -1179,7 +1179,7 @@ export function AdminGlobalSettingsView({
                   </label>
 
                   <label className="space-y-1.5 block md:col-span-2">
-                    <span className="text-[#111111] font-medium block">
+                    <span className="text-[#172033] dark:text-[#F8FAFC] font-medium block">
                       Latest Administrator Update (Optional)
                     </span>
                     <textarea
@@ -1196,7 +1196,7 @@ export function AdminGlobalSettingsView({
 
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <span className="text-[#111111] font-medium">
+                      <span className="text-[#172033] dark:text-[#F8FAFC] font-medium">
                         Progress Percentage (Optional 0–100%)
                       </span>
                       {typeof draft.maintenanceProgressPercent === 'number' && (
@@ -1205,7 +1205,7 @@ export function AdminGlobalSettingsView({
                           onClick={() =>
                             setDraft({ ...draft, maintenanceProgressPercent: null })
                           }
-                          className="text-[11px] text-[#666666] hover:text-black underline cursor-pointer"
+                          className="text-[11px] text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] underline cursor-pointer"
                         >
                           Omit Progress %
                         </button>
@@ -1240,14 +1240,14 @@ export function AdminGlobalSettingsView({
                   </div>
 
                   <div className="flex items-end pb-1.5">
-                    <label className="flex items-center gap-2.5 cursor-pointer text-[#111111]">
+                    <label className="flex items-center gap-2.5 cursor-pointer text-[#172033] dark:text-[#F8FAFC]">
                       <input
                         type="checkbox"
                         checked={draft.maintenanceRetryLater !== false}
                         onChange={(e) =>
                           setDraft({ ...draft, maintenanceRetryLater: e.target.checked })
                         }
-                        className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                        className="h-4 w-4 rounded border-[#E4E8F0] dark:border-[#293650] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                       />
                       <span>Advise visitors to retry again later</span>
                     </label>
@@ -1256,7 +1256,7 @@ export function AdminGlobalSettingsView({
 
                 <div className="pt-3 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-[#111111] font-semibold">
+                    <span className="text-[#172033] dark:text-[#F8FAFC] font-semibold">
                       Affected Service Statuses
                     </span>
                     <div className="flex items-center gap-2">
@@ -1275,7 +1275,7 @@ export function AdminGlobalSettingsView({
                             },
                           })
                         }
-                        className="text-[11px] px-2.5 py-1 rounded border border-[#E5E5E5] bg-white hover:bg-[#F7F7F7] text-[#111111] cursor-pointer"
+                        className="text-[11px] px-2.5 py-1 rounded border border-[#E4E8F0] dark:border-[#293650] bg-white dark:bg-[#151F35] hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740] text-[#172033] dark:text-[#F8FAFC] cursor-pointer"
                       >
                         Mark All Maintenance
                       </button>
@@ -1284,7 +1284,7 @@ export function AdminGlobalSettingsView({
                         onClick={() =>
                           setDraft({ ...draft, maintenanceServiceStatuses: {} })
                         }
-                        className="text-[11px] px-2.5 py-1 rounded border border-[#E5E5E5] bg-white hover:bg-[#F7F7F7] text-[#666666] cursor-pointer"
+                        className="text-[11px] px-2.5 py-1 rounded border border-[#E4E8F0] dark:border-[#293650] bg-white dark:bg-[#151F35] hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740] text-[#596579] dark:text-[#A7B1C5] cursor-pointer"
                       >
                         Clear All
                       </button>
@@ -1296,9 +1296,9 @@ export function AdminGlobalSettingsView({
                       return (
                         <label
                           key={svc.key}
-                          className="p-3 rounded-lg border border-[#E5E5E5] bg-white space-y-1.5 block"
+                          className="p-3 rounded-lg border border-[#E4E8F0] dark:border-[#293650] bg-white dark:bg-[#151F35] space-y-1.5 block"
                         >
-                          <span className="text-[#111111] font-medium block text-xs">
+                          <span className="text-[#172033] dark:text-[#F8FAFC] font-medium block text-xs">
                             {svc.label}
                           </span>
                           <select
@@ -1330,7 +1330,7 @@ export function AdminGlobalSettingsView({
             </div>
           )}
 
-          <div className="pt-4 border-t border-[#E5E5E5] flex justify-end">
+          <div className="pt-4 border-t border-[#E4E8F0] dark:border-[#293650] flex justify-end">
             <MpButton type="submit" variant="primary" size="md" loading={saving}>
               Save Settings
             </MpButton>
@@ -1343,8 +1343,8 @@ export function AdminGlobalSettingsView({
           {/* Passcode Rotation */}
           <MpCard className="p-5 space-y-4">
             <div className="flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-[#111111]" />
-              <h3 className="text-sm font-semibold text-[#111111]">
+              <KeyRound className="w-4 h-4 text-[#172033] dark:text-[#F8FAFC]" />
+              <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
                 Rotate Admin Portal Access Passcode
               </h3>
             </div>
@@ -1368,12 +1368,12 @@ export function AdminGlobalSettingsView({
           {/* Personal TOTP 2FA Enrollment */}
           <MpCard className="p-5 space-y-4">
             <div className="flex items-center gap-2">
-              <Lock className="w-4 h-4 text-[#111111]" />
-              <h3 className="text-sm font-semibold text-[#111111]">
+              <Lock className="w-4 h-4 text-[#172033] dark:text-[#F8FAFC]" />
+              <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
                 Your TOTP Two-Factor Authentication
               </h3>
             </div>
-            <p className="text-[#666666]">
+            <p className="text-[#596579] dark:text-[#A7B1C5]">
               Current state:{' '}
               <MpBadge tone={session.twoFactorEnabled ? 'black' : 'soft'}>
                 {session.twoFactorEnabled ? 'Enabled' : 'Not Enrolled'}
@@ -1391,11 +1391,11 @@ export function AdminGlobalSettingsView({
               </MpButton>
             ) : (
               <form onSubmit={handleVerify2fa} className="space-y-3">
-                <div className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] space-y-1.5">
-                  <div className="text-[#666666]">Manual Secret Key (Base32):</div>
-                  <div className="font-mono font-semibold text-[#111111] break-all">{totpSecret}</div>
+                <div className="p-3 rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650] space-y-1.5">
+                  <div className="text-[#596579] dark:text-[#A7B1C5]">Manual Secret Key (Base32):</div>
+                  <div className="font-mono font-semibold text-[#172033] dark:text-[#F8FAFC] break-all">{totpSecret}</div>
                   {totpUri && (
-                    <div className="text-[11px] font-mono text-[#888888] break-all">{totpUri}</div>
+                    <div className="text-[11px] font-mono text-[#8791A3] dark:text-[#75819A] break-all">{totpUri}</div>
                   )}
                 </div>
                 <div className="flex gap-2">

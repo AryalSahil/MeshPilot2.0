@@ -86,7 +86,6 @@ export function AuthPage({
   const [resendingVerify, setResendingVerify] = useState(false);
   const [verifyingToken, setVerifyingToken] = useState(false);
 
-  // Clear local error/info when switching between /login and /register
   useEffect(() => {
     setFormError(null);
     setInfoMessage(null);
@@ -95,7 +94,6 @@ export function AuthPage({
     setConfirmPassword('');
   }, [mode]);
 
-  // Handle ?verifyToken= query param on mount
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const verifyToken = params.get('verifyToken');
@@ -231,24 +229,32 @@ export function AuthPage({
   return (
     <div
       ref={pageRef}
-      className="bg-[#F7F7F7] text-[#111111] py-12 lg:py-20 px-4 sm:px-6 min-h-[calc(100vh-140px)] flex items-center"
+      className="relative overflow-hidden bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] py-12 lg:py-20 px-4 sm:px-6 min-h-[calc(100vh-140px)] flex items-center"
     >
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-24 left-1/2 -translate-x-1/2 w-[560px] h-[340px] rounded-full blur-3xl opacity-75"
+        style={{
+          background:
+            'radial-gradient(ellipse at center, var(--mp-glow) 0%, var(--mp-cyan-glow) 50%, transparent 75%)',
+        }}
+      />
       <MpCard
         data-gsap="hero-stagger"
-        className="max-w-md w-full mx-auto shadow-[0_18px_50px_rgba(0,0,0,0.06)] p-7 sm:p-8 space-y-6 rounded-2xl"
+        className="relative max-w-md w-full mx-auto shadow-[0_24px_60px_rgba(11,16,32,0.12)] dark:shadow-[0_28px_72px_rgba(0,0,0,0.55)] p-7 sm:p-8 space-y-6 rounded-2xl"
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-9 h-9 rounded-lg bg-black border border-[#E5E5E5] overflow-hidden shrink-0">
+            <div className="w-9 h-9 rounded-lg bg-[#10182B] border border-[#293650] overflow-hidden shrink-0">
               <img
                 src="/assets/aistudio/logo-128_8b9eedd3.png"
                 alt="MeshPilot logo"
-                className="w-full h-full object-cover grayscale contrast-125"
+                className="w-full h-full object-cover"
               />
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-semibold text-black">MeshPilot</div>
-              <div className="text-[11px] font-mono text-[#666666]">
+              <div className="text-sm font-semibold">MeshPilot</div>
+              <div className="text-[11px] font-mono text-[#7C3AED] dark:text-[#38BDF8]">
                 Monitor. Secure. Optimize.
               </div>
             </div>
@@ -257,7 +263,7 @@ export function AuthPage({
           <button
             type="button"
             onClick={() => onNavigate('/')}
-            className="inline-flex items-center gap-1 text-xs text-[#666666] hover:text-black transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-1 text-xs text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Back to Home</span>
@@ -265,10 +271,10 @@ export function AuthPage({
         </div>
 
         <div className="space-y-1.5">
-          <h1 className="text-2xl font-bold text-black tracking-tight">
+          <h1 className="text-2xl font-bold tracking-tight">
             {isRegister ? 'Create your MeshPilot account' : 'Sign in to MeshPilot'}
           </h1>
-          <p className="text-sm text-[#666666] leading-relaxed">
+          <p className="text-sm text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
             {isRegister
               ? 'Provision your private security workspace for live DNS, TLS, port, and uptime diagnostics.'
               : 'Access your monitoring dashboard, diagnostic scanners, and saved security reports.'}
@@ -276,44 +282,40 @@ export function AuthPage({
         </div>
 
         {verifyingToken && (
-          <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] flex items-center gap-2.5 text-xs text-[#111111]">
-            <Loader2 className="w-4 h-4 animate-spin shrink-0 text-black" />
+          <div className="p-3.5 rounded-xl bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] flex items-center gap-2.5 text-xs">
+            <Loader2 className="w-4 h-4 animate-spin shrink-0 text-[#7C3AED] dark:text-[#8B5CF6]" />
             <span>Verifying your email address...</span>
           </div>
         )}
 
         {sessionNotice && !combinedError && (
-          <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#CCCCCC] flex items-start gap-2.5 text-xs text-[#111111]">
-            <ShieldAlert className="w-4 h-4 text-black shrink-0 mt-0.5" />
+          <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5 text-xs text-amber-800 dark:text-amber-200">
+            <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
             <span>{sessionNotice}</span>
           </div>
         )}
 
         {authLoading ? (
-          <div className="py-8 flex items-center justify-center gap-2 text-xs text-[#666666]">
-            <Loader2 className="w-4 h-4 animate-spin text-black" />
+          <div className="py-8 flex items-center justify-center gap-2 text-xs text-[#596579] dark:text-[#A7B1C5]">
+            <Loader2 className="w-4 h-4 animate-spin text-[#7C3AED] dark:text-[#8B5CF6]" />
             <span>Checking active session...</span>
           </div>
         ) : user ? (
           <div className="space-y-4">
-            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] flex items-start gap-3 text-xs">
-              <CheckCircle2 className="w-4 h-4 text-black shrink-0 mt-0.5" />
+            <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-start gap-3 text-xs">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 shrink-0 mt-0.5" />
               <div className="min-w-0">
-                <div className="font-semibold text-black">Authenticated Session Active</div>
-                <div className="text-[#666666] mt-0.5 truncate">{user.email}</div>
+                <div className="font-semibold">Authenticated Session Active</div>
+                <div className="text-[#596579] dark:text-[#A7B1C5] mt-0.5 truncate">{user.email}</div>
               </div>
             </div>
-            <MpButton
-              variant="primary"
-              fullWidth
-              onClick={() => onNavigate('/dashboard')}
-            >
+            <MpButton variant="primary" fullWidth onClick={() => onNavigate('/dashboard')}>
               <span>Continue to Dashboard</span>
             </MpButton>
           </div>
         ) : registrationPaused ? (
           <div className="space-y-4">
-            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] text-xs text-[#333333] leading-relaxed">
+            <div className="p-4 rounded-xl bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] text-xs text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
               New workspace registrations are currently paused by the platform administrator.
               Existing customers may sign in or reach out via our Contact page.
             </div>
@@ -339,8 +341,8 @@ export function AuthPage({
         ) : (
           <div className="space-y-5">
             {combinedError && (
-              <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-black flex items-start gap-2.5 text-xs text-[#111111]">
-                <AlertCircle className="w-4 h-4 text-black shrink-0 mt-0.5" />
+              <div className="p-3.5 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-start gap-2.5 text-xs text-rose-700 dark:text-rose-300">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
                 <div className="space-y-1.5 flex-1">
                   <div className="font-medium">{combinedError}</div>
                   {needsVerificationEmail && (
@@ -348,7 +350,7 @@ export function AuthPage({
                       type="button"
                       disabled={resendingVerify}
                       onClick={() => void handleResendVerification()}
-                      className="text-black hover:text-[#444444] underline font-semibold cursor-pointer"
+                      className="underline font-semibold cursor-pointer"
                     >
                       {resendingVerify ? 'Sending...' : 'Resend verification email'}
                     </button>
@@ -358,8 +360,8 @@ export function AuthPage({
             )}
 
             {infoMessage && (
-              <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#CCCCCC] flex items-start gap-2.5 text-xs text-[#111111]">
-                <CheckCircle2 className="w-4 h-4 text-black shrink-0 mt-0.5" />
+              <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-start gap-2.5 text-xs text-emerald-700 dark:text-emerald-300">
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                 <span>{infoMessage}</span>
               </div>
             )}
@@ -367,11 +369,11 @@ export function AuthPage({
             <form onSubmit={handleSubmit} className="space-y-4">
               {isRegister && (
                 <div className="space-y-1.5">
-                  <label htmlFor="auth-name" className="block text-xs font-medium text-[#111111]">
+                  <label htmlFor="auth-name" className="block text-xs font-medium">
                     Full Name
                   </label>
                   <div className="relative">
-                    <UserIcon className="w-4 h-4 text-[#888888] absolute left-3.5 top-3" />
+                    <UserIcon className="w-4 h-4 text-[#8791A3] dark:text-[#75819A] absolute left-3.5 top-3" />
                     <input
                       id="auth-name"
                       type="text"
@@ -387,11 +389,11 @@ export function AuthPage({
               )}
 
               <div className="space-y-1.5">
-                <label htmlFor="auth-email" className="block text-xs font-medium text-[#111111]">
+                <label htmlFor="auth-email" className="block text-xs font-medium">
                   Email Address
                 </label>
                 <div className="relative">
-                  <Mail className="w-4 h-4 text-[#888888] absolute left-3.5 top-3" />
+                  <Mail className="w-4 h-4 text-[#8791A3] dark:text-[#75819A] absolute left-3.5 top-3" />
                   <input
                     id="auth-email"
                     type="email"
@@ -407,21 +409,21 @@ export function AuthPage({
 
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between gap-2">
-                  <label htmlFor="auth-password" className="block text-xs font-medium text-[#111111]">
+                  <label htmlFor="auth-password" className="block text-xs font-medium">
                     Password
                   </label>
                   {!isRegister && (
                     <button
                       type="button"
                       onClick={() => onNavigate('/forgot-password')}
-                      className="text-xs text-[#666666] hover:text-black underline underline-offset-4 font-medium transition-colors cursor-pointer"
+                      className="text-xs text-[#7C3AED] dark:text-[#38BDF8] hover:underline underline-offset-4 font-medium transition-colors cursor-pointer"
                     >
                       Forgot password?
                     </button>
                   )}
                 </div>
                 <div className="relative">
-                  <Lock className="w-4 h-4 text-[#888888] absolute left-3.5 top-3" />
+                  <Lock className="w-4 h-4 text-[#8791A3] dark:text-[#75819A] absolute left-3.5 top-3" />
                   <input
                     id="auth-password"
                     type={showPassword ? 'text' : 'password'}
@@ -436,7 +438,7 @@ export function AuthPage({
                     type="button"
                     onClick={() => setShowPassword((prev) => !prev)}
                     aria-label={showPassword ? 'Hide password' : 'Show password'}
-                    className="absolute right-3 top-2.5 p-0.5 text-[#666666] hover:text-black transition-colors cursor-pointer"
+                    className="absolute right-3 top-2.5 p-0.5 text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors cursor-pointer"
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -446,14 +448,11 @@ export function AuthPage({
               {isRegister && (
                 <>
                   <div className="space-y-1.5">
-                    <label
-                      htmlFor="auth-confirm-password"
-                      className="block text-xs font-medium text-[#111111]"
-                    >
+                    <label htmlFor="auth-confirm-password" className="block text-xs font-medium">
                       Confirm Password
                     </label>
                     <div className="relative">
-                      <Lock className="w-4 h-4 text-[#888888] absolute left-3.5 top-3" />
+                      <Lock className="w-4 h-4 text-[#8791A3] dark:text-[#75819A] absolute left-3.5 top-3" />
                       <input
                         id="auth-confirm-password"
                         type={showConfirmPassword ? 'text' : 'password'}
@@ -468,7 +467,7 @@ export function AuthPage({
                         type="button"
                         onClick={() => setShowConfirmPassword((prev) => !prev)}
                         aria-label={showConfirmPassword ? 'Hide confirmation' : 'Show confirmation'}
-                        className="absolute right-3 top-2.5 p-0.5 text-[#666666] hover:text-black transition-colors cursor-pointer"
+                        className="absolute right-3 top-2.5 p-0.5 text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors cursor-pointer"
                       >
                         {showConfirmPassword ? (
                           <EyeOff className="w-4 h-4" />
@@ -479,17 +478,21 @@ export function AuthPage({
                     </div>
                   </div>
 
-                  <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] grid grid-cols-1 gap-1.5 text-[11px]">
+                  <div className="p-3.5 rounded-xl bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] grid grid-cols-1 gap-1.5 text-[11px]">
                     {passwordChecks.map((rule) => (
                       <div
                         key={rule.id}
                         className={`flex items-center gap-2 ${
-                          rule.passed ? 'text-black font-medium' : 'text-[#888888]'
+                          rule.passed
+                            ? 'text-emerald-700 dark:text-emerald-300 font-medium'
+                            : 'text-[#8791A3] dark:text-[#75819A]'
                         }`}
                       >
                         <Check
                           className={`w-3.5 h-3.5 shrink-0 ${
-                            rule.passed ? 'text-black' : 'text-[#CCCCCC]'
+                            rule.passed
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-[#CBD5E1] dark:text-[#3A4D70]'
                           }`}
                         />
                         <span>{rule.label}</span>
@@ -499,12 +502,12 @@ export function AuthPage({
                 </>
               )}
 
-              <label className="flex items-center gap-2.5 text-xs text-[#444444] cursor-pointer select-none">
+              <label className="flex items-center gap-2.5 text-xs text-[#596579] dark:text-[#A7B1C5] cursor-pointer select-none">
                 <input
                   type="checkbox"
                   checked={rememberMe}
                   onChange={(e) => setRememberMe(e.target.checked)}
-                  className="h-4 w-4 rounded border-[#CCCCCC] bg-white accent-black"
+                  className="h-4 w-4 rounded border-[#CBD5E1] dark:border-[#293650] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                 />
                 <span>Remember me on this device</span>
               </label>
@@ -530,11 +533,11 @@ export function AuthPage({
             </form>
 
             <div className="relative flex items-center py-1">
-              <div className="flex-grow border-t border-[#E5E5E5]" />
-              <span className="shrink mx-3 text-[11px] font-mono uppercase tracking-wider text-[#888888]">
+              <div className="flex-grow border-t border-[#E4E8F0] dark:border-[#293650]" />
+              <span className="shrink mx-3 text-[11px] font-mono uppercase tracking-wider text-[#8791A3] dark:text-[#75819A]">
                 Or continue with
               </span>
-              <div className="flex-grow border-t border-[#E5E5E5]" />
+              <div className="flex-grow border-t border-[#E4E8F0] dark:border-[#293650]" />
             </div>
 
             <MpButton
@@ -556,7 +559,7 @@ export function AuthPage({
               <span>Continue with Google</span>
             </MpButton>
 
-            <div className="pt-4 border-t border-[#E5E5E5] space-y-2.5 text-center text-xs text-[#666666]">
+            <div className="pt-4 border-t border-[#E4E8F0] dark:border-[#293650] space-y-2.5 text-center text-xs text-[#596579] dark:text-[#A7B1C5]">
               <div>
                 {isRegister ? (
                   <>
@@ -564,7 +567,7 @@ export function AuthPage({
                     <button
                       type="button"
                       onClick={() => onNavigate('/login')}
-                      className="text-black hover:underline underline-offset-4 font-semibold cursor-pointer"
+                      className="text-[#7C3AED] dark:text-[#38BDF8] hover:underline underline-offset-4 font-semibold cursor-pointer"
                     >
                       Sign in
                     </button>
@@ -575,7 +578,7 @@ export function AuthPage({
                     <button
                       type="button"
                       onClick={() => onNavigate('/register')}
-                      className="text-black hover:underline underline-offset-4 font-semibold cursor-pointer"
+                      className="text-[#7C3AED] dark:text-[#38BDF8] hover:underline underline-offset-4 font-semibold cursor-pointer"
                     >
                       Create an account
                     </button>
@@ -583,11 +586,11 @@ export function AuthPage({
                 )}
               </div>
 
-              <div className="flex items-center justify-center gap-4 text-[11px] text-[#888888]">
+              <div className="flex items-center justify-center gap-4 text-[11px] text-[#8791A3] dark:text-[#75819A]">
                 <button
                   type="button"
                   onClick={() => onNavigate('/')}
-                  className="hover:text-black transition-colors cursor-pointer"
+                  className="hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors cursor-pointer"
                 >
                   Back to Home
                 </button>
@@ -595,7 +598,7 @@ export function AuthPage({
                 <button
                   type="button"
                   onClick={() => onNavigate('/admin/login')}
-                  className="inline-flex items-center gap-1 text-[#555555] hover:text-black transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors cursor-pointer"
                 >
                   <Shield className="w-3 h-3" />
                   <span>Admin Login</span>

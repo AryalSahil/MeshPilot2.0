@@ -450,54 +450,54 @@ export function AdminSubscriptionsView({
       {/* 8 KPI Summary Cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
         <MpCard className="p-4">
-          <div className="text-[#666666]">Total Accounts</div>
-          <div className="mt-1 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
+          <div className="text-[#596579] dark:text-[#A7B1C5]">Total Accounts</div>
+          <div className="mt-1 font-mono text-2xl font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
             {computedKpis.totalSubscriptions}
           </div>
         </MpCard>
         <MpCard className="p-4">
-          <div className="text-[#666666]">Free Plan Users</div>
-          <div className="mt-1 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
+          <div className="text-[#596579] dark:text-[#A7B1C5]">Free Plan Users</div>
+          <div className="mt-1 font-mono text-2xl font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
             {computedKpis.freeSubscriptions}
           </div>
         </MpCard>
         <MpCard className="p-4">
-          <div className="text-[#666666]">Active Paid Plans</div>
-          <div className="mt-1 font-mono text-2xl font-semibold text-black tabular-nums">
+          <div className="text-[#596579] dark:text-[#A7B1C5]">Active Paid Plans</div>
+          <div className="mt-1 font-mono text-2xl font-semibold text-[#7C3AED] dark:text-[#38BDF8] tabular-nums">
             {computedKpis.activePaidSubscriptions}
           </div>
         </MpCard>
         <MpCard className="p-4">
-          <div className="text-[#666666]">Admin Assigned</div>
-          <div className="mt-1 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
+          <div className="text-[#596579] dark:text-[#A7B1C5]">Admin Assigned</div>
+          <div className="mt-1 font-mono text-2xl font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
             {computedKpis.manuallyAssignedCount}
           </div>
         </MpCard>
         <MpCard className="p-4">
-          <div className="text-[#666666]">Expired</div>
-          <div className="mt-1 font-mono text-2xl font-semibold text-[#666666] tabular-nums">
+          <div className="text-[#596579] dark:text-[#A7B1C5]">Expired</div>
+          <div className="mt-1 font-mono text-2xl font-semibold text-[#596579] dark:text-[#A7B1C5] tabular-nums">
             {computedKpis.expiredSubscriptions}
           </div>
         </MpCard>
         <MpCard className="p-4">
-          <div className="text-[#666666]">Cancelled</div>
-          <div className="mt-1 font-mono text-2xl font-semibold text-[#666666] tabular-nums">
+          <div className="text-[#596579] dark:text-[#A7B1C5]">Cancelled</div>
+          <div className="mt-1 font-mono text-2xl font-semibold text-[#596579] dark:text-[#A7B1C5] tabular-nums">
             {computedKpis.cancelledSubscriptions}
           </div>
         </MpCard>
         <MpCard className="p-4">
-          <div className="text-[#666666]">Pending / Payment Failed</div>
-          <div className="mt-1 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
+          <div className="text-[#596579] dark:text-[#A7B1C5]">Pending / Payment Failed</div>
+          <div className="mt-1 font-mono text-2xl font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
             {computedKpis.pendingOrFailedCount}
           </div>
         </MpCard>
         <MpCard className="p-4">
-          <div className="text-[#666666]">Suspended / Verified Rev</div>
+          <div className="text-[#596579] dark:text-[#A7B1C5]">Suspended / Verified Rev</div>
           <div className="mt-1 flex items-baseline gap-2 font-mono tabular-nums">
-            <span className="text-2xl font-semibold text-[#111111]">
+            <span className="text-2xl font-semibold text-[#172033] dark:text-[#F8FAFC]">
               {computedKpis.suspendedSubscriptions}
             </span>
-            <span className="text-xs text-[#666666]">
+            <span className="text-xs text-[#596579] dark:text-[#A7B1C5]">
               · {formatInr(computedKpis.verifiedPaymentRevenueInr)}
             </span>
           </div>
@@ -508,7 +508,7 @@ export function AdminSubscriptionsView({
       <MpCard className="p-4 flex flex-col xl:flex-row gap-3 items-stretch xl:items-center justify-between">
         <div className="flex flex-1 flex-wrap items-center gap-2">
           <div className="relative flex-1 min-w-[200px] max-w-xs">
-            <Search className="w-4 h-4 text-[#888888] absolute left-3 top-2.5" />
+            <Search className="w-4 h-4 text-[#8791A3] dark:text-[#75819A] absolute left-3 top-2.5" />
             <input
               type="text"
               value={search}
@@ -582,7 +582,7 @@ export function AdminSubscriptionsView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
+                <tr className="border-b border-[#E4E8F0] dark:border-[#293650] bg-[#F0F2FA] dark:bg-[#1B2740] text-[#596579] dark:text-[#A7B1C5]">
                   <th className="py-3 px-4 font-semibold">Customer</th>
                   <th className="py-3 px-4 font-semibold">Plan & Badge</th>
                   <th className="py-3 px-4 font-semibold">Status & Source</th>
@@ -592,47 +592,47 @@ export function AdminSubscriptionsView({
                   <th className="py-3 px-4 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#EFEFEF]">
+              <tbody className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
                 {filteredSubs.map((sub) => {
                   const allowed = canManageUser(sub.userId);
                   const planObj = planById.get(sub.planId);
                   const monthlyLimit = planObj?.monthlyScanLimit ?? 25;
                   return (
-                    <tr key={sub.id} className="hover:bg-[#F7F7F7]/70 transition-colors">
+                    <tr key={sub.id} className="hover:bg-[#F0F2FA]/70 dark:hover:bg-[#1B2740]/70 transition-colors">
                       <td className="py-3 px-4">
-                        <div className="font-mono text-[#111111] font-medium">{sub.userEmail}</div>
-                        <div className="font-mono text-[11px] text-[#888888]">{sub.userId}</div>
+                        <div className="font-mono text-[#172033] dark:text-[#F8FAFC] font-medium">{sub.userEmail}</div>
+                        <div className="font-mono text-[11px] text-[#8791A3] dark:text-[#75819A]">{sub.userId}</div>
                       </td>
                       <td className="py-3 px-4">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-semibold text-[#111111]">{sub.planName}</span>
+                          <span className="font-semibold text-[#172033] dark:text-[#F8FAFC]">{sub.planName}</span>
                           {sub.badge && <PremiumBadge badge={sub.badge} size="sm" />}
                         </div>
-                        <div className="font-mono text-[11px] text-[#888888]">{sub.billingCycle}</div>
+                        <div className="font-mono text-[11px] text-[#8791A3] dark:text-[#75819A]">{sub.billingCycle}</div>
                       </td>
                       <td className="py-3 px-4">
                         <MpBadge tone={subscriptionStatusTone(sub.status)}>
                           {formatSubscriptionStatusLabel(sub.status)}
                         </MpBadge>
-                        <div className="text-[11px] text-[#888888] mt-1">
+                        <div className="text-[11px] text-[#8791A3] dark:text-[#75819A] mt-1">
                           {formatSubscriptionSourceLabel(sub.source || 'free_default')}
                         </div>
                       </td>
-                      <td className="py-3 px-4 font-mono tabular-nums text-[#111111] whitespace-nowrap">
+                      <td className="py-3 px-4 font-mono tabular-nums text-[#172033] dark:text-[#F8FAFC] whitespace-nowrap">
                         <div>{sub.startDate || '—'}</div>
-                        <div className="text-[11px] text-[#888888]">
+                        <div className="text-[11px] text-[#8791A3] dark:text-[#75819A]">
                           Exp: {sub.expiryDate || sub.renewalDate || '—'}
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-[#111111] whitespace-nowrap">
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-[#172033] dark:text-[#F8FAFC] whitespace-nowrap">
                         {sub.usage?.totalScans ?? 0} / {monthlyLimit}
                       </td>
                       <td className="py-3 px-4 max-w-[180px]">
-                        <div className="font-mono text-[11px] text-[#111111] truncate">
+                        <div className="font-mono text-[11px] text-[#172033] dark:text-[#F8FAFC] truncate">
                           {sub.assignedByAdminEmail || (sub.source === 'payment' ? 'Razorpay' : 'System')}
                         </div>
                         {sub.assignmentReason && (
-                          <div className="text-[11px] text-[#888888] truncate" title={sub.assignmentReason}>
+                          <div className="text-[11px] text-[#8791A3] dark:text-[#75819A] truncate" title={sub.assignmentReason}>
                             {sub.assignmentReason}
                           </div>
                         )}
@@ -687,7 +687,7 @@ export function AdminSubscriptionsView({
                               )}
                             </>
                           ) : (
-                            <span className="text-[#888888] px-1">Read-only</span>
+                            <span className="text-[#8791A3] dark:text-[#75819A] px-1">Read-only</span>
                           )}
                         </div>
                       </td>
@@ -711,7 +711,7 @@ export function AdminSubscriptionsView({
         <form onSubmit={handleSaveSubscription} className="p-6 space-y-4 text-xs">
           {!editingSub && (
             <div className="space-y-1">
-              <label className="block text-[#111111] font-medium">Customer Account</label>
+              <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">Customer Account</label>
               <select
                 required
                 value={targetUserId}
@@ -732,7 +732,7 @@ export function AdminSubscriptionsView({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="block text-[#111111] font-medium">Action Type</label>
+              <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">Action Type</label>
               <select
                 value={actionType}
                 onChange={(e) => {
@@ -758,7 +758,7 @@ export function AdminSubscriptionsView({
             </div>
 
             <div className="space-y-1">
-              <label className="block text-[#111111] font-medium">Plan</label>
+              <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">Plan</label>
               <select
                 value={planId}
                 onChange={(e) => {
@@ -782,7 +782,7 @@ export function AdminSubscriptionsView({
             </div>
 
             <div className="space-y-1">
-              <label className="block text-[#111111] font-medium">Billing Cycle</label>
+              <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">Billing Cycle</label>
               <select
                 value={billingCycle}
                 onChange={(e) => {
@@ -800,7 +800,7 @@ export function AdminSubscriptionsView({
             </div>
 
             <div className="space-y-1">
-              <label className="block text-[#111111] font-medium">Status</label>
+              <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">Status</label>
               <select
                 value={status}
                 onChange={(e) => setStatus(e.target.value as SubscriptionStatus)}
@@ -821,7 +821,7 @@ export function AdminSubscriptionsView({
             </div>
 
             <div className="space-y-1">
-              <label className="block text-[#111111] font-medium">Start Date</label>
+              <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">Start Date</label>
               <input
                 type="date"
                 required
@@ -832,7 +832,7 @@ export function AdminSubscriptionsView({
             </div>
 
             <div className="space-y-1">
-              <label className="block text-[#111111] font-medium">Expiry / Renewal Date</label>
+              <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">Expiry / Renewal Date</label>
               <input
                 type="date"
                 required
@@ -843,18 +843,18 @@ export function AdminSubscriptionsView({
             </div>
           </div>
 
-          <label className="flex items-center gap-2 cursor-pointer text-[#111111]">
+          <label className="flex items-center gap-2 cursor-pointer text-[#172033] dark:text-[#F8FAFC]">
             <input
               type="checkbox"
               checked={autoRenew}
               onChange={(e) => setAutoRenew(e.target.checked)}
-              className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+              className="h-4 w-4 rounded border-[#CBD5E1] dark:border-[#334155] accent-[#7C3AED] dark:accent-[#8B5CF6]"
             />
             <span>Auto-renewal enabled</span>
           </label>
 
           <div className="space-y-1">
-            <label className="block text-[#111111] font-medium">
+            <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">
               Assignment / Modification Reason <span className="font-mono">*</span>
             </label>
             <input
@@ -868,7 +868,7 @@ export function AdminSubscriptionsView({
           </div>
 
           <div className="space-y-1">
-            <label className="block text-[#111111] font-medium">Admin Notes (Optional)</label>
+            <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">Admin Notes (Optional)</label>
             <textarea
               rows={2}
               value={notes}
@@ -878,7 +878,7 @@ export function AdminSubscriptionsView({
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E5E5]">
+          <div className="flex justify-end gap-2 pt-3 border-t border-[#E4E8F0] dark:border-[#293650]">
             <MpButton variant="secondary" size="sm" onClick={() => setModalOpen(false)}>
               Cancel
             </MpButton>
@@ -911,28 +911,28 @@ export function AdminSubscriptionsView({
           return (
             <div className="p-6 space-y-5 text-xs">
               <div className="space-y-2">
-                <div className="font-semibold text-[#111111]">
+                <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
                   Admin Assignment History ({userAssignLogs.length})
                 </div>
                 {userAssignLogs.length === 0 ? (
-                  <div className="text-[#888888] p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
+                  <div className="text-[#8791A3] dark:text-[#75819A] p-3 rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650]">
                     No manual admin assignments recorded for this user.
                   </div>
                 ) : (
-                  <div className="divide-y divide-[#E5E5E5] rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
+                  <div className="divide-y divide-[#E4E8F0] dark:divide-[#293650] rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650]">
                     {userAssignLogs.map((entry) => (
                       <div key={entry.id} className="p-3 space-y-1">
                         <div className="flex items-center justify-between gap-2">
-                          <span className="font-semibold text-[#111111]">
+                          <span className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
                             {entry.actionType.toUpperCase()} → {entry.newPlanName} (
                             {formatSubscriptionStatusLabel(entry.newStatus)})
                           </span>
-                          <span className="font-mono text-[11px] text-[#888888]">
+                          <span className="font-mono text-[11px] text-[#8791A3] dark:text-[#75819A]">
                             {new Date(entry.createdAt).toLocaleString()}
                           </span>
                         </div>
-                        <div className="text-[#111111]">{entry.reason}</div>
-                        <div className="text-[11px] text-[#666666]">
+                        <div className="text-[#172033] dark:text-[#F8FAFC]">{entry.reason}</div>
+                        <div className="text-[11px] text-[#596579] dark:text-[#A7B1C5]">
                           Admin: {entry.assignedByAdminEmail} · Window: {entry.startDate} →{' '}
                           {entry.expiryDate}
                         </div>
@@ -943,29 +943,29 @@ export function AdminSubscriptionsView({
               </div>
 
               <div className="space-y-2">
-                <div className="font-semibold text-[#111111]">
+                <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
                   Status Change Timeline ({userStatusLogs.length})
                 </div>
                 {userStatusLogs.length === 0 ? (
-                  <div className="text-[#888888] p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
+                  <div className="text-[#8791A3] dark:text-[#75819A] p-3 rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650]">
                     No status transitions recorded yet.
                   </div>
                 ) : (
-                  <div className="divide-y divide-[#E5E5E5] rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
+                  <div className="divide-y divide-[#E4E8F0] dark:divide-[#293650] rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650]">
                     {userStatusLogs.map((evt) => (
                       <div key={evt.id} className="p-3 flex items-start justify-between gap-3">
                         <div>
-                          <div className="text-[#111111] font-medium">
+                          <div className="text-[#172033] dark:text-[#F8FAFC] font-medium">
                             {evt.fromStatus
                               ? `${formatSubscriptionStatusLabel(evt.fromStatus)} → ${formatSubscriptionStatusLabel(evt.toStatus)}`
                               : formatSubscriptionStatusLabel(evt.toStatus)}{' '}
                             · {evt.planName}
                           </div>
-                          <div className="text-[#666666]">
+                          <div className="text-[#596579] dark:text-[#A7B1C5]">
                             {evt.reason} ({formatSubscriptionSourceLabel(evt.source)})
                           </div>
                         </div>
-                        <span className="font-mono text-[11px] text-[#888888] shrink-0">
+                        <span className="font-mono text-[11px] text-[#8791A3] dark:text-[#75819A] shrink-0">
                           {new Date(evt.createdAt).toLocaleString()}
                         </span>
                       </div>
@@ -976,21 +976,21 @@ export function AdminSubscriptionsView({
 
               {userInvoices.length > 0 && (
                 <div className="space-y-2">
-                  <div className="font-semibold text-[#111111]">
+                  <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
                     Verified Payment Invoices ({userInvoices.length})
                   </div>
-                  <div className="divide-y divide-[#E5E5E5] rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
+                  <div className="divide-y divide-[#E4E8F0] dark:divide-[#293650] rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650]">
                     {userInvoices.map((inv) => (
                       <div key={inv.id} className="p-3 flex items-center justify-between gap-2">
                         <div>
-                          <div className="font-mono text-[#111111]">
+                          <div className="font-mono text-[#172033] dark:text-[#F8FAFC]">
                             {inv.invoiceNumber} · {inv.planName}
                           </div>
-                          <div className="text-[11px] text-[#666666]">
+                          <div className="text-[11px] text-[#596579] dark:text-[#A7B1C5]">
                             {inv.paymentId} · {inv.periodStart} → {inv.periodEnd}
                           </div>
                         </div>
-                        <div className="font-mono font-semibold text-black tabular-nums">
+                        <div className="font-mono font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
                           {formatInr(inv.totalInr)}
                         </div>
                       </div>
@@ -1170,9 +1170,9 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
   return (
     <div className="space-y-6">
       <MpCard className="p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="text-xs text-[#666666]">
+        <div className="text-xs text-[#596579] dark:text-[#A7B1C5]">
           Changes save directly to Firestore{' '}
-          <span className="font-mono text-[#111111]">pricingPlans</span> and synchronize with backend
+          <span className="font-mono text-[#172033] dark:text-[#F8FAFC]">pricingPlans</span> and synchronize with backend
           enforcement & the public Pricing page.
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -1204,60 +1204,60 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
               key={plan.id}
               interactive
               className={`p-5 flex flex-col justify-between gap-4 ${
-                plan.highlighted ? 'border-black ring-1 ring-black' : ''
+                plan.highlighted ? 'border-[#7C3AED] dark:border-[#8B5CF6] ring-1 ring-[#7C3AED]/40 dark:ring-[#8B5CF6]/40' : ''
               }`}
             >
               <div className="space-y-3">
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2">
-                      <h3 className="text-base font-bold text-[#111111]">{plan.name}</h3>
+                      <h3 className="text-base font-bold text-[#172033] dark:text-[#F8FAFC]">{plan.name}</h3>
                       <MpBadge tone={plan.active ? 'black' : 'outline'}>
                         {plan.status || (plan.active ? 'active' : 'disabled')}
                       </MpBadge>
                     </div>
-                    <div className="font-mono text-[11px] text-[#888888] mt-0.5">{plan.id}</div>
+                    <div className="font-mono text-[11px] text-[#8791A3] dark:text-[#75819A] mt-0.5">{plan.id}</div>
                   </div>
                   <div className="text-right font-mono tabular-nums">
-                    <div className="text-lg font-bold text-[#111111]">
+                    <div className="text-lg font-bold text-[#172033] dark:text-[#F8FAFC]">
                       {formatInr(plan.monthlyPriceInr)}
-                      <span className="text-xs text-[#666666] font-normal">/mo</span>
+                      <span className="text-xs text-[#596579] dark:text-[#A7B1C5] font-normal">/mo</span>
                     </div>
-                    <div className="text-[11px] text-[#666666]">
+                    <div className="text-[11px] text-[#596579] dark:text-[#A7B1C5]">
                       Annual: {formatInr(plan.annualPriceInr)}/mo
                     </div>
                   </div>
                 </div>
 
-                <p className="text-xs text-[#666666]">{plan.description || plan.audience}</p>
+                <p className="text-xs text-[#596579] dark:text-[#A7B1C5]">{plan.description || plan.audience}</p>
 
-                <dl className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-[#E5E5E5]">
+                <dl className="grid grid-cols-2 gap-2 text-xs pt-2 border-t border-[#E4E8F0] dark:border-[#293650]">
                   <div>
-                    <dt className="text-[#888888]">Monthly Scans</dt>
-                    <dd className="font-mono text-[#111111] tabular-nums">{plan.monthlyScanLimit}</dd>
+                    <dt className="text-[#8791A3] dark:text-[#75819A]">Monthly Scans</dt>
+                    <dd className="font-mono text-[#172033] dark:text-[#F8FAFC] tabular-nums">{plan.monthlyScanLimit}</dd>
                   </div>
                   <div>
-                    <dt className="text-[#888888]">Monitored Sites</dt>
-                    <dd className="font-mono text-[#111111] tabular-nums">
+                    <dt className="text-[#8791A3] dark:text-[#75819A]">Monitored Sites</dt>
+                    <dd className="font-mono text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                       {plan.monitoredWebsitesLimit}
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[#888888]">History Days</dt>
-                    <dd className="font-mono text-[#111111] tabular-nums">
+                    <dt className="text-[#8791A3] dark:text-[#75819A]">History Days</dt>
+                    <dd className="font-mono text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                       {plan.scanHistoryDays}d
                     </dd>
                   </div>
                   <div>
-                    <dt className="text-[#888888]">Tools Included</dt>
-                    <dd className="font-mono text-[#111111] tabular-nums">
+                    <dt className="text-[#8791A3] dark:text-[#75819A]">Tools Included</dt>
+                    <dd className="font-mono text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                       {plan.toolsIncluded.length} / 8
                     </dd>
                   </div>
                 </dl>
               </div>
 
-              <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#E5E5E5] text-xs">
+              <div className="flex items-center justify-between gap-2 pt-3 border-t border-[#E4E8F0] dark:border-[#293650] text-xs">
                 <MpButton
                   variant="secondary"
                   size="xs"
@@ -1304,7 +1304,7 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
           <form onSubmit={handleSavePlan} className="p-6 space-y-4 text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
-                <label className="text-[#111111] font-medium">Plan ID</label>
+                <label className="text-[#172033] dark:text-[#F8FAFC] font-medium">Plan ID</label>
                 <input
                   type="text"
                   disabled={!isNewPlan}
@@ -1314,7 +1314,7 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[#111111] font-medium">Plan Name</label>
+                <label className="text-[#172033] dark:text-[#F8FAFC] font-medium">Plan Name</label>
                 <input
                   type="text"
                   required
@@ -1324,7 +1324,7 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[#111111] font-medium">Monthly Price (INR ₹)</label>
+                <label className="text-[#172033] dark:text-[#F8FAFC] font-medium">Monthly Price (INR ₹)</label>
                 <input
                   type="number"
                   min={0}
@@ -1339,7 +1339,7 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[#111111] font-medium">Annual Monthly Equivalent (INR ₹)</label>
+                <label className="text-[#172033] dark:text-[#F8FAFC] font-medium">Annual Monthly Equivalent (INR ₹)</label>
                 <input
                   type="number"
                   min={0}
@@ -1354,7 +1354,7 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[#111111] font-medium">Monthly Scan Limit</label>
+                <label className="text-[#172033] dark:text-[#F8FAFC] font-medium">Monthly Scan Limit</label>
                 <input
                   type="number"
                   min={1}
@@ -1369,7 +1369,7 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[#111111] font-medium">Monitored Websites Limit</label>
+                <label className="text-[#172033] dark:text-[#F8FAFC] font-medium">Monitored Websites Limit</label>
                 <input
                   type="number"
                   min={1}
@@ -1384,7 +1384,7 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[#111111] font-medium">History Retention (Days)</label>
+                <label className="text-[#172033] dark:text-[#F8FAFC] font-medium">History Retention (Days)</label>
                 <input
                   type="number"
                   min={1}
@@ -1399,7 +1399,7 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[#111111] font-medium">Catalog Status</label>
+                <label className="text-[#172033] dark:text-[#F8FAFC] font-medium">Catalog Status</label>
                 <select
                   value={editingPlan.status || 'active'}
                   onChange={(e) =>
@@ -1417,7 +1417,7 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
                 </select>
               </div>
               <div className="space-y-1">
-                <label className="text-[#111111] font-medium">Duration (Days)</label>
+                <label className="text-[#172033] dark:text-[#F8FAFC] font-medium">Duration (Days)</label>
                 <input
                   type="number"
                   min={1}
@@ -1432,7 +1432,7 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[#111111] font-medium">Badge Label (blank for Free)</label>
+                <label className="text-[#172033] dark:text-[#F8FAFC] font-medium">Badge Label (blank for Free)</label>
                 <input
                   type="text"
                   value={editingPlan.badgeLabel || ''}
@@ -1447,7 +1447,7 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[#111111] font-medium">Monthly Report Limit</label>
+                <label className="text-[#172033] dark:text-[#F8FAFC] font-medium">Monthly Report Limit</label>
                 <input
                   type="number"
                   min={0}
@@ -1462,7 +1462,7 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[#111111] font-medium">Report Retention (Days)</label>
+                <label className="text-[#172033] dark:text-[#F8FAFC] font-medium">Report Retention (Days)</label>
                 <input
                   type="number"
                   min={0}
@@ -1477,7 +1477,7 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[#111111] font-medium">API Requests / Month</label>
+                <label className="text-[#172033] dark:text-[#F8FAFC] font-medium">API Requests / Month</label>
                 <input
                   type="number"
                   min={0}
@@ -1492,7 +1492,7 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
                 />
               </div>
               <div className="space-y-1">
-                <label className="text-[#111111] font-medium">Team Members Limit</label>
+                <label className="text-[#172033] dark:text-[#F8FAFC] font-medium">Team Members Limit</label>
                 <input
                   type="number"
                   min={1}
@@ -1509,7 +1509,7 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
             </div>
 
             <div className="space-y-1">
-              <label className="text-[#111111] font-medium">Audience / Description</label>
+              <label className="text-[#172033] dark:text-[#F8FAFC] font-medium">Audience / Description</label>
               <input
                 type="text"
                 value={editingPlan.audience}
@@ -1525,8 +1525,8 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
             </div>
 
             <div className="space-y-2">
-              <div className="text-[#111111] font-medium">Included Diagnostic Tools</div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
+              <div className="text-[#172033] dark:text-[#F8FAFC] font-medium">Included Diagnostic Tools</div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650]">
                 {ALL_PLAN_TOOL_NAMES.map((toolName) => {
                   const checked = editingPlan.toolsIncluded.includes(toolName);
                   return (
@@ -1540,9 +1540,9 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
                             : editingPlan.toolsIncluded.filter((t) => t !== toolName);
                           setEditingPlan({ ...editingPlan, toolsIncluded: next });
                         }}
-                        className="h-3.5 w-3.5 rounded border-[#CCCCCC] accent-black"
+                        className="h-3.5 w-3.5 rounded border-[#CBD5E1] dark:border-[#334155] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                       />
-                      <span className="text-[#111111]">{toolName}</span>
+                      <span className="text-[#172033] dark:text-[#F8FAFC]">{toolName}</span>
                     </label>
                   );
                 })}
@@ -1550,11 +1550,11 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
             </div>
 
             <div className="space-y-2">
-              <div className="text-[#111111] font-medium">Per-Tool Monthly Scan Caps</div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
+              <div className="text-[#172033] dark:text-[#F8FAFC] font-medium">Per-Tool Monthly Scan Caps</div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650]">
                 {ALL_SCAN_TOOLS.map((toolId: ScanToolId) => (
                   <div key={toolId} className="space-y-1">
-                    <label className="block text-[11px] text-[#666666] truncate">
+                    <label className="block text-[11px] text-[#596579] dark:text-[#A7B1C5] truncate">
                       {TOOL_ID_TO_NAME[toolId]}
                     </label>
                     <input
@@ -1578,8 +1578,8 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
             </div>
 
             <div className="space-y-2">
-              <div className="text-[#111111] font-medium">Allowed Export Formats</div>
-              <div className="flex flex-wrap items-center gap-4 p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
+              <div className="text-[#172033] dark:text-[#F8FAFC] font-medium">Allowed Export Formats</div>
+              <div className="flex flex-wrap items-center gap-4 p-3 rounded-lg bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650]">
                 {(['pdf', 'csv', 'json'] as ReportFormat[]).map((fmt) => {
                   const list = editingPlan.allowedReportFormats ?? [];
                   const checked = list.includes(fmt);
@@ -1594,9 +1594,9 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
                             : list.filter((x) => x !== fmt);
                           setEditingPlan({ ...editingPlan, allowedReportFormats: next });
                         }}
-                        className="h-3.5 w-3.5 rounded border-[#CCCCCC] accent-black"
+                        className="h-3.5 w-3.5 rounded border-[#CBD5E1] dark:border-[#334155] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                       />
-                      <span className="text-[#111111]">{fmt}</span>
+                      <span className="text-[#172033] dark:text-[#F8FAFC]">{fmt}</span>
                     </label>
                   );
                 })}
@@ -1604,73 +1604,73 @@ export function AdminPlansView({ session, plans, onRefresh, onToast }: AdminPlan
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-              <label className="flex items-center gap-2 cursor-pointer text-[#111111]">
+              <label className="flex items-center gap-2 cursor-pointer text-[#172033] dark:text-[#F8FAFC]">
                 <input
                   type="checkbox"
                   checked={Boolean(editingPlan.advancedAnalysisEnabled)}
                   onChange={(e) =>
                     setEditingPlan({ ...editingPlan, advancedAnalysisEnabled: e.target.checked })
                   }
-                  className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                  className="h-4 w-4 rounded border-[#CBD5E1] dark:border-[#334155] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                 />
                 <span>AI Deep Analysis</span>
               </label>
-              <label className="flex items-center gap-2 cursor-pointer text-[#111111]">
+              <label className="flex items-center gap-2 cursor-pointer text-[#172033] dark:text-[#F8FAFC]">
                 <input
                   type="checkbox"
                   checked={Boolean(editingPlan.historicalComparisonEnabled)}
                   onChange={(e) =>
                     setEditingPlan({ ...editingPlan, historicalComparisonEnabled: e.target.checked })
                   }
-                  className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                  className="h-4 w-4 rounded border-[#CBD5E1] dark:border-[#334155] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                 />
                 <span>Scan Comparison</span>
               </label>
-              <label className="flex items-center gap-2 cursor-pointer text-[#111111]">
+              <label className="flex items-center gap-2 cursor-pointer text-[#172033] dark:text-[#F8FAFC]">
                 <input
                   type="checkbox"
                   checked={Boolean(editingPlan.reportsCenterEnabled)}
                   onChange={(e) =>
                     setEditingPlan({ ...editingPlan, reportsCenterEnabled: e.target.checked })
                   }
-                  className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                  className="h-4 w-4 rounded border-[#CBD5E1] dark:border-[#334155] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                 />
                 <span>Reports & Exports</span>
               </label>
-              <label className="flex items-center gap-2 cursor-pointer text-[#111111]">
+              <label className="flex items-center gap-2 cursor-pointer text-[#172033] dark:text-[#F8FAFC]">
                 <input
                   type="checkbox"
                   checked={Boolean(editingPlan.monitoringEnabled)}
                   onChange={(e) =>
                     setEditingPlan({ ...editingPlan, monitoringEnabled: e.target.checked })
                   }
-                  className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                  className="h-4 w-4 rounded border-[#CBD5E1] dark:border-[#334155] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                 />
                 <span>Website Monitoring</span>
               </label>
-              <label className="flex items-center gap-2 cursor-pointer text-[#111111]">
+              <label className="flex items-center gap-2 cursor-pointer text-[#172033] dark:text-[#F8FAFC]">
                 <input
                   type="checkbox"
                   checked={Boolean(editingPlan.apiAccessEnabled)}
                   onChange={(e) =>
                     setEditingPlan({ ...editingPlan, apiAccessEnabled: e.target.checked })
                   }
-                  className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                  className="h-4 w-4 rounded border-[#CBD5E1] dark:border-[#334155] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                 />
                 <span>API Access Enabled</span>
               </label>
-              <label className="flex items-center gap-2 cursor-pointer text-[#111111]">
+              <label className="flex items-center gap-2 cursor-pointer text-[#172033] dark:text-[#F8FAFC]">
                 <input
                   type="checkbox"
                   checked={Boolean(editingPlan.highlighted)}
                   onChange={(e) => setEditingPlan({ ...editingPlan, highlighted: e.target.checked })}
-                  className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+                  className="h-4 w-4 rounded border-[#CBD5E1] dark:border-[#334155] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                 />
                 <span>Highlight as Popular</span>
               </label>
             </div>
 
-            <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E5E5]">
+            <div className="flex justify-end gap-2 pt-3 border-t border-[#E4E8F0] dark:border-[#293650]">
               <MpButton variant="secondary" size="sm" onClick={() => setEditingPlan(null)}>
                 Cancel
               </MpButton>
@@ -1787,17 +1787,17 @@ export function AdminPaymentsView({
 
   return (
     <div className="space-y-6">
-      <MpCard soft className="p-4 text-xs text-[#666666] flex flex-wrap items-center justify-between gap-2">
+      <MpCard soft className="p-4 text-xs text-[#596579] dark:text-[#A7B1C5] flex flex-wrap items-center justify-between gap-2">
         <span>
           Razorpay transactions are written exclusively by verified webhook handlers (
-          <span className="font-mono text-[#111111] font-medium">POST /api/webhooks/razorpay</span>
+          <span className="font-mono text-[#172033] dark:text-[#F8FAFC] font-medium">POST /api/webhooks/razorpay</span>
           ). Fake transactions and manual success overrides are disabled by Firestore rules.
         </span>
       </MpCard>
 
       <MpCard className="p-4 flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
         <div className="relative flex-1 max-w-md">
-          <Search className="w-4 h-4 text-[#888888] absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-[#8791A3] dark:text-[#75819A] absolute left-3 top-2.5" />
           <input
             type="text"
             value={search}
@@ -1832,7 +1832,7 @@ export function AdminPaymentsView({
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
-                <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
+                <tr className="border-b border-[#E4E8F0] dark:border-[#293650] bg-[#F0F2FA] dark:bg-[#1B2740] text-[#596579] dark:text-[#A7B1C5]">
                   <th className="py-3 px-4 font-semibold">Transaction / Invoice</th>
                   <th className="py-3 px-4 font-semibold">Customer</th>
                   <th className="py-3 px-4 font-semibold">Plan</th>
@@ -1843,33 +1843,33 @@ export function AdminPaymentsView({
                   <th className="py-3 px-4 font-semibold text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#EFEFEF]">
+              <tbody className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
                 {filteredPayments.map((tx) => {
                   const refundable =
                     tx.status === 'captured' || tx.status === 'partially_refunded';
                   return (
-                    <tr key={tx.id} className="hover:bg-[#F7F7F7]/70 transition-colors">
+                    <tr key={tx.id} className="hover:bg-[#F0F2FA]/70 dark:hover:bg-[#1B2740]/70 transition-colors">
                       <td className="py-3 px-4 font-mono">
-                        <div className="text-[#111111] font-medium">{tx.transactionId}</div>
-                        <div className="text-[11px] text-[#888888]">
+                        <div className="text-[#172033] dark:text-[#F8FAFC] font-medium">{tx.transactionId}</div>
+                        <div className="text-[11px] text-[#8791A3] dark:text-[#75819A]">
                           {tx.invoiceNumber || tx.orderId || '—'}
                         </div>
                       </td>
-                      <td className="py-3 px-4 font-mono text-[#111111]">{tx.userEmail}</td>
-                      <td className="py-3 px-4 text-[#111111]">{tx.planName || tx.planId || '—'}</td>
-                      <td className="py-3 px-4 font-mono text-[#666666]">{tx.paymentMethod}</td>
+                      <td className="py-3 px-4 font-mono text-[#172033] dark:text-[#F8FAFC]">{tx.userEmail}</td>
+                      <td className="py-3 px-4 text-[#172033] dark:text-[#F8FAFC]">{tx.planName || tx.planId || '—'}</td>
+                      <td className="py-3 px-4 font-mono text-[#596579] dark:text-[#A7B1C5]">{tx.paymentMethod}</td>
                       <td className="py-3 px-4">
                         <MpBadge tone={paymentStatusTone(tx.status)}>{tx.status}</MpBadge>
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-[#111111]">
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-[#172033] dark:text-[#F8FAFC]">
                         <div className="font-semibold">{formatInr(tx.amountInr)}</div>
                         {tx.refundAmountInr ? (
-                          <div className="text-[11px] text-[#666666]">
+                          <div className="text-[11px] text-[#596579] dark:text-[#A7B1C5]">
                             -{formatInr(tx.refundAmountInr)} refunded
                           </div>
                         ) : null}
                       </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-[#666666] whitespace-nowrap">
+                      <td className="py-3 px-4 text-right font-mono tabular-nums text-[#596579] dark:text-[#A7B1C5] whitespace-nowrap">
                         {formatDateTime(timestampToMillis(tx.createdAt))}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
@@ -1913,47 +1913,47 @@ export function AdminPaymentsView({
       >
         {invoiceTx && (
           <div className="p-6 text-xs">
-            <dl className="divide-y divide-[#E5E5E5]">
+            <dl className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
               <div className="py-2.5 flex justify-between gap-4">
-                <dt className="text-[#666666]">Customer</dt>
-                <dd className="font-mono text-[#111111]">{invoiceTx.userEmail}</dd>
+                <dt className="text-[#596579] dark:text-[#A7B1C5]">Customer</dt>
+                <dd className="font-mono text-[#172033] dark:text-[#F8FAFC]">{invoiceTx.userEmail}</dd>
               </div>
               <div className="py-2.5 flex justify-between gap-4">
-                <dt className="text-[#666666]">Plan</dt>
-                <dd className="text-[#111111] font-medium">
+                <dt className="text-[#596579] dark:text-[#A7B1C5]">Plan</dt>
+                <dd className="text-[#172033] dark:text-[#F8FAFC] font-medium">
                   {invoiceTx.planName || invoiceTx.planId || '—'}
                 </dd>
               </div>
               <div className="py-2.5 flex justify-between gap-4">
-                <dt className="text-[#666666]">Gateway / Method</dt>
-                <dd className="font-mono text-[#111111]">
+                <dt className="text-[#596579] dark:text-[#A7B1C5]">Gateway / Method</dt>
+                <dd className="font-mono text-[#172033] dark:text-[#F8FAFC]">
                   {invoiceTx.gateway} · {invoiceTx.paymentMethod}
                 </dd>
               </div>
               <div className="py-2.5 flex justify-between gap-4">
-                <dt className="text-[#666666]">Webhook Verified</dt>
-                <dd className="font-mono text-black font-medium">
+                <dt className="text-[#596579] dark:text-[#A7B1C5]">Webhook Verified</dt>
+                <dd className="font-mono text-emerald-600 dark:text-emerald-400 font-medium">
                   {invoiceTx.webhookVerified ? 'HMAC Verified' : 'Unverified'}
                 </dd>
               </div>
               <div className="py-2.5 flex justify-between gap-4">
-                <dt className="text-[#666666]">Amount Charged</dt>
-                <dd className="font-mono text-[#111111] font-semibold">
+                <dt className="text-[#596579] dark:text-[#A7B1C5]">Amount Charged</dt>
+                <dd className="font-mono text-[#172033] dark:text-[#F8FAFC] font-semibold">
                   {formatInr(invoiceTx.amountInr)}
                 </dd>
               </div>
               {invoiceTx.failureReason && (
                 <div className="py-2.5 flex justify-between gap-4">
-                  <dt className="text-[#666666]">Failure Reason</dt>
-                  <dd className="text-[#111111] font-medium text-right">
+                  <dt className="text-[#596579] dark:text-[#A7B1C5]">Failure Reason</dt>
+                  <dd className="text-[#172033] dark:text-[#F8FAFC] font-medium text-right">
                     {invoiceTx.failureReason}
                   </dd>
                 </div>
               )}
               {invoiceTx.refundReason && (
                 <div className="py-2.5 flex justify-between gap-4">
-                  <dt className="text-[#666666]">Refund Note</dt>
-                  <dd className="text-[#666666] text-right">{invoiceTx.refundReason}</dd>
+                  <dt className="text-[#596579] dark:text-[#A7B1C5]">Refund Note</dt>
+                  <dd className="text-[#596579] dark:text-[#A7B1C5] text-right">{invoiceTx.refundReason}</dd>
                 </div>
               )}
             </dl>
@@ -1971,14 +1971,14 @@ export function AdminPaymentsView({
       >
         {refundTx && (
           <form onSubmit={handleSubmitRefund} className="p-6 space-y-4 text-xs">
-            <p className="text-[#666666] leading-relaxed">
+            <p className="text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
               Recording a refund updates transaction{' '}
-              <span className="font-mono text-[#111111] font-medium">{refundTx.transactionId}</span>{' '}
+              <span className="font-mono text-[#172033] dark:text-[#F8FAFC] font-medium">{refundTx.transactionId}</span>{' '}
               (originally {formatInr(refundTx.amountInr)}) in Firestore and logs an immutable audit
               event.
             </p>
             <div className="space-y-1">
-              <label className="block text-[#111111] font-medium">Refund Amount (INR)</label>
+              <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">Refund Amount (INR)</label>
               <input
                 type="number"
                 min={1}
@@ -1990,7 +1990,7 @@ export function AdminPaymentsView({
               />
             </div>
             <div className="space-y-1">
-              <label className="block text-[#111111] font-medium">Refund Reason</label>
+              <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">Refund Reason</label>
               <textarea
                 rows={2}
                 required
@@ -2000,7 +2000,7 @@ export function AdminPaymentsView({
                 className={`${MP_INPUT_CLASS} py-2 text-xs`}
               />
             </div>
-            <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E5E5]">
+            <div className="flex justify-end gap-2 pt-3 border-t border-[#E4E8F0] dark:border-[#293650]">
               <MpButton variant="secondary" size="sm" onClick={() => setRefundTx(null)}>
                 Cancel
               </MpButton>
@@ -2098,39 +2098,39 @@ export function AdminRevenueView({ payments, subscriptions, plans }: AdminRevenu
     <div className="space-y-6">
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MpCard className="p-5">
-          <div className="text-xs text-[#666666]">Actual Collected Net Revenue</div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-black tabular-nums">
+          <div className="text-xs text-[#596579] dark:text-[#A7B1C5]">Actual Collected Net Revenue</div>
+          <div className="mt-2 font-mono text-2xl font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
             {formatInr(analytics.netCollected)}
           </div>
-          <div className="mt-1.5 text-xs text-[#666666] font-mono tabular-nums">
+          <div className="mt-1.5 text-xs text-[#596579] dark:text-[#A7B1C5] font-mono tabular-nums">
             Gross {formatInr(analytics.grossCollected)} · Refunds {formatInr(analytics.totalRefunded)}
           </div>
         </MpCard>
 
         <MpCard className="p-5">
-          <div className="text-xs text-[#666666]">Projected MRR (Active Paid Plans)</div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
+          <div className="text-xs text-[#596579] dark:text-[#A7B1C5]">Projected MRR (Active Paid Plans)</div>
+          <div className="mt-2 font-mono text-2xl font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
             {formatInr(analytics.projectedMrr)}
           </div>
-          <div className="mt-1.5 text-xs text-[#666666] tabular-nums">
+          <div className="mt-1.5 text-xs text-[#596579] dark:text-[#A7B1C5] tabular-nums">
             {analytics.activePaidCount} active paid subscriptions
           </div>
         </MpCard>
 
         <MpCard className="p-5">
-          <div className="text-xs text-[#666666]">Projected ARR</div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
+          <div className="text-xs text-[#596579] dark:text-[#A7B1C5]">Projected ARR</div>
+          <div className="mt-2 font-mono text-2xl font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
             {formatInr(analytics.projectedArr)}
           </div>
-          <div className="mt-1.5 text-xs text-[#666666]">Projected 12-month run-rate</div>
+          <div className="mt-1.5 text-xs text-[#596579] dark:text-[#A7B1C5]">Projected 12-month run-rate</div>
         </MpCard>
 
         <MpCard className="p-5">
-          <div className="text-xs text-[#666666]">Failed Razorpay Attempts</div>
-          <div className="mt-2 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
+          <div className="text-xs text-[#596579] dark:text-[#A7B1C5]">Failed Razorpay Attempts</div>
+          <div className="mt-2 font-mono text-2xl font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
             {analytics.failedCount}
           </div>
-          <div className="mt-1.5 text-xs text-[#666666] font-mono tabular-nums">
+          <div className="mt-1.5 text-xs text-[#596579] dark:text-[#A7B1C5] font-mono tabular-nums">
             {formatInr(analytics.failedTotal)} uncollected
           </div>
         </MpCard>
@@ -2142,7 +2142,7 @@ export function AdminRevenueView({ payments, subscriptions, plans }: AdminRevenu
           subtitle="Verified Razorpay captures minus recorded refunds (INR)"
           buckets={analytics.monthlyBuckets}
           valueFormatter={formatInr}
-          barColor="#111111"
+          barColor="#10B981"
         />
 
         <HorizontalDistributionChart

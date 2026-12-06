@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { ArrowLeft, Bot, CheckCircle2, FileText, Loader2, XCircle } from 'lucide-react';
+import { ArrowLeft, Bot, FileText, Loader2 } from 'lucide-react';
 import { fetchPublicSystemStatus, setAdminSessionToken } from './lib/adminApiClient.ts';
 import {
   fetchBackendSessionStatus,
@@ -33,8 +33,6 @@ import {
 } from './lib/firestoreStore.ts';
 import { useGsapPageTransition } from './lib/gsapAnimations.ts';
 import { analyzeScanResult } from './shared/analysisEngine.ts';
-import { AdminAuthGate } from './components/admin/AdminAuthGate.tsx';
-import { AdminShell } from './components/admin/AdminShell.tsx';
 import { ErrorBoundary } from './components/ErrorBoundary.tsx';
 import { OverviewDashboard } from './components/OverviewDashboard.tsx';
 import { ProfileView } from './components/ProfileView.tsx';
@@ -45,30 +43,79 @@ import { SettingsView } from './components/SettingsView.tsx';
 import { Sidebar } from './components/Sidebar.tsx';
 import { SubscriptionDashboardView } from './components/SubscriptionDashboardView.tsx';
 import { TopBar } from './components/TopBar.tsx';
-import { MpButton, MpModal } from './components/ui/MonochromePrimitives.tsx';
+import { MpButton, MpModal, SemanticBadge, ThemeToggleButton } from './components/ui/MonochromePrimitives.tsx';
 import { TOOL_SPECS, type NavSectionId } from './components/navigationConfig.ts';
 import { ScanResultRenderer } from './components/results/ScanResultRenderer.tsx';
-import { AboutPage } from './components/public/AboutPage.tsx';
 import { AuthPage } from './components/public/AuthPage.tsx';
-import { BlogPages } from './components/public/BlogPages.tsx';
-import { CareersPage } from './components/public/CareersPage.tsx';
-import { ChangelogPage, SystemStatusPage } from './components/public/ChangelogAndStatusPages.tsx';
-import { ContactPage } from './components/public/ContactPage.tsx';
-import { DocumentationPage } from './components/public/DocumentationPage.tsx';
-import { FeaturesPage } from './components/public/FeaturesPage.tsx';
-import { GuidesPages, ResourcesHubPage } from './components/public/GuidesPages.tsx';
-import { HelpCenterPage } from './components/public/HelpAndContactPages.tsx';
 import { HomePage } from './components/public/HomePage.tsx';
-import { LegalAndResourcePages } from './components/public/LegalAndResourcePages.tsx';
 import { MaintenancePage } from './components/public/MaintenancePage.tsx';
-import { PartnersPage } from './components/public/PartnersPage.tsx';
-import { PasswordRecoveryPage } from './components/public/PasswordRecoveryPage.tsx';
-import { PricingPage } from './components/public/PricingPage.tsx';
 import { PublicFooter } from './components/public/PublicFooter.tsx';
 import { PublicNavbar } from './components/public/PublicNavbar.tsx';
 import type { PublicRoute } from './components/public/publicTypes.ts';
-import { SecurityCenterPage } from './components/public/SecurityCenterPage.tsx';
-import { SolutionsPage } from './components/public/SolutionsPage.tsx';
+
+const AdminAuthGate = lazy(() =>
+  import('./components/admin/AdminAuthGate.tsx').then((m) => ({ default: m.AdminAuthGate }))
+);
+const AdminShell = lazy(() =>
+  import('./components/admin/AdminShell.tsx').then((m) => ({ default: m.AdminShell }))
+);
+const AboutPage = lazy(() =>
+  import('./components/public/AboutPage.tsx').then((m) => ({ default: m.AboutPage }))
+);
+const BlogPages = lazy(() =>
+  import('./components/public/BlogPages.tsx').then((m) => ({ default: m.BlogPages }))
+);
+const CareersPage = lazy(() =>
+  import('./components/public/CareersPage.tsx').then((m) => ({ default: m.CareersPage }))
+);
+const ChangelogPage = lazy(() =>
+  import('./components/public/ChangelogAndStatusPages.tsx').then((m) => ({ default: m.ChangelogPage }))
+);
+const SystemStatusPage = lazy(() =>
+  import('./components/public/ChangelogAndStatusPages.tsx').then((m) => ({ default: m.SystemStatusPage }))
+);
+const ContactPage = lazy(() =>
+  import('./components/public/ContactPage.tsx').then((m) => ({ default: m.ContactPage }))
+);
+const DocumentationPage = lazy(() =>
+  import('./components/public/DocumentationPage.tsx').then((m) => ({ default: m.DocumentationPage }))
+);
+const FeaturesPage = lazy(() =>
+  import('./components/public/FeaturesPage.tsx').then((m) => ({ default: m.FeaturesPage }))
+);
+const GuidesPages = lazy(() =>
+  import('./components/public/GuidesPages.tsx').then((m) => ({ default: m.GuidesPages }))
+);
+const ResourcesHubPage = lazy(() =>
+  import('./components/public/GuidesPages.tsx').then((m) => ({ default: m.ResourcesHubPage }))
+);
+const HelpCenterPage = lazy(() =>
+  import('./components/public/HelpAndContactPages.tsx').then((m) => ({ default: m.HelpCenterPage }))
+);
+const LegalAndResourcePages = lazy(() =>
+  import('./components/public/LegalAndResourcePages.tsx').then((m) => ({
+    default: m.LegalAndResourcePages,
+  }))
+);
+const PartnersPage = lazy(() =>
+  import('./components/public/PartnersPage.tsx').then((m) => ({ default: m.PartnersPage }))
+);
+const PasswordRecoveryPage = lazy(() =>
+  import('./components/public/PasswordRecoveryPage.tsx').then((m) => ({
+    default: m.PasswordRecoveryPage,
+  }))
+);
+const PricingPage = lazy(() =>
+  import('./components/public/PricingPage.tsx').then((m) => ({ default: m.PricingPage }))
+);
+const SecurityCenterPage = lazy(() =>
+  import('./components/public/SecurityCenterPage.tsx').then((m) => ({
+    default: m.SecurityCenterPage,
+  }))
+);
+const SolutionsPage = lazy(() =>
+  import('./components/public/SolutionsPage.tsx').then((m) => ({ default: m.SolutionsPage }))
+);
 import type {
   ActiveUserIdentity,
   AdminSessionInfo,
@@ -151,13 +198,13 @@ function isDashboardRoute(route: PublicRoute): boolean {
 
 function sectionForRoute(route: PublicRoute): NavSectionId {
   if (route === '/dashboard/profile') return 'profile';
-  if (route === '/dashboard/billing') return 'subscription';
+  if (route === '/dashboard/billing') return 'billing';
   return 'overview';
 }
 
 function routeForSection(section: NavSectionId): PublicRoute {
   if (section === 'profile') return '/dashboard/profile';
-  if (section === 'subscription') return '/dashboard/billing';
+  if (section === 'subscription' || section === 'billing') return '/dashboard/billing';
   return '/dashboard';
 }
 
@@ -167,8 +214,20 @@ function isScanTool(section: NavSectionId): section is ScanToolId {
     section !== 'reports' &&
     section !== 'history' &&
     section !== 'subscription' &&
+    section !== 'billing' &&
     section !== 'profile' &&
     section !== 'settings'
+  );
+}
+
+function PageSuspenseFallback({ label = 'Loading view...' }: { label?: string }) {
+  return (
+    <div className="min-h-[60vh] bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] flex items-center justify-center p-6 transition-colors">
+      <div className="flex items-center gap-3 text-sm text-[#596579] dark:text-[#A7B1C5]">
+        <Loader2 className="w-5 h-5 animate-spin text-[#7C3AED] dark:text-[#8B5CF6]" />
+        <span>{label}</span>
+      </div>
+    </div>
   );
 }
 
@@ -277,7 +336,7 @@ function MeshPilotApp() {
     if (normalized === '/dashboard/profile') {
       setActiveSection('profile');
     } else if (normalized === '/dashboard/billing') {
-      setActiveSection('subscription');
+      setActiveSection((prev) => (prev === 'subscription' ? 'subscription' : 'billing'));
     }
     if (!rawHash) {
       window.scrollTo({ top: 0, behavior: 'auto' });
@@ -291,10 +350,10 @@ function MeshPilotApp() {
       if (next === '/dashboard/profile') {
         setActiveSection('profile');
       } else if (next === '/dashboard/billing') {
-        setActiveSection('subscription');
+        setActiveSection((prev) => (prev === 'subscription' ? 'subscription' : 'billing'));
       } else if (next === '/dashboard') {
         setActiveSection((prev) =>
-          prev === 'profile' || prev === 'subscription' ? 'overview' : prev
+          prev === 'profile' || prev === 'subscription' || prev === 'billing' ? 'overview' : prev
         );
       }
     };
@@ -419,7 +478,12 @@ function MeshPilotApp() {
       if (route !== targetRoute) {
         navigateTo(targetRoute);
       }
-      if (section === 'overview' || section === 'subscription' || section === 'profile') {
+      if (
+        section === 'overview' ||
+        section === 'subscription' ||
+        section === 'billing' ||
+        section === 'profile'
+      ) {
         void refreshEntitlement();
       }
     },
@@ -691,16 +755,20 @@ function MeshPilotApp() {
 
   // Dedicated Admin Password Recovery Route (/admin/forgot-password)
   if (route === '/admin/forgot-password') {
-    return <PasswordRecoveryPage portal="admin" onNavigate={(r) => navigateTo(r)} />;
+    return (
+      <Suspense fallback={<PageSuspenseFallback label="Loading administrator recovery..." />}>
+        <PasswordRecoveryPage portal="admin" onNavigate={(r) => navigateTo(r)} />
+      </Suspense>
+    );
   }
 
   // Dedicated Super Admin & Admin Portal (/admin, /admin/login, /admin/dashboard)
   if (route === '/admin' || route === '/admin/login' || route === '/admin/dashboard') {
     if (authLoading) {
       return (
-        <div className="min-h-screen bg-[#F7F7F7] text-[#111111] flex items-center justify-center p-6">
-          <div className="flex items-center gap-3 text-sm text-[#666666]">
-            <Loader2 className="w-5 h-5 animate-spin text-black" />
+        <div className="min-h-screen bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] flex items-center justify-center p-6 transition-colors">
+          <div className="flex items-center gap-3 text-sm text-[#596579] dark:text-[#A7B1C5]">
+            <Loader2 className="w-5 h-5 animate-spin text-[#7C3AED] dark:text-[#8B5CF6]" />
             <span>Verifying administrator session...</span>
           </div>
         </div>
@@ -709,77 +777,83 @@ function MeshPilotApp() {
 
     if (!adminSession) {
       return (
-        <AdminAuthGate
-          sessionNotice={adminSessionNotice}
-          onAuthenticated={(session) => {
-            setAdminSessionNotice(null);
-            setAdminSession(session);
-            navigateTo('/admin/dashboard');
-          }}
-          onNavigate={(r) => navigateTo(r)}
-        />
+        <Suspense fallback={<PageSuspenseFallback label="Loading admin authentication..." />}>
+          <AdminAuthGate
+            sessionNotice={adminSessionNotice}
+            onAuthenticated={(session) => {
+              setAdminSessionNotice(null);
+              setAdminSession(session);
+              navigateTo('/admin/dashboard');
+            }}
+            onNavigate={(r) => navigateTo(r)}
+          />
+        </Suspense>
       );
     }
 
     return (
-      <AdminShell
-        session={adminSession}
-        onLockAdminSession={async () => {
-          await logoutAdminSession();
-          setAdminSessionToken(null);
-          setAdminSession(null);
-          navigateTo('/admin/login');
-        }}
-        onSignOut={async () => {
-          await handleSignOut();
-          navigateTo('/admin/login');
-        }}
-        onGoPublic={() => {
-          void fetchPublicSystemStatus()
-            .then((s) => setPublicStatus(s))
-            .catch(() => {});
-          navigateTo('/');
-        }}
-        onPublicSettingsChanged={(next) => {
-          setPublicStatus({
-            maintenanceMode: Boolean(next.maintenanceMode),
-            ...(next.maintenanceHeading ? { maintenanceHeading: next.maintenanceHeading } : {}),
-            maintenanceMessage: next.maintenanceMessage,
-            ...(next.maintenanceReason ? { maintenanceReason: next.maintenanceReason } : {}),
-            ...(next.maintenanceStartAt ? { maintenanceStartAt: next.maintenanceStartAt } : {}),
-            ...(next.maintenanceEndAt ? { maintenanceEndAt: next.maintenanceEndAt } : {}),
-            ...(next.maintenanceLatestUpdate
-              ? { maintenanceLatestUpdate: next.maintenanceLatestUpdate }
-              : {}),
-            maintenanceProgressPercent: next.maintenanceProgressPercent ?? null,
-            maintenanceRetryLater: next.maintenanceRetryLater !== false,
-            ...(next.maintenanceSupportUrl
-              ? { maintenanceSupportUrl: next.maintenanceSupportUrl }
-              : {}),
-            maintenanceServiceStatuses: next.maintenanceServiceStatuses ?? {},
-            ...(next.maintenanceUpdatedAt
-              ? { maintenanceUpdatedAt: next.maintenanceUpdatedAt }
-              : {}),
-            registrationEnabled: Boolean(next.registrationEnabled),
-            platformName: next.platformName,
-            brandTagline: next.brandTagline,
-          });
-        }}
-      />
+      <Suspense fallback={<PageSuspenseFallback label="Loading administration console..." />}>
+        <AdminShell
+          session={adminSession}
+          onLockAdminSession={async () => {
+            await logoutAdminSession();
+            setAdminSessionToken(null);
+            setAdminSession(null);
+            navigateTo('/admin/login');
+          }}
+          onSignOut={async () => {
+            await handleSignOut();
+            navigateTo('/admin/login');
+          }}
+          onGoPublic={() => {
+            void fetchPublicSystemStatus()
+              .then((s) => setPublicStatus(s))
+              .catch(() => {});
+            navigateTo('/');
+          }}
+          onPublicSettingsChanged={(next) => {
+            setPublicStatus({
+              maintenanceMode: Boolean(next.maintenanceMode),
+              ...(next.maintenanceHeading ? { maintenanceHeading: next.maintenanceHeading } : {}),
+              maintenanceMessage: next.maintenanceMessage,
+              ...(next.maintenanceReason ? { maintenanceReason: next.maintenanceReason } : {}),
+              ...(next.maintenanceStartAt ? { maintenanceStartAt: next.maintenanceStartAt } : {}),
+              ...(next.maintenanceEndAt ? { maintenanceEndAt: next.maintenanceEndAt } : {}),
+              ...(next.maintenanceLatestUpdate
+                ? { maintenanceLatestUpdate: next.maintenanceLatestUpdate }
+                : {}),
+              maintenanceProgressPercent: next.maintenanceProgressPercent ?? null,
+              maintenanceRetryLater: next.maintenanceRetryLater !== false,
+              ...(next.maintenanceSupportUrl
+                ? { maintenanceSupportUrl: next.maintenanceSupportUrl }
+                : {}),
+              maintenanceServiceStatuses: next.maintenanceServiceStatuses ?? {},
+              ...(next.maintenanceUpdatedAt
+                ? { maintenanceUpdatedAt: next.maintenanceUpdatedAt }
+                : {}),
+              registrationEnabled: Boolean(next.registrationEnabled),
+              platformName: next.platformName,
+              brandTagline: next.brandTagline,
+            });
+          }}
+        />
+      </Suspense>
     );
   }
 
   // Dedicated Customer Password Recovery Route (/forgot-password)
   if (route === '/forgot-password' && !publicStatus.maintenanceMode) {
     return (
-      <div className="min-h-screen bg-white text-[#111111] flex flex-col">
+      <div className="min-h-screen bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] flex flex-col transition-colors">
         <PublicNavbar
           currentRoute={route}
           user={effectiveUser}
           onNavigate={(r) => navigateTo(r)}
         />
         <main className="flex-1">
-          <PasswordRecoveryPage portal="user" onNavigate={(r) => navigateTo(r)} />
+          <Suspense fallback={<PageSuspenseFallback />}>
+            <PasswordRecoveryPage portal="user" onNavigate={(r) => navigateTo(r)} />
+          </Suspense>
         </main>
         <PublicFooter onNavigate={(r) => navigateTo(r)} />
       </div>
@@ -801,31 +875,32 @@ function MeshPilotApp() {
 
     if (isMaintenanceSafePage) {
       return (
-        <div className="min-h-screen bg-white text-[#111111] flex flex-col">
-          <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-[#E5E5E5]">
+        <div className="min-h-screen bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] flex flex-col transition-colors">
+          <header className="sticky top-0 z-30 bg-white/90 dark:bg-[#10182B]/90 backdrop-blur-md border-b border-[#E4E8F0] dark:border-[#293650]">
             <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
               <button
                 type="button"
                 onClick={() => navigateTo('/')}
-                className="flex items-center gap-2.5 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black rounded-lg"
+                className="flex items-center gap-2.5 text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED] dark:focus-visible:ring-[#8B5CF6] rounded-lg"
               >
-                <div className="w-8 h-8 rounded-lg bg-black border border-black overflow-hidden flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-lg bg-[#7C3AED]/10 dark:bg-[#8B5CF6]/15 border border-[#7C3AED]/25 dark:border-[#8B5CF6]/30 overflow-hidden flex items-center justify-center shrink-0">
                   <img
                     src="/assets/aistudio/logo-128_8b9eedd3.png"
                     alt={publicStatus.platformName || 'MeshPilot'}
-                    className="w-full h-full object-cover grayscale contrast-125"
+                    className="w-full h-full object-cover"
                   />
                 </div>
-                <span className="text-base font-bold tracking-tight text-black">
+                <span className="text-base font-bold tracking-tight text-[#172033] dark:text-[#F8FAFC]">
                   {publicStatus.platformName || 'MeshPilot'}
                 </span>
               </button>
 
-              <div className="flex items-center gap-4">
-                <span className="hidden sm:inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.12em] text-[#666666]">
-                  <span className="w-2 h-2 rounded-full bg-black inline-block" aria-hidden="true" />
+              <div className="flex items-center gap-3">
+                <span className="hidden sm:inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.12em] text-amber-700 dark:text-amber-300">
+                  <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse inline-block" aria-hidden="true" />
                   <span>MAINTENANCE MODE</span>
                 </span>
+                <ThemeToggleButton />
                 <MpButton
                   type="button"
                   variant="outline"
@@ -840,21 +915,23 @@ function MeshPilotApp() {
           </header>
 
           <main className="flex-1">
-            {route === '/contact' && <ContactPage onNavigate={(r) => navigateTo(r)} />}
-            {(route === '/support' || route === '/help' || route === '/faq') && (
-              <HelpCenterPage route={route} onNavigate={(r) => navigateTo(r)} />
-            )}
-            {(route === '/privacy' ||
-              route === '/terms' ||
-              route === '/cookies' ||
-              route === '/acceptable-use' ||
-              route === '/data-processing') && (
-              <LegalAndResourcePages route={route} onNavigate={(r) => navigateTo(r)} />
-            )}
+            <Suspense fallback={<PageSuspenseFallback />}>
+              {route === '/contact' && <ContactPage onNavigate={(r) => navigateTo(r)} />}
+              {(route === '/support' || route === '/help' || route === '/faq') && (
+                <HelpCenterPage route={route} onNavigate={(r) => navigateTo(r)} />
+              )}
+              {(route === '/privacy' ||
+                route === '/terms' ||
+                route === '/cookies' ||
+                route === '/acceptable-use' ||
+                route === '/data-processing') && (
+                <LegalAndResourcePages route={route} onNavigate={(r) => navigateTo(r)} />
+              )}
+            </Suspense>
           </main>
 
-          <footer className="bg-white border-t border-[#E5E5E5]">
-            <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#666666]">
+          <footer className="bg-white dark:bg-[#10182B] border-t border-[#E4E8F0] dark:border-[#293650]">
+            <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#596579] dark:text-[#A7B1C5]">
               <div>
                 © {new Date().getFullYear()} {publicStatus.platformName || 'MeshPilot'}. Complete Visibility. Smarter Website Security.
               </div>
@@ -862,21 +939,21 @@ function MeshPilotApp() {
                 <button
                   type="button"
                   onClick={() => navigateTo('/')}
-                  className="hover:text-black transition-colors cursor-pointer"
+                  className="hover:text-[#7C3AED] dark:hover:text-[#38BDF8] transition-colors cursor-pointer"
                 >
                   Status Page
                 </button>
                 <button
                   type="button"
                   onClick={() => navigateTo('/privacy')}
-                  className="hover:text-black transition-colors cursor-pointer"
+                  className="hover:text-[#7C3AED] dark:hover:text-[#38BDF8] transition-colors cursor-pointer"
                 >
                   Privacy Policy
                 </button>
                 <button
                   type="button"
                   onClick={() => navigateTo('/terms')}
-                  className="hover:text-black transition-colors cursor-pointer"
+                  className="hover:text-[#7C3AED] dark:hover:text-[#38BDF8] transition-colors cursor-pointer"
                 >
                   Terms of Service
                 </button>
@@ -906,7 +983,7 @@ function MeshPilotApp() {
 
   if (!isDashboardRoute(route)) {
     return (
-      <div className="min-h-screen bg-white text-[#111111] flex flex-col">
+      <div className="min-h-screen bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] flex flex-col transition-colors">
         <PublicNavbar
           currentRoute={route}
           user={effectiveUser}
@@ -914,81 +991,83 @@ function MeshPilotApp() {
         />
 
         <main className="flex-1">
-          {route === '/' && <HomePage user={effectiveUser} onNavigate={(r) => navigateTo(r)} />}
-          {route === '/features' && (
-            <FeaturesPage user={effectiveUser} onNavigate={(r) => navigateTo(r)} />
-          )}
-          {route === '/solutions' && (
-            <SolutionsPage user={effectiveUser} onNavigate={(r) => navigateTo(r)} />
-          )}
-          {route === '/pricing' && (
-            <PricingPage user={effectiveUser} onNavigate={(r) => navigateTo(r)} />
-          )}
-          {(route === '/docs' || route === '/documentation' || route === '/api-docs') && (
-            <DocumentationPage
-              user={effectiveUser}
-              onNavigate={(r) => navigateTo(r)}
-              initialTopic={route === '/api-docs' ? 'api' : undefined}
-            />
-          )}
-          {route === '/about' && (
-            <AboutPage user={effectiveUser} onNavigate={(r) => navigateTo(r)} />
-          )}
-          {route === '/careers' && <CareersPage onNavigate={(r) => navigateTo(r)} />}
-          {route === '/partners' && <PartnersPage onNavigate={(r) => navigateTo(r)} />}
-          {(route === '/security' || route === '/security/report') && (
-            <SecurityCenterPage
-              mode={route === '/security/report' ? 'report' : 'overview'}
-              onNavigate={(r) => navigateTo(r)}
-            />
-          )}
-          {route === '/contact' && <ContactPage onNavigate={(r) => navigateTo(r)} />}
-          {route === '/blog' && <BlogPages onNavigate={(r) => navigateTo(r)} />}
-          {route.startsWith('/blog/category/') && (
-            <BlogPages
-              initialCategory={decodeURIComponent(route.slice('/blog/category/'.length))}
-              onNavigate={(r) => navigateTo(r)}
-            />
-          )}
-          {route.startsWith('/blog/') && !route.startsWith('/blog/category/') && (
-            <BlogPages
-              slug={decodeURIComponent(route.slice('/blog/'.length))}
-              onNavigate={(r) => navigateTo(r)}
-            />
-          )}
-          {route === '/resources' && <ResourcesHubPage onNavigate={(r) => navigateTo(r)} />}
-          {route === '/guides' && <GuidesPages onNavigate={(r) => navigateTo(r)} />}
-          {route.startsWith('/guides/') && (
-            <GuidesPages
-              slug={decodeURIComponent(route.slice('/guides/'.length))}
-              onNavigate={(r) => navigateTo(r)}
-            />
-          )}
-          {route === '/changelog' && <ChangelogPage onNavigate={(r) => navigateTo(r)} />}
-          {route === '/status' && <SystemStatusPage onNavigate={(r) => navigateTo(r)} />}
-          {(route === '/support' || route === '/help' || route === '/faq') && (
-            <HelpCenterPage route={route} onNavigate={(r) => navigateTo(r)} />
-          )}
-          {(route === '/login' || route === '/register') && (
-            <AuthPage
-              mode={route === '/login' ? 'login' : 'register'}
-              user={effectiveUser}
-              authLoading={authLoading}
-              authError={authError}
-              sessionNotice={userSessionNotice}
-              registrationEnabled={publicStatus.registrationEnabled}
-              onGoogleSignIn={(rememberMe) => handleGoogleSignIn(rememberMe)}
-              onEmailAuthenticated={handleEmailAuthenticated}
-              onNavigate={(r) => navigateTo(r)}
-            />
-          )}
-          {(route === '/privacy' ||
-            route === '/terms' ||
-            route === '/cookies' ||
-            route === '/acceptable-use' ||
-            route === '/data-processing') && (
-            <LegalAndResourcePages route={route} onNavigate={(r) => navigateTo(r)} />
-          )}
+          <Suspense fallback={<PageSuspenseFallback />}>
+            {route === '/' && <HomePage user={effectiveUser} onNavigate={(r) => navigateTo(r)} />}
+            {route === '/features' && (
+              <FeaturesPage user={effectiveUser} onNavigate={(r) => navigateTo(r)} />
+            )}
+            {route === '/solutions' && (
+              <SolutionsPage user={effectiveUser} onNavigate={(r) => navigateTo(r)} />
+            )}
+            {route === '/pricing' && (
+              <PricingPage user={effectiveUser} onNavigate={(r) => navigateTo(r)} />
+            )}
+            {(route === '/docs' || route === '/documentation' || route === '/api-docs') && (
+              <DocumentationPage
+                user={effectiveUser}
+                onNavigate={(r) => navigateTo(r)}
+                initialTopic={route === '/api-docs' ? 'api' : undefined}
+              />
+            )}
+            {route === '/about' && (
+              <AboutPage user={effectiveUser} onNavigate={(r) => navigateTo(r)} />
+            )}
+            {route === '/careers' && <CareersPage onNavigate={(r) => navigateTo(r)} />}
+            {route === '/partners' && <PartnersPage onNavigate={(r) => navigateTo(r)} />}
+            {(route === '/security' || route === '/security/report') && (
+              <SecurityCenterPage
+                mode={route === '/security/report' ? 'report' : 'overview'}
+                onNavigate={(r) => navigateTo(r)}
+              />
+            )}
+            {route === '/contact' && <ContactPage onNavigate={(r) => navigateTo(r)} />}
+            {route === '/blog' && <BlogPages onNavigate={(r) => navigateTo(r)} />}
+            {route.startsWith('/blog/category/') && (
+              <BlogPages
+                initialCategory={decodeURIComponent(route.slice('/blog/category/'.length))}
+                onNavigate={(r) => navigateTo(r)}
+              />
+            )}
+            {route.startsWith('/blog/') && !route.startsWith('/blog/category/') && (
+              <BlogPages
+                slug={decodeURIComponent(route.slice('/blog/'.length))}
+                onNavigate={(r) => navigateTo(r)}
+              />
+            )}
+            {route === '/resources' && <ResourcesHubPage onNavigate={(r) => navigateTo(r)} />}
+            {route === '/guides' && <GuidesPages onNavigate={(r) => navigateTo(r)} />}
+            {route.startsWith('/guides/') && (
+              <GuidesPages
+                slug={decodeURIComponent(route.slice('/guides/'.length))}
+                onNavigate={(r) => navigateTo(r)}
+              />
+            )}
+            {route === '/changelog' && <ChangelogPage onNavigate={(r) => navigateTo(r)} />}
+            {route === '/status' && <SystemStatusPage onNavigate={(r) => navigateTo(r)} />}
+            {(route === '/support' || route === '/help' || route === '/faq') && (
+              <HelpCenterPage route={route} onNavigate={(r) => navigateTo(r)} />
+            )}
+            {(route === '/login' || route === '/register') && (
+              <AuthPage
+                mode={route === '/login' ? 'login' : 'register'}
+                user={effectiveUser}
+                authLoading={authLoading}
+                authError={authError}
+                sessionNotice={userSessionNotice}
+                registrationEnabled={publicStatus.registrationEnabled}
+                onGoogleSignIn={(rememberMe) => handleGoogleSignIn(rememberMe)}
+                onEmailAuthenticated={handleEmailAuthenticated}
+                onNavigate={(r) => navigateTo(r)}
+              />
+            )}
+            {(route === '/privacy' ||
+              route === '/terms' ||
+              route === '/cookies' ||
+              route === '/acceptable-use' ||
+              route === '/data-processing') && (
+              <LegalAndResourcePages route={route} onNavigate={(r) => navigateTo(r)} />
+            )}
+          </Suspense>
         </main>
 
         <PublicFooter onNavigate={(r) => navigateTo(r)} />
@@ -999,9 +1078,9 @@ function MeshPilotApp() {
   // /dashboard Route (requires authenticated effectiveUser)
   if (authLoading || !effectiveUser) {
     return (
-      <div className="min-h-screen bg-[#F7F7F7] text-[#111111] flex items-center justify-center p-6">
-        <div className="flex items-center gap-3 text-sm text-[#666666]">
-          <Loader2 className="w-5 h-5 animate-spin text-black" />
+      <div className="min-h-screen bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] flex items-center justify-center p-6 transition-colors">
+        <div className="flex items-center gap-3 text-sm text-[#596579] dark:text-[#A7B1C5]">
+          <Loader2 className="w-5 h-5 animate-spin text-[#7C3AED] dark:text-[#8B5CF6]" />
           <span>Loading your MeshPilot workspace...</span>
         </div>
       </div>
@@ -1009,7 +1088,7 @@ function MeshPilotApp() {
   }
 
   return (
-    <div className="min-h-screen bg-[#F7F7F7] text-[#111111] flex">
+    <div className="min-h-screen bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] flex transition-colors">
       <Sidebar
         activeSection={activeSection}
         onSelect={selectDashboardSection}
@@ -1025,8 +1104,17 @@ function MeshPilotApp() {
           user={effectiveUser}
           authLoading={authLoading}
           entitlement={entitlement}
+          announcements={targetedAnnouncements}
+          scans={scans}
+          onNavigateSection={selectDashboardSection}
+          onInspectScan={(scan) => {
+            setModalAiError(null);
+            setInspectedScan(scan);
+          }}
           onOpenSubscription={() => selectDashboardSection('subscription')}
+          onOpenBilling={() => selectDashboardSection('billing')}
           onOpenProfile={() => selectDashboardSection('profile')}
+          onOpenSettings={() => selectDashboardSection('settings')}
           onSignIn={() => navigateTo('/login')}
           onSignOut={() => void handleSignOut().then(() => navigateTo('/login'))}
           onOpenMobileNav={() => setMobileNavOpen(true)}
@@ -1035,7 +1123,7 @@ function MeshPilotApp() {
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-[1400px] w-full mx-auto">
           <div ref={dashboardOutletRef} className="space-y-6">
             {firestoreError && (
-              <div className="p-4 rounded-xl bg-white border border-black text-xs text-[#111111] font-medium">
+              <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 font-medium">
                 Database sync error: {firestoreError}
               </div>
             )}
@@ -1097,12 +1185,13 @@ function MeshPilotApp() {
               />
             )}
 
-            {activeSection === 'subscription' && (
+            {(activeSection === 'subscription' || activeSection === 'billing') && (
               <SubscriptionDashboardView
                 entitlement={entitlement}
                 loading={entitlementLoading}
                 userEmail={effectiveUser.email}
                 userName={effectiveUser.displayName}
+                initialSection={activeSection === 'billing' ? 'billing' : 'subscription'}
                 onRefreshEntitlement={refreshEntitlement}
               />
             )}
@@ -1167,26 +1256,20 @@ function MeshPilotApp() {
             <div className="flex flex-wrap items-center justify-between gap-4 text-xs">
               <div className="flex flex-wrap items-center gap-3">
                 {inspectedScan.status === 'success' ? (
-                  <span className="inline-flex items-center gap-1.5 text-black font-semibold">
-                    <CheckCircle2 className="w-4 h-4" />
-                    Success
-                  </span>
+                  <SemanticBadge tone="operational" label="Success" />
                 ) : (
-                  <span className="inline-flex items-center gap-1.5 text-[#111111] font-semibold">
-                    <XCircle className="w-4 h-4" />
-                    Failed
-                  </span>
+                  <SemanticBadge tone="critical" label="Failed" />
                 )}
-                <span className="text-[#CCCCCC]" aria-hidden="true">
+                <span className="text-[#8791A3] dark:text-[#75819A]" aria-hidden="true">
                   ·
                 </span>
-                <span className="font-mono text-[#111111] tabular-nums">
+                <span className="font-mono text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   {inspectedScan.durationMs} ms
                 </span>
-                <span className="text-[#CCCCCC]" aria-hidden="true">
+                <span className="text-[#8791A3] dark:text-[#75819A]" aria-hidden="true">
                   ·
                 </span>
-                <span className="text-[#666666] tabular-nums">
+                <span className="text-[#596579] dark:text-[#A7B1C5] tabular-nums">
                   {timestampToMillis(inspectedScan.createdAt)
                     ? new Date(timestampToMillis(inspectedScan.createdAt)).toLocaleString()
                     : 'Just now'}
@@ -1227,20 +1310,20 @@ function MeshPilotApp() {
               )}
             </div>
 
-            <div className="text-sm text-[#111111]">{inspectedScan.summary}</div>
+            <div className="text-sm text-[#172033] dark:text-[#F8FAFC]">{inspectedScan.summary}</div>
 
             {modalAiError && (
-              <div className="p-3 rounded-lg bg-[#F7F7F7] border border-black text-xs text-[#111111] font-medium">
+              <div className="p-3 rounded-lg bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-xs text-rose-700 dark:text-rose-300 font-medium">
                 {modalAiError}
               </div>
             )}
 
             {inspectedScan.aiAnalysis && (
-              <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-2">
-                <div className="text-xs font-semibold text-black">
+              <div className="p-4 rounded-xl bg-[#F0F2FA] dark:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650] space-y-2">
+                <div className="text-xs font-semibold text-[#7C3AED] dark:text-[#38BDF8]">
                   Security Posture Analysis
                 </div>
-                <div className="text-xs text-[#444444] whitespace-pre-wrap leading-relaxed">
+                <div className="text-xs text-[#596579] dark:text-[#A7B1C5] whitespace-pre-wrap leading-relaxed">
                   {inspectedScan.aiAnalysis}
                 </div>
               </div>
@@ -1252,7 +1335,7 @@ function MeshPilotApp() {
                 raw={inspectedScan.results.raw}
               />
             ) : inspectedScan.errorMessage ? (
-              <div className="p-4 rounded-xl bg-[#F7F7F7] border border-black text-xs text-[#111111]">
+              <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 text-xs text-rose-700 dark:text-rose-300">
                 {inspectedScan.errorMessage}
               </div>
             ) : null}

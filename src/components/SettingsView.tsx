@@ -60,6 +60,7 @@ import {
   MpCard,
   MpModal,
   MpSkeleton,
+  SemanticBadge,
 } from './ui/MonochromePrimitives.tsx';
 
 const ROOT_ADMIN_EMAIL = 'sahil265064@gmail.com';
@@ -391,10 +392,10 @@ export function SettingsView({
       <MpCard className="p-5 sm:p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <h2 className="text-base font-semibold text-black">
+            <h2 className="text-base font-semibold text-[#172033] dark:text-[#F8FAFC]">
               System Health & API Connectivity
             </h2>
-            <p className="text-xs text-[#666666] mt-0.5">
+            <p className="text-xs text-[#596579] dark:text-[#A7B1C5] mt-0.5">
               Live status of backend services, Geekflare integration, and Firestore persistence
             </p>
           </div>
@@ -412,7 +413,7 @@ export function SettingsView({
         </div>
 
         {statusError && (
-          <div className="p-3.5 rounded-lg bg-[#F7F7F7] border border-black text-xs text-[#111111]">
+          <div className="p-3.5 rounded-lg bg-rose-500/10 border border-rose-500/30 text-xs text-rose-700 dark:text-rose-300">
             {statusError}
           </div>
         )}
@@ -425,60 +426,62 @@ export function SettingsView({
           </div>
         ) : status ? (
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-2">
-              <div className="flex items-center gap-2 text-xs text-[#666666]">
-                <Server className="w-3.5 h-3.5 text-[#888888]" />
+            <div className="p-4 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] space-y-2">
+              <div className="flex items-center gap-2 text-xs text-[#596579] dark:text-[#A7B1C5]">
+                <Server className="w-3.5 h-3.5 text-[#8791A3] dark:text-[#75819A]" />
                 <span>Backend Server</span>
               </div>
-              <div className="flex items-center gap-2 text-sm font-semibold text-black">
-                <CheckCircle2 className="w-4 h-4" />
+              <div className="flex items-center gap-2 text-sm font-semibold text-emerald-600 dark:text-emerald-400">
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
                 <span>Healthy & Authenticated</span>
               </div>
-              <div className="text-xs text-[#888888] font-mono tabular-nums">
+              <div className="text-xs text-[#8791A3] dark:text-[#75819A] font-mono tabular-nums">
                 {new Date(status.serverTimestamp).toLocaleTimeString()}
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-2">
-              <div className="flex items-center gap-2 text-xs text-[#666666]">
-                <ShieldCheck className="w-3.5 h-3.5 text-[#888888]" />
+            <div className="p-4 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] space-y-2">
+              <div className="flex items-center gap-2 text-xs text-[#596579] dark:text-[#A7B1C5]">
+                <ShieldCheck className="w-3.5 h-3.5 text-[#8791A3] dark:text-[#75819A]" />
                 <span>Geekflare API Key</span>
               </div>
               {status.geekflareConfigured ? (
-                <div className="flex items-center gap-2 text-sm font-semibold text-black">
-                  <CheckCircle2 className="w-4 h-4" />
+                <div className="flex items-center gap-2 text-sm font-semibold text-emerald-600 dark:text-emerald-400">
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
                   <span>Configured ({status.geekflareMaskedKey})</span>
                 </div>
               ) : (
-                <div className="flex items-center gap-2 text-sm font-semibold text-[#666666]">
-                  <XCircle className="w-4 h-4" />
+                <div className="flex items-center gap-2 text-sm font-semibold text-amber-600 dark:text-amber-400">
+                  <XCircle className="w-4 h-4 shrink-0" />
                   <span>Not Configured in Secrets</span>
                 </div>
               )}
-              <div className="text-xs text-[#666666]">
+              <div className="text-xs text-[#596579] dark:text-[#A7B1C5]">
                 {status.geekflareReachabilityMessage ||
                   'Secret key remains strictly isolated on the backend server.'}
               </div>
             </div>
 
-            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-2">
-              <div className="flex items-center gap-2 text-xs text-[#666666]">
-                <Database className="w-3.5 h-3.5 text-[#888888]" />
+            <div className="p-4 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] space-y-2">
+              <div className="flex items-center gap-2 text-xs text-[#596579] dark:text-[#A7B1C5]">
+                <Database className="w-3.5 h-3.5 text-[#8791A3] dark:text-[#75819A]" />
                 <span>Database Connection</span>
               </div>
               <div
                 className={`flex items-center gap-2 text-sm font-semibold ${
-                  dbStatus?.ok ? 'text-black' : 'text-[#666666]'
+                  dbStatus?.ok
+                    ? 'text-emerald-600 dark:text-emerald-400'
+                    : 'text-rose-600 dark:text-rose-400'
                 }`}
               >
                 {dbStatus?.ok ? (
-                  <CheckCircle2 className="w-4 h-4" />
+                  <CheckCircle2 className="w-4 h-4 shrink-0" />
                 ) : (
-                  <XCircle className="w-4 h-4" />
+                  <XCircle className="w-4 h-4 shrink-0" />
                 )}
                 <span>{dbStatus?.ok ? 'Firestore Connected' : 'Firestore Offline'}</span>
               </div>
-              <div className="text-xs text-[#666666]">
+              <div className="text-xs text-[#596579] dark:text-[#A7B1C5]">
                 {dbStatus?.message || 'Real-time scan persistence active'}
               </div>
             </div>
@@ -489,65 +492,69 @@ export function SettingsView({
       {/* Application Limits & API Credit Usage */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <MpCard className="p-5 sm:p-6 space-y-4">
-          <h3 className="text-sm font-semibold text-black">
+          <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
             Scan Limits & Security Controls
           </h3>
           {status && (
-            <div className="divide-y divide-[#E5E5E5] text-xs">
+            <div className="divide-y divide-[#E4E8F0] dark:divide-[#293650] text-xs">
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-[#666666]">Standard Scan Rate Limit</span>
-                <span className="font-mono text-black tabular-nums">
+                <span className="text-[#596579] dark:text-[#A7B1C5]">Standard Scan Rate Limit</span>
+                <span className="font-mono text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   {status.rateLimits.standardPerMinute} requests / min
                 </span>
               </div>
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-[#666666]">Open Port Scanner Rate Limit</span>
-                <span className="font-mono text-black tabular-nums">
+                <span className="text-[#596579] dark:text-[#A7B1C5]">Open Port Scanner Rate Limit</span>
+                <span className="font-mono text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   {status.rateLimits.portScanPerMinute} requests / min
                 </span>
               </div>
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-[#666666]">Upstream Request Timeout</span>
-                <span className="font-mono text-black tabular-nums">
+                <span className="text-[#596579] dark:text-[#A7B1C5]">Upstream Request Timeout</span>
+                <span className="font-mono text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   {Math.round(status.rateLimits.requestTimeoutMs / 1000)}s
                 </span>
               </div>
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-[#666666]">SSRF & Private IP Guard</span>
-                <span className="text-black font-semibold">
-                  {status.securityControls.ssrfProtection ? 'Enforced' : 'Disabled'}
-                </span>
+                <span className="text-[#596579] dark:text-[#A7B1C5]">SSRF & Private IP Guard</span>
+                <SemanticBadge
+                  tone={status.securityControls.ssrfProtection ? 'operational' : 'critical'}
+                  label={status.securityControls.ssrfProtection ? 'Enforced' : 'Disabled'}
+                />
               </div>
               <div className="py-2.5 flex items-center justify-between">
-                <span className="text-[#666666]">Firebase Token Verification</span>
-                <span className="text-black font-semibold">
-                  {status.securityControls.firebaseTokenVerification ? 'Enforced' : 'Disabled'}
-                </span>
+                <span className="text-[#596579] dark:text-[#A7B1C5]">Firebase Token Verification</span>
+                <SemanticBadge
+                  tone={status.securityControls.firebaseTokenVerification ? 'operational' : 'critical'}
+                  label={status.securityControls.firebaseTokenVerification ? 'Enforced' : 'Disabled'}
+                />
               </div>
             </div>
           )}
         </MpCard>
 
         <MpCard className="p-5 sm:p-6 space-y-4">
-          <h3 className="text-sm font-semibold text-black">API Usage & Credit Tracking</h3>
+          <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
+            API Usage & Credit Tracking
+          </h3>
           <div className="grid grid-cols-2 gap-4">
-            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
-              <div className="text-xs text-[#666666]">Total Scans Logged</div>
-              <div className="mt-1 font-mono text-2xl font-semibold text-black tabular-nums">
+            <div className="p-4 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650]">
+              <div className="text-xs text-[#596579] dark:text-[#A7B1C5]">Total Scans Logged</div>
+              <div className="mt-1 font-mono text-2xl font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                 {apiUsage?.totalScans ?? 0}
               </div>
             </div>
-            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
-              <div className="text-xs text-[#666666]">Credits Consumed</div>
-              <div className="mt-1 font-mono text-2xl font-semibold text-black tabular-nums">
+            <div className="p-4 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650]">
+              <div className="text-xs text-[#596579] dark:text-[#A7B1C5]">Credits Consumed</div>
+              <div className="mt-1 font-mono text-2xl font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                 {apiUsage?.totalCreditsUsed ?? 0}
               </div>
             </div>
           </div>
-          <div className="text-xs text-[#666666] space-y-1">
+          <div className="text-xs text-[#596579] dark:text-[#A7B1C5] space-y-1">
             <div>
               Last Reported Remaining Credits:{' '}
-              <span className="font-mono text-black tabular-nums">
+              <span className="font-mono text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                 {apiUsage?.lastCreditsRemaining !== undefined
                   ? apiUsage.lastCreditsRemaining
                   : 'Reported when provider headers include balance'}
@@ -555,7 +562,7 @@ export function SettingsView({
             </div>
             <div>
               Most Recent Tool:{' '}
-              <span className="font-mono text-black">
+              <span className="font-mono text-[#172033] dark:text-[#F8FAFC]">
                 {apiUsage?.lastTool || 'None executed yet'}
               </span>
             </div>
@@ -566,8 +573,10 @@ export function SettingsView({
       {/* Authorized Targets Registry */}
       <MpCard className="p-5 sm:p-6 space-y-4">
         <div>
-          <h3 className="text-sm font-semibold text-black">Authorized Target Registry</h3>
-          <p className="text-xs text-[#666666] mt-0.5">
+          <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
+            Authorized Target Registry
+          </h3>
+          <p className="text-xs text-[#596579] dark:text-[#A7B1C5] mt-0.5">
             Register domains or public IPs you own or have permission to test for quick selection in
             scanners.
           </p>
@@ -595,12 +604,12 @@ export function SettingsView({
             </MpButton>
           </div>
 
-          <label className="flex items-center gap-2.5 text-xs text-[#444444] cursor-pointer">
+          <label className="flex items-center gap-2.5 text-xs text-[#596579] dark:text-[#A7B1C5] cursor-pointer">
             <input
               type="checkbox"
               checked={attestOwned}
               onChange={(e) => setAttestOwned(e.target.checked)}
-              className="h-4 w-4 rounded border-[#CCCCCC] accent-black"
+              className="h-4 w-4 rounded border-[#CBD5E1] dark:border-[#293650] accent-[#7C3AED] dark:accent-[#8B5CF6]"
             />
             <span>
               I attest that I own or have explicit authorization to run diagnostic and security scans
@@ -608,25 +617,31 @@ export function SettingsView({
             </span>
           </label>
 
-          {targetError && <div className="text-xs text-black font-medium">{targetError}</div>}
+          {targetError && (
+            <div className="text-xs text-rose-600 dark:text-rose-400 font-medium">
+              {targetError}
+            </div>
+          )}
         </form>
 
         {authorizedTargets.length > 0 && (
-          <div className="divide-y divide-[#E5E5E5] border border-[#E5E5E5] rounded-xl bg-[#F7F7F7]">
+          <div className="divide-y divide-[#E4E8F0] dark:divide-[#293650] border border-[#E4E8F0] dark:border-[#293650] rounded-xl bg-[#F7F8FC] dark:bg-[#10182B]">
             {authorizedTargets.map((item) => (
               <div
                 key={item.id}
                 className="px-4 py-3 flex items-center justify-between gap-4 text-xs"
               >
                 <div className="min-w-0">
-                  <div className="font-mono text-black font-medium truncate">{item.target}</div>
-                  <div className="text-[#666666] truncate">{item.label}</div>
+                  <div className="font-mono text-[#172033] dark:text-[#F8FAFC] font-medium truncate">
+                    {item.target}
+                  </div>
+                  <div className="text-[#596579] dark:text-[#A7B1C5] truncate">{item.label}</div>
                 </div>
                 <button
                   type="button"
                   onClick={() => void removeAuthorizedTarget(item.id)}
                   aria-label={`Remove ${item.target}`}
-                  className="p-1.5 text-[#888888] hover:text-black rounded-md transition-colors shrink-0 cursor-pointer"
+                  className="p-1.5 text-[#8791A3] dark:text-[#75819A] hover:text-rose-600 dark:hover:text-rose-400 rounded-md transition-colors shrink-0 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -643,8 +658,8 @@ export function SettingsView({
           <MpCard className="p-5 sm:p-6 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
-                <CreditCard className="w-4 h-4 text-black" />
-                <h3 className="text-sm font-semibold text-black">
+                <CreditCard className="w-4 h-4 text-[#7C3AED] dark:text-[#8B5CF6]" />
+                <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
                   Active Plan & Subscription Status
                 </h3>
                 <PremiumBadge badge={entitlement?.badge} size="sm" />
@@ -657,27 +672,27 @@ export function SettingsView({
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
-              <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
-                <div className="text-[#666666]">Current Tier</div>
-                <div className="mt-1 font-semibold text-black">
+              <div className="p-3.5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650]">
+                <div className="text-[#596579] dark:text-[#A7B1C5]">Current Tier</div>
+                <div className="mt-1 font-semibold text-[#172033] dark:text-[#F8FAFC]">
                   {effectiveSub?.planName || 'Free'}
                 </div>
               </div>
-              <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
-                <div className="text-[#666666]">Subscription Status</div>
-                <div className="mt-1 font-semibold text-black">
+              <div className="p-3.5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650]">
+                <div className="text-[#596579] dark:text-[#A7B1C5]">Subscription Status</div>
+                <div className="mt-1 font-semibold text-[#172033] dark:text-[#F8FAFC]">
                   {effectiveSub ? formatSubscriptionStatusLabel(effectiveSub.status) : 'Free'}
                 </div>
               </div>
-              <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
-                <div className="text-[#666666]">Billing Cycle</div>
-                <div className="mt-1 font-mono text-black">
+              <div className="p-3.5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650]">
+                <div className="text-[#596579] dark:text-[#A7B1C5]">Billing Cycle</div>
+                <div className="mt-1 font-mono text-[#172033] dark:text-[#F8FAFC]">
                   {effectiveSub?.billingCycle || 'manual'}
                 </div>
               </div>
-              <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
-                <div className="text-[#666666]">Expiry / Renewal Date</div>
-                <div className="mt-1 font-mono text-black tabular-nums">
+              <div className="p-3.5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650]">
+                <div className="text-[#596579] dark:text-[#A7B1C5]">Expiry / Renewal Date</div>
+                <div className="mt-1 font-mono text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   {(effectiveSub?.expiryDate || effectiveSub?.renewalDate || '').slice(0, 10) || '—'}
                 </div>
               </div>
@@ -690,18 +705,20 @@ export function SettingsView({
       <MpCard className="p-5 sm:p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Globe className="w-4 h-4 text-black" />
-            <h3 className="text-sm font-semibold text-black">Monitored Websites & Schedules</h3>
+            <Globe className="w-4 h-4 text-[#0284C7] dark:text-[#38BDF8]" />
+            <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
+              Monitored Websites & Schedules
+            </h3>
           </div>
           {entitlement && (
-            <span className="font-mono text-xs text-[#666666] tabular-nums">
+            <span className="font-mono text-xs text-[#596579] dark:text-[#A7B1C5] tabular-nums">
               {monitoredSites.length} / {entitlement.features.monitoredWebsitesLimit} targets
             </span>
           )}
         </div>
 
         {entitlement && !entitlement.features.monitoringEnabled && (
-          <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] text-xs text-[#111111] flex flex-wrap items-center justify-between gap-2">
+          <div className="p-3.5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] text-xs text-[#172033] dark:text-[#F8FAFC] flex flex-wrap items-center justify-between gap-2">
             <span>
               Automated website monitoring requires an active Starter, Pro, Business, or Agency
               subscription.
@@ -756,28 +773,33 @@ export function SettingsView({
           </MpButton>
         </form>
 
-        {siteNotice && <div className="text-xs text-black font-medium">{siteNotice}</div>}
+        {siteNotice && (
+          <div className="text-xs text-[#7C3AED] dark:text-[#C4B5FD] font-medium">{siteNotice}</div>
+        )}
 
         {monitoredSites.length > 0 && (
-          <div className="divide-y divide-[#E5E5E5] border border-[#E5E5E5] rounded-xl bg-[#F7F7F7] text-xs">
+          <div className="divide-y divide-[#E4E8F0] dark:divide-[#293650] border border-[#E4E8F0] dark:border-[#293650] rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] text-xs">
             {monitoredSites.map((s) => (
               <div key={s.id} className="px-4 py-3 flex items-center justify-between gap-4">
                 <div className="min-w-0">
-                  <div className="font-mono text-black font-medium truncate">{s.domain}</div>
-                  <div className="text-[#666666] flex flex-wrap items-center gap-1.5 mt-0.5">
+                  <div className="font-mono text-[#172033] dark:text-[#F8FAFC] font-medium truncate">
+                    {s.domain}
+                  </div>
+                  <div className="text-[#596579] dark:text-[#A7B1C5] flex flex-wrap items-center gap-1.5 mt-0.5">
                     <span>
                       {s.label} · {s.scheduleFrequency} ·
                     </span>
-                    <MpBadge tone={s.status === 'active' ? 'black' : 'outline'}>
-                      {s.status}
-                    </MpBadge>
+                    <SemanticBadge
+                      tone={s.status === 'active' ? 'operational' : 'neutral'}
+                      label={s.status}
+                    />
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => void handleDeleteMonitoredSite(s.id)}
                   aria-label={`Remove ${s.domain}`}
-                  className="p-1.5 text-[#888888] hover:text-black cursor-pointer"
+                  className="p-1.5 text-[#8791A3] dark:text-[#75819A] hover:text-rose-600 dark:hover:text-rose-400 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -790,8 +812,8 @@ export function SettingsView({
       {/* Customer Support Tickets */}
       <MpCard className="p-5 sm:p-6 space-y-5">
         <div className="flex items-center gap-2">
-          <MessageSquare className="w-4 h-4 text-black" />
-          <h3 className="text-sm font-semibold text-black">Support Tickets</h3>
+          <MessageSquare className="w-4 h-4 text-[#7C3AED] dark:text-[#8B5CF6]" />
+          <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">Support Tickets</h3>
         </div>
 
         <form onSubmit={handleCreateTicket} className="space-y-3 text-xs">
@@ -835,7 +857,7 @@ export function SettingsView({
             className={`${MP_INPUT_CLASS} text-xs`}
           />
           <div className="flex items-center justify-between gap-3">
-            <span className="text-[#111111] font-medium">{ticketNotice}</span>
+            <span className="text-[#7C3AED] dark:text-[#C4B5FD] font-medium">{ticketNotice}</span>
             <MpButton type="submit" variant="primary" size="xs" loading={creatingTicket}>
               {!creatingTicket && <Plus className="w-3.5 h-3.5" />}
               <span>Open Support Ticket</span>
@@ -844,19 +866,19 @@ export function SettingsView({
         </form>
 
         {tickets.length > 0 && (
-          <div className="divide-y divide-[#E5E5E5] border border-[#E5E5E5] rounded-xl bg-[#F7F7F7] text-xs">
+          <div className="divide-y divide-[#E4E8F0] dark:divide-[#293650] border border-[#E4E8F0] dark:border-[#293650] rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] text-xs">
             {tickets.map((t) => (
               <div
                 key={t.id}
                 className="px-4 py-3 flex flex-wrap items-center justify-between gap-3"
               >
                 <div>
-                  <div className="font-semibold text-black">{t.subject}</div>
-                  <div className="text-[#666666] flex flex-wrap items-center gap-2 mt-0.5">
+                  <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">{t.subject}</div>
+                  <div className="text-[#596579] dark:text-[#A7B1C5] flex flex-wrap items-center gap-2 mt-0.5">
                     <span>
                       {t.category} · Priority: {t.priority}
                     </span>
-                    <MpBadge tone={t.status === 'Closed' ? 'outline' : 'black'}>
+                    <MpBadge tone={t.status === 'Closed' ? 'outline' : 'accent'}>
                       {t.status}
                     </MpBadge>
                   </div>
@@ -886,17 +908,17 @@ export function SettingsView({
       </MpCard>
 
       {hasAdminAccess && onOpenAdminPortal && (
-        <div className="bg-black text-white border border-black rounded-xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="bg-[#10182B] dark:bg-[#151F35] text-[#F8FAFC] border border-[#293650] rounded-xl p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
           <div className="space-y-1">
-            <div className="flex items-center gap-2 text-sm font-semibold text-white">
-              <Shield className="w-4 h-4 text-white" />
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#F8FAFC]">
+              <Shield className="w-4 h-4 text-[#8B5CF6]" />
               <span>MeshPilot Administration Console</span>
             </div>
-            <p className="text-xs text-[#CCCCCC]">
+            <p className="text-xs text-[#A7B1C5]">
               Your account is authorized for the dedicated RBAC Super Admin & Admin Panel (`/admin`).
             </p>
           </div>
-          <MpButton type="button" variant="inverted" size="sm" onClick={onOpenAdminPortal}>
+          <MpButton type="button" variant="primary" size="sm" onClick={onOpenAdminPortal}>
             Open Admin Portal
           </MpButton>
         </div>
@@ -914,14 +936,14 @@ export function SettingsView({
       >
         {activeTicket && (
           <div className="p-6 space-y-4 text-xs">
-            <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] text-[#111111] whitespace-pre-wrap">
+            <div className="p-3.5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] text-[#172033] dark:text-[#F8FAFC] whitespace-pre-wrap">
               {activeTicket.description}
             </div>
 
             {loadingReplies ? (
-              <div className="text-[#666666]">Loading messages...</div>
+              <div className="text-[#596579] dark:text-[#A7B1C5]">Loading messages...</div>
             ) : ticketReplies.length === 0 ? (
-              <div className="text-[#888888]">No support replies yet.</div>
+              <div className="text-[#8791A3] dark:text-[#75819A]">No support replies yet.</div>
             ) : (
               <div className="space-y-3">
                 {ticketReplies.map((r) => (
@@ -929,25 +951,32 @@ export function SettingsView({
                     key={r.id}
                     className={`p-3.5 rounded-xl border space-y-1 ${
                       r.authorRole === 'customer'
-                        ? 'bg-[#F7F7F7] border-[#E5E5E5]'
-                        : 'bg-white border-black'
+                        ? 'bg-[#F7F8FC] dark:bg-[#10182B] border-[#E4E8F0] dark:border-[#293650]'
+                        : 'bg-[#7C3AED]/8 dark:bg-[#8B5CF6]/12 border-[#7C3AED]/30 dark:border-[#8B5CF6]/35'
                     }`}
                   >
-                    <div className="flex justify-between gap-2 text-[#666666]">
-                      <span className="font-semibold text-black">{r.authorName}</span>
+                    <div className="flex justify-between gap-2 text-[#596579] dark:text-[#A7B1C5]">
+                      <span className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                        {r.authorName}
+                      </span>
                       <span className="font-mono">
                         {timestampToMillis(r.createdAt)
                           ? new Date(timestampToMillis(r.createdAt)).toLocaleString()
                           : 'Just now'}
                       </span>
                     </div>
-                    <p className="text-[#111111] whitespace-pre-wrap">{r.message}</p>
+                    <p className="text-[#172033] dark:text-[#F8FAFC] whitespace-pre-wrap">
+                      {r.message}
+                    </p>
                   </div>
                 ))}
               </div>
             )}
 
-            <form onSubmit={handleSendCustomerReply} className="space-y-2 pt-3 border-t border-[#E5E5E5]">
+            <form
+              onSubmit={handleSendCustomerReply}
+              className="space-y-2 pt-3 border-t border-[#E4E8F0] dark:border-[#293650]"
+            >
               <textarea
                 rows={2}
                 required

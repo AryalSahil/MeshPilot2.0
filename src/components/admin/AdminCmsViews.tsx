@@ -380,10 +380,10 @@ function BlogCmsPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-[#111111]">
+          <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
             Blog Articles ({posts.length})
           </h3>
-          <p className="text-xs text-[#666666]">
+          <p className="text-xs text-[#596579] dark:text-[#A7B1C5]">
             Create, schedule, feature, publish, or draft editorial blog articles.
           </p>
         </div>
@@ -394,17 +394,17 @@ function BlogCmsPanel({
       </div>
 
       {editing && (
-        <MpCard className="p-5 border-black">
+        <MpCard className="p-5 border-[#7C3AED]/45 dark:border-[#8B5CF6]/50">
           <form onSubmit={handleSave} className="space-y-4 text-xs">
-            <div className="flex items-center justify-between border-b border-[#E5E5E5] pb-2.5">
-              <span className="font-semibold text-sm text-[#111111]">
+            <div className="flex items-center justify-between border-b border-[#E4E8F0] dark:border-[#293650] pb-2.5">
+              <span className="font-semibold text-sm text-[#172033] dark:text-[#F8FAFC]">
                 {editing.id ? 'Edit Article' : 'Create New Article'}
               </span>
               <button
                 type="button"
                 onClick={() => setEditing(null)}
                 aria-label="Close editor"
-                className="p-1 text-[#666666] hover:text-black cursor-pointer"
+                className="p-1 text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -461,7 +461,7 @@ function BlogCmsPanel({
 
             {editing.status === 'scheduled' && (
               <div className="space-y-1">
-                <label className="text-[#666666] block">Scheduled Publish Date/Time (ISO / UTC)</label>
+                <label className="text-[#596579] dark:text-[#A7B1C5] block">Scheduled Publish Date/Time (ISO / UTC)</label>
                 <input
                   type="datetime-local"
                   value={editing.scheduledAt ? editing.scheduledAt.slice(0, 16) : ''}
@@ -493,8 +493,8 @@ function BlogCmsPanel({
               />
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5]">
-              <ImagePlus className="w-4 h-4 text-[#111111]" />
+            <div className="flex flex-wrap items-center gap-3 p-3 rounded-lg bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650]">
+              <ImagePlus className="w-4 h-4 text-[#172033] dark:text-[#F8FAFC]" />
               <input
                 type="text"
                 value={editing.coverImageUrl || ''}
@@ -502,7 +502,7 @@ function BlogCmsPanel({
                 placeholder="Optional Cover Image URL or upload PNG/JPG/WebP..."
                 className={`${MP_INPUT_CLASS} flex-1 min-w-[200px] py-1.5 text-xs font-mono`}
               />
-              <label className="px-3 py-1.5 rounded-lg bg-white border border-[#E5E5E5] hover:bg-[#EDEDED] text-[#111111] font-medium cursor-pointer transition-colors">
+              <label className="px-3 py-1.5 rounded-lg bg-white dark:bg-[#151F35] border border-[#E4E8F0] dark:border-[#293650] hover:bg-[#E4E8F0] dark:hover:bg-[#1B2740] text-[#172033] dark:text-[#F8FAFC] font-medium cursor-pointer transition-colors">
                 {uploadingCover ? 'Uploading...' : 'Upload Image'}
                 <input
                   type="file"
@@ -548,13 +548,13 @@ function BlogCmsPanel({
               />
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#E5E5E5]">
-              <label className="flex items-center gap-2 cursor-pointer text-[#111111]">
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#E4E8F0] dark:border-[#293650]">
+              <label className="flex items-center gap-2 cursor-pointer text-[#172033] dark:text-[#F8FAFC]">
                 <input
                   type="checkbox"
                   checked={Boolean(editing.featured)}
                   onChange={(e) => setEditing({ ...editing, featured: e.target.checked })}
-                  className="h-3.5 w-3.5 rounded border-[#CCCCCC] accent-black"
+                  className="h-3.5 w-3.5 rounded border-[#E4E8F0] dark:border-[#293650] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                 />
                 <span>Feature on Blog landing hero</span>
               </label>
@@ -571,7 +571,7 @@ function BlogCmsPanel({
         </MpCard>
       )}
 
-      <MpCard className="divide-y divide-[#EFEFEF]">
+      <MpCard className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
         {posts.map((post) => (
           <div
             key={post.id}
@@ -579,7 +579,7 @@ function BlogCmsPanel({
           >
             <div className="space-y-1 min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="font-semibold text-sm text-[#111111]">{post.title}</span>
+                <span className="font-semibold text-sm text-[#172033] dark:text-[#F8FAFC]">{post.title}</span>
                 {post.featured && <MpBadge tone="dark">Featured</MpBadge>}
                 <MpBadge
                   tone={
@@ -593,7 +593,7 @@ function BlogCmsPanel({
                   {post.status}
                 </MpBadge>
               </div>
-              <div className="font-mono text-[#666666] truncate">
+              <div className="font-mono text-[#596579] dark:text-[#A7B1C5] truncate">
                 /blog/{post.slug} · {post.category} · {post.readMinutes} min
               </div>
             </div>
@@ -702,10 +702,10 @@ function GuidesCmsPanel({
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-[#111111]">
+          <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
             Learning Centre Guides ({guides.length})
           </h3>
-          <p className="text-xs text-[#666666]">Manage technical walkthroughs and diagram keys.</p>
+          <p className="text-xs text-[#596579] dark:text-[#A7B1C5]">Manage technical walkthroughs and diagram keys.</p>
         </div>
         <MpButton variant="primary" size="sm" onClick={() => openEditor()}>
           <Plus className="w-3.5 h-3.5" />
@@ -714,7 +714,7 @@ function GuidesCmsPanel({
       </div>
 
       {editing && (
-        <MpCard className="p-5 border-black">
+        <MpCard className="p-5 border-[#7C3AED]/45 dark:border-[#8B5CF6]/50">
           <form onSubmit={handleSave} className="space-y-3 text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <input
@@ -798,13 +798,13 @@ function GuidesCmsPanel({
               placeholder="Action steps (one step per line)..."
               className={`${MP_INPUT_CLASS} py-2 text-xs`}
             />
-            <div className="flex items-center justify-between pt-2 border-t border-[#E5E5E5]">
-              <label className="flex items-center gap-2 text-[#111111] cursor-pointer">
+            <div className="flex items-center justify-between pt-2 border-t border-[#E4E8F0] dark:border-[#293650]">
+              <label className="flex items-center gap-2 text-[#172033] dark:text-[#F8FAFC] cursor-pointer">
                 <input
                   type="checkbox"
                   checked={editing.published ?? true}
                   onChange={(e) => setEditing({ ...editing, published: e.target.checked })}
-                  className="h-3.5 w-3.5 rounded border-[#CCCCCC] accent-black"
+                  className="h-3.5 w-3.5 rounded border-[#E4E8F0] dark:border-[#293650] accent-[#7C3AED] dark:accent-[#8B5CF6]"
                 />
                 <span>Published</span>
               </label>
@@ -821,12 +821,12 @@ function GuidesCmsPanel({
         </MpCard>
       )}
 
-      <MpCard className="divide-y divide-[#EFEFEF]">
+      <MpCard className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
         {guides.map((g) => (
           <div key={g.id} className="p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
             <div>
-              <div className="font-semibold text-[#111111]">{g.title}</div>
-              <div className="font-mono text-[#666666]">
+              <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">{g.title}</div>
+              <div className="font-mono text-[#596579] dark:text-[#A7B1C5]">
                 /guides/{g.slug} · {g.category} · {g.published ? 'Published' : 'Hidden'}
               </div>
             </div>
@@ -902,7 +902,7 @@ function FaqsCmsPanel({
     <div className="space-y-4">
       <MpCard className="p-5">
         <form onSubmit={handleSave} className="space-y-3 text-xs">
-          <div className="font-semibold text-sm text-[#111111]">
+          <div className="font-semibold text-sm text-[#172033] dark:text-[#F8FAFC]">
             {editingId ? 'Edit FAQ Item' : 'Add FAQ Item'}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -955,16 +955,16 @@ function FaqsCmsPanel({
         </form>
       </MpCard>
 
-      <MpCard className="divide-y divide-[#EFEFEF]">
+      <MpCard className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
         {faqs.map((faq) => (
           <div
             key={faq.id}
             className="p-4 flex flex-col sm:flex-row sm:items-start justify-between gap-3 text-xs"
           >
             <div className="space-y-1">
-              <div className="font-mono text-[#666666]">{faq.topic}</div>
-              <div className="font-semibold text-[#111111]">{faq.question}</div>
-              <div className="text-[#666666] leading-relaxed">{faq.answer}</div>
+              <div className="font-mono text-[#596579] dark:text-[#A7B1C5]">{faq.topic}</div>
+              <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">{faq.question}</div>
+              <div className="text-[#596579] dark:text-[#A7B1C5] leading-relaxed">{faq.answer}</div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <MpButton
@@ -1055,7 +1055,7 @@ function ChangelogCmsPanel({
     <div className="space-y-4">
       <MpCard className="p-5">
         <form onSubmit={handleCreate} className="space-y-3 text-xs">
-          <div className="font-semibold text-sm text-[#111111]">Publish Changelog Entry</div>
+          <div className="font-semibold text-sm text-[#172033] dark:text-[#F8FAFC]">Publish Changelog Entry</div>
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
             <input
               type="text"
@@ -1113,16 +1113,16 @@ function ChangelogCmsPanel({
         </form>
       </MpCard>
 
-      <MpCard className="divide-y divide-[#EFEFEF]">
+      <MpCard className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
         {entries.map((entry) => (
           <div key={entry.id} className="p-4 flex items-start justify-between gap-3 text-xs">
             <div className="space-y-1">
-              <div className="font-mono text-[#666666]">
-                <span className="font-semibold text-[#111111]">{entry.version}</span> · {entry.category} ·{' '}
+              <div className="font-mono text-[#596579] dark:text-[#A7B1C5]">
+                <span className="font-semibold text-[#172033] dark:text-[#F8FAFC]">{entry.version}</span> · {entry.category} ·{' '}
                 {entry.releaseDate}
               </div>
-              <div className="font-semibold text-[#111111]">{entry.title}</div>
-              <div className="text-[#666666]">{entry.summary}</div>
+              <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">{entry.title}</div>
+              <div className="text-[#596579] dark:text-[#A7B1C5]">{entry.summary}</div>
             </div>
             <MpButton
               variant="ghost"
@@ -1250,7 +1250,7 @@ function LegalCmsPanel({
 
           <div className="space-y-3">
             {sections.map((sec, idx) => (
-              <div key={idx} className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] space-y-2">
+              <div key={idx} className="p-3 rounded-lg bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <input
                     type="text"
@@ -1295,7 +1295,7 @@ function LegalCmsPanel({
             </MpButton>
           </div>
 
-          <div className="flex justify-end pt-2 border-t border-[#E5E5E5]">
+          <div className="flex justify-end pt-2 border-t border-[#E4E8F0] dark:border-[#293650]">
             <MpButton type="submit" variant="primary" size="sm" loading={saving}>
               Save Legal Document
             </MpButton>
@@ -1358,7 +1358,7 @@ function CareersCmsPanel({
       {/* Job Openings Editor */}
       <MpCard className="p-5">
         <form onSubmit={handleSaveJob} className="space-y-3 text-xs">
-          <div className="font-semibold text-sm text-[#111111]">
+          <div className="font-semibold text-sm text-[#172033] dark:text-[#F8FAFC]">
             Manage Open Positions ({jobs.length})
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
@@ -1425,12 +1425,12 @@ function CareersCmsPanel({
       </MpCard>
 
       {jobs.length > 0 && (
-        <MpCard className="divide-y divide-[#EFEFEF] text-xs">
+        <MpCard className="divide-y divide-[#E4E8F0] dark:divide-[#293650] text-xs">
           {jobs.map((job) => (
             <div key={job.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
               <div>
-                <div className="font-semibold text-[#111111]">{job.title}</div>
-                <div className="font-mono text-[#666666]">
+                <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">{job.title}</div>
+                <div className="font-mono text-[#596579] dark:text-[#A7B1C5]">
                   {job.department} · {job.locationType} · {job.status}
                 </div>
               </div>
@@ -1475,27 +1475,27 @@ function CareersCmsPanel({
 
       {/* Candidate Applications */}
       <MpCard className="overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#E5E5E5] text-sm font-semibold text-[#111111]">
+        <div className="px-5 py-4 border-b border-[#E4E8F0] dark:border-[#293650] text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
           Candidate Applications ({applications.length})
         </div>
         {applications.length === 0 ? (
-          <div className="p-6 text-xs text-[#888888]">No candidate applications submitted yet.</div>
+          <div className="p-6 text-xs text-[#8791A3] dark:text-[#75819A]">No candidate applications submitted yet.</div>
         ) : (
-          <div className="divide-y divide-[#EFEFEF] text-xs">
+          <div className="divide-y divide-[#E4E8F0] dark:divide-[#293650] text-xs">
             {applications.map((app) => (
               <div
                 key={app.id}
                 className="p-4 flex flex-col md:flex-row md:items-start justify-between gap-4"
               >
                 <div className="space-y-1.5">
-                  <div className="font-semibold text-[#111111]">
-                    {app.name} — <span className="font-mono text-[#666666]">{app.roleTitle}</span>
+                  <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                    {app.name} — <span className="font-mono text-[#596579] dark:text-[#A7B1C5]">{app.roleTitle}</span>
                   </div>
-                  <div className="font-mono text-[#666666]">
+                  <div className="font-mono text-[#596579] dark:text-[#A7B1C5]">
                     {app.email} · {formatDateTime(Date.parse(app.createdAt))}
                     {app.portfolioUrl ? ` · ${app.portfolioUrl}` : ''}
                   </div>
-                  <p className="text-[#111111] leading-relaxed max-w-2xl">{app.introduction}</p>
+                  <p className="text-[#172033] dark:text-[#F8FAFC] leading-relaxed max-w-2xl">{app.introduction}</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <select
@@ -1559,28 +1559,28 @@ function PartnersCmsPanel({
   return (
     <div className="space-y-6">
       <MpCard className="overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#E5E5E5] text-sm font-semibold text-[#111111]">
+        <div className="px-5 py-4 border-b border-[#E4E8F0] dark:border-[#293650] text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
           Partner Applications ({applications.length})
         </div>
         {applications.length === 0 ? (
-          <div className="p-6 text-xs text-[#888888]">No partner applications submitted yet.</div>
+          <div className="p-6 text-xs text-[#8791A3] dark:text-[#75819A]">No partner applications submitted yet.</div>
         ) : (
-          <div className="divide-y divide-[#EFEFEF] text-xs">
+          <div className="divide-y divide-[#E4E8F0] dark:divide-[#293650] text-xs">
             {applications.map((app) => (
               <div
                 key={app.id}
                 className="p-4 flex flex-col md:flex-row md:items-start justify-between gap-4"
               >
                 <div className="space-y-1.5">
-                  <div className="font-semibold text-[#111111]">
+                  <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
                     {app.businessName} ({app.fullName}) —{' '}
-                    <span className="font-mono text-[#666666]">{app.partnershipType}</span>
+                    <span className="font-mono text-[#596579] dark:text-[#A7B1C5]">{app.partnershipType}</span>
                   </div>
-                  <div className="font-mono text-[#666666]">
+                  <div className="font-mono text-[#596579] dark:text-[#A7B1C5]">
                     {app.workEmail} · {app.websiteUrl} · {app.country} · Est.{' '}
                     {app.estimatedCustomers}
                   </div>
-                  <p className="text-[#111111] leading-relaxed max-w-2xl">{app.shortDescription}</p>
+                  <p className="text-[#172033] dark:text-[#F8FAFC] leading-relaxed max-w-2xl">{app.shortDescription}</p>
                 </div>
                 <select
                   value={app.status}
@@ -1616,26 +1616,26 @@ function PartnersCmsPanel({
       </MpCard>
 
       <MpCard className="overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#E5E5E5] text-sm font-semibold text-[#111111]">
+        <div className="px-5 py-4 border-b border-[#E4E8F0] dark:border-[#293650] text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
           Approved Partners ({partners.length})
         </div>
         {partners.length === 0 ? (
-          <div className="p-6 text-xs text-[#888888]">
+          <div className="p-6 text-xs text-[#8791A3] dark:text-[#75819A]">
             Approving a partner application automatically activates their partner record and referral
             code here.
           </div>
         ) : (
-          <div className="divide-y divide-[#EFEFEF] text-xs">
+          <div className="divide-y divide-[#E4E8F0] dark:divide-[#293650] text-xs">
             {partners.map((p) => (
               <div key={p.id} className="p-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
-                  <div className="font-semibold text-[#111111] flex flex-wrap items-center gap-2">
+                  <div className="font-semibold text-[#172033] dark:text-[#F8FAFC] flex flex-wrap items-center gap-2">
                     <span>{p.businessName}</span>
                     <MpBadge tone="soft">
                       <span className="font-mono">{p.referralCode}</span>
                     </MpBadge>
                   </div>
-                  <div className="font-mono text-[#666666] mt-0.5">
+                  <div className="font-mono text-[#596579] dark:text-[#A7B1C5] mt-0.5">
                     {p.fullName} &lt;{p.workEmail}&gt; · {p.partnershipType}
                   </div>
                 </div>
@@ -1681,24 +1681,24 @@ function SecurityReportsCmsPanel({
 }) {
   return (
     <MpCard className="overflow-hidden">
-      <div className="px-5 py-4 border-b border-[#E5E5E5] text-sm font-semibold text-[#111111]">
+      <div className="px-5 py-4 border-b border-[#E4E8F0] dark:border-[#293650] text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
         Responsible Security Disclosures ({reports.length})
       </div>
       {reports.length === 0 ? (
-        <div className="p-6 text-xs text-[#888888]">
+        <div className="p-6 text-xs text-[#8791A3] dark:text-[#75819A]">
           No security vulnerability disclosures have been submitted yet.
         </div>
       ) : (
-        <div className="divide-y divide-[#EFEFEF] text-xs">
+        <div className="divide-y divide-[#E4E8F0] dark:divide-[#293650] text-xs">
           {reports.map((rep) => (
             <div key={rep.id} className="p-5 space-y-3">
               <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
                 <div className="space-y-1">
-                  <div className="font-semibold text-[#111111]">
+                  <div className="font-semibold text-[#172033] dark:text-[#F8FAFC]">
                     {rep.category} ·{' '}
-                    <span className="font-mono text-[#666666]">{rep.affectedUrlOrComponent}</span>
+                    <span className="font-mono text-[#596579] dark:text-[#A7B1C5]">{rep.affectedUrlOrComponent}</span>
                   </div>
-                  <div className="font-mono text-[#666666]">
+                  <div className="font-mono text-[#596579] dark:text-[#A7B1C5]">
                     Reporter:{' '}
                     {rep.reporterName
                       ? `${rep.reporterName} <${rep.reporterEmail}>`
@@ -1767,9 +1767,9 @@ function SecurityReportsCmsPanel({
                   )}
                 </div>
               </div>
-              <div className="p-3 rounded-lg bg-[#F7F7F7] border border-[#E5E5E5] space-y-2">
-                <div className="text-[#111111]">{rep.description}</div>
-                <pre className="text-[11px] font-mono text-[#666666] whitespace-pre-wrap">
+              <div className="p-3 rounded-lg bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] space-y-2">
+                <div className="text-[#172033] dark:text-[#F8FAFC]">{rep.description}</div>
+                <pre className="text-[11px] font-mono text-[#596579] dark:text-[#A7B1C5] whitespace-pre-wrap">
                   {rep.stepsToReproduce}
                 </pre>
               </div>
@@ -1805,7 +1805,7 @@ function ContactInquiriesCmsPanel({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="text-sm font-semibold text-[#111111]">
+        <div className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
           Contact Inquiries ({filtered.length})
         </div>
         <select
@@ -1822,9 +1822,9 @@ function ContactInquiriesCmsPanel({
         </select>
       </div>
 
-      <MpCard className="divide-y divide-[#EFEFEF] text-xs">
+      <MpCard className="divide-y divide-[#E4E8F0] dark:divide-[#293650] text-xs">
         {filtered.length === 0 ? (
-          <div className="p-6 text-[#888888]">No inquiries matching the selected category.</div>
+          <div className="p-6 text-[#8791A3] dark:text-[#75819A]">No inquiries matching the selected category.</div>
         ) : (
           filtered.map((inq) => (
             <div
@@ -1833,14 +1833,14 @@ function ContactInquiriesCmsPanel({
             >
               <div className="space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-[#111111]">{inq.subject}</span>
+                  <span className="font-semibold text-[#172033] dark:text-[#F8FAFC]">{inq.subject}</span>
                   <MpBadge tone="outline">{inq.category || 'General Inquiry'}</MpBadge>
                   <MpBadge tone={inq.status === 'new' ? 'black' : 'soft'}>{inq.status}</MpBadge>
                 </div>
-                <div className="font-mono text-[#666666]">
+                <div className="font-mono text-[#596579] dark:text-[#A7B1C5]">
                   {inq.name} &lt;{inq.email}&gt; · {formatDateTime(Date.parse(String(inq.createdAt)))}
                 </div>
-                <p className="text-[#111111] leading-relaxed max-w-2xl">{inq.message}</p>
+                <p className="text-[#172033] dark:text-[#F8FAFC] leading-relaxed max-w-2xl">{inq.message}</p>
               </div>
               <MpButton
                 variant="secondary"
@@ -1882,18 +1882,18 @@ function NewsletterCmsPanel({
 }) {
   return (
     <MpCard className="overflow-hidden">
-      <div className="px-5 py-4 border-b border-[#E5E5E5] text-sm font-semibold text-[#111111]">
+      <div className="px-5 py-4 border-b border-[#E4E8F0] dark:border-[#293650] text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
         Newsletter Subscribers ({subscribers.length})
       </div>
       {subscribers.length === 0 ? (
-        <div className="p-6 text-xs text-[#888888]">No subscribers recorded yet.</div>
+        <div className="p-6 text-xs text-[#8791A3] dark:text-[#75819A]">No subscribers recorded yet.</div>
       ) : (
-        <div className="divide-y divide-[#EFEFEF] text-xs">
+        <div className="divide-y divide-[#E4E8F0] dark:divide-[#293650] text-xs">
           {subscribers.map((sub) => (
             <div key={sub.id} className="px-5 py-3 flex items-center justify-between gap-3">
               <div>
-                <div className="font-mono text-[#111111]">{sub.email}</div>
-                <div className="text-[#666666]">
+                <div className="font-mono text-[#172033] dark:text-[#F8FAFC]">{sub.email}</div>
+                <div className="text-[#596579] dark:text-[#A7B1C5]">
                   Source: {sub.source} · {sub.status} · {formatDateTime(Date.parse(sub.createdAt))}
                 </div>
               </div>

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -9,6 +9,7 @@ import {
   History,
   Info,
   Loader2,
+  Receipt,
   RefreshCw,
   Shield,
   ShieldAlert,
@@ -40,8 +41,12 @@ import {
   MpBadge,
   MpButton,
   MpCard,
+  MpEmptyState,
   MpModal,
+  MpPagination,
   MpSkeleton,
+  SemanticBadge,
+  type SemanticTone,
 } from './ui/MonochromePrimitives.tsx';
 
 declare global {
@@ -58,25 +63,30 @@ interface SubscriptionDashboardViewProps {
   loading: boolean;
   userEmail?: string | null;
   userName?: string | null;
+  initialSection?: 'subscription' | 'billing';
   onRefreshEntitlement: () => Promise<void>;
 }
+
+const INVOICES_PER_PAGE = 10;
 
 function formatInr(amount: number): string {
   return `₹${new Intl.NumberFormat('en-IN').format(Math.max(0, Math.round(amount)))}`;
 }
 
-function getStatusBadgeTone(
-  status: SubscriptionStatus
-): 'black' | 'dark' | 'soft' | 'outline' {
+function getStatusSemanticTone(status: SubscriptionStatus): SemanticTone {
   switch (status) {
     case 'active':
-      return 'black';
+      return 'operational';
     case 'pending_payment':
-      return 'dark';
+      return 'warning';
+    case 'expired':
+    case 'cancelled':
+    case 'payment_failed':
+    case 'suspended':
+      return 'critical';
     case 'free':
-      return 'soft';
     default:
-      return 'outline';
+      return 'neutral';
   }
 }
 
@@ -107,8 +117,10 @@ export function SubscriptionDashboardView({
   loading,
   userEmail,
   userName,
+  initialSection = 'subscription',
   onRefreshEntitlement,
 }: SubscriptionDashboardViewProps) {
+  const billingRef = useRef<HTMLDivElement>(null);
   const [plans, setPlans] = useState<PricingPlan[]>([]);
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [selectedPlanId, setSelectedPlanId] = useState<string>('plan_pro');
@@ -125,9 +137,16 @@ export function SubscriptionDashboardView({
   const [paying, setPaying] = useState(false);
   const [managingAction, setManagingAction] = useState<string | null>(null);
   const [downloadingInvoiceId, setDownloadingInvoiceId] = useState<string | null>(null);
+  const [invoicePage, setInvoicePage] = useState(1);
   const [bannerMsg, setBannerMsg] = useState<{ tone: 'success' | 'error'; text: string } | null>(
     null
   );
+
+  useEffect(() => {
+    if (initialSection === 'billing' && billingRef.current) {
+      billingRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  }, [initialSection]);
 
   useEffect(() => {
     let active = true;
@@ -235,7 +254,7 @@ export function SubscriptionDashboardView({
           name: userName || undefined,
           email: userEmail || undefined,
         },
-        theme: { color: '#000000' },
+        theme: { color: '#7C3AED' },
         handler: async (response: Record<string, unknown>) => {
           try {
             await verifyCheckoutPayment({
@@ -348,7 +367,7 @@ export function SubscriptionDashboardView({
 
   if (!entitlement) {
     return (
-      <MpCard className="p-6 text-sm text-[#111111] flex items-center justify-between gap-4">
+      <MpCard className="p-6 text-sm text-[#172033] dark:text-[#F8FAFC] flex items-center justify-between gap-4">
         <span>Unable to load subscription entitlement state.</span>
         <MpButton type="button" variant="primary" size="xs" onClick={() => void onRefreshEntitlement()}>
           Retry
@@ -381,23 +400,31 @@ export function SubscriptionDashboardView({
         )
       : 0;
 
+  const totalInvoicePages = Math.max(1, Math.ceil(entitlement.invoices.length / INVOICES_PER_PAGE));
+  const safeInvoicePage = Math.min(invoicePage, totalInvoicePages);
+  const pagedInvoices = entitlement.invoices.slice(
+    (safeInvoicePage - 1) * INVOICES_PER_PAGE,
+    safeInvoicePage * INVOICES_PER_PAGE
+  );
+
   return (
     <div className="space-y-6">
       {bannerMsg && (
-        <MpCard
-          className={`p-4 text-xs flex items-center gap-2.5 ${
+        <div
+          role="status"
+          className={`rounded-xl border p-4 text-xs flex items-center gap-2.5 ${
             bannerMsg.tone === 'success'
-              ? 'border-[#111111] bg-white text-black'
-              : 'border-black bg-[#F7F7F7] text-[#111111] font-medium'
+              ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+              : 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300 font-medium'
           }`}
         >
           {bannerMsg.tone === 'success' ? (
-            <CheckCircle2 className="w-4 h-4 shrink-0 text-black" />
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
           ) : (
-            <AlertTriangle className="w-4 h-4 shrink-0 text-black" />
+            <AlertTriangle className="w-4 h-4 shrink-0" />
           )}
           <span>{bannerMsg.text}</span>
-        </MpCard>
+        </div>
       )}
 
       {/* Current Subscription Summary Card */}
@@ -405,19 +432,23 @@ export function SubscriptionDashboardView({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-2">
             <div className="flex flex-wrap items-center gap-2.5">
-              <h2 className="text-xl font-bold text-black tracking-tight">{plan.name} Plan</h2>
+              <h2 className="text-xl font-bold text-[#172033] dark:text-[#F8FAFC] tracking-tight">
+                {plan.name} Plan
+              </h2>
               <PremiumBadge badge={badge} size="md" showVerifiedSubtext />
-              <MpBadge tone={getStatusBadgeTone(subscription.status)} className="font-mono uppercase">
-                {formatSubscriptionStatusLabel(subscription.status)}
-              </MpBadge>
+              <SemanticBadge
+                tone={getStatusSemanticTone(subscription.status)}
+                label={formatSubscriptionStatusLabel(subscription.status)}
+                className="font-mono uppercase"
+              />
               <MpBadge tone="outline" className="font-mono">
                 {formatSubscriptionSourceLabel(source)}
               </MpBadge>
             </div>
-            <p className="text-xs text-[#666666]">
+            <p className="text-xs text-[#596579] dark:text-[#A7B1C5]">
               {plan.description || plan.audience}
               {subscription.assignmentReason && source === 'admin_assigned' && (
-                <span className="text-[#111111] font-medium">
+                <span className="text-[#172033] dark:text-[#F8FAFC] font-medium">
                   {' '}
                   · Assignment note: {subscription.assignmentReason}
                 </span>
@@ -451,56 +482,62 @@ export function SubscriptionDashboardView({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs pt-3 border-t border-[#E5E5E5]">
-          <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
-            <div className="text-[#666666]">Plan Pricing (INR)</div>
-            <div className="mt-1 font-mono text-black font-semibold tabular-nums">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs pt-3 border-t border-[#E4E8F0] dark:border-[#293650]">
+          <div className="p-3.5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650]">
+            <div className="text-[#596579] dark:text-[#A7B1C5]">Plan Pricing (INR)</div>
+            <div className="mt-1 font-mono text-[#172033] dark:text-[#F8FAFC] font-semibold tabular-nums">
               {plan.monthlyPriceInr === 0 && plan.annualPriceInr === 0
                 ? '₹0 / Free'
                 : `${formatInr(plan.monthlyPriceInr)}/mo · ${formatInr(plan.annualPriceInr)}/mo yr`}
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
-            <div className="text-[#666666] flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-[#888888]" />
+          <div className="p-3.5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650]">
+            <div className="text-[#596579] dark:text-[#A7B1C5] flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-[#8791A3] dark:text-[#75819A]" />
               <span>Start Date</span>
             </div>
-            <div className="mt-1 font-mono text-black tabular-nums">
+            <div className="mt-1 font-mono text-[#172033] dark:text-[#F8FAFC] tabular-nums">
               {(subscription.startDate || '').slice(0, 10) || '—'}
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
-            <div className="text-[#666666] flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-[#888888]" />
+          <div className="p-3.5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650]">
+            <div className="text-[#596579] dark:text-[#A7B1C5] flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-[#8791A3] dark:text-[#75819A]" />
               <span>Expiry / Renewal Date</span>
             </div>
-            <div className="mt-1 font-mono text-black tabular-nums">
+            <div className="mt-1 font-mono text-[#172033] dark:text-[#F8FAFC] tabular-nums">
               {(subscription.expiryDate || subscription.renewalDate || '').slice(0, 10) || '—'}
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
-            <div className="text-[#666666]">Days Remaining</div>
+          <div className="p-3.5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650]">
+            <div className="text-[#596579] dark:text-[#A7B1C5]">Days Remaining</div>
             <div
               className={`mt-1 font-mono font-semibold tabular-nums ${
                 daysRemaining === null
-                  ? 'text-[#888888]'
+                  ? 'text-[#8791A3] dark:text-[#75819A]'
                   : daysRemaining <= 3
-                  ? 'text-black underline'
-                  : 'text-black'
+                  ? 'text-amber-600 dark:text-amber-400'
+                  : 'text-[#172033] dark:text-[#F8FAFC]'
               }`}
             >
               {daysRemaining === null ? '—' : `${daysRemaining} day(s)`}
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
-            <div className="text-[#666666]">Billing Cycle & Auto-Renew</div>
-            <div className="mt-1 font-mono text-black">
+          <div className="p-3.5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650]">
+            <div className="text-[#596579] dark:text-[#A7B1C5]">Billing Cycle & Auto-Renew</div>
+            <div className="mt-1 font-mono text-[#172033] dark:text-[#F8FAFC]">
               {subscription.billingCycle} ·{' '}
-              <span className={subscription.autoRenew ? 'text-black font-semibold' : 'text-[#666666]'}>
+              <span
+                className={
+                  subscription.autoRenew
+                    ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                    : 'text-[#596579] dark:text-[#A7B1C5]'
+                }
+              >
                 {subscription.autoRenew ? 'Auto-Renew On' : 'Auto-Renew Off'}
               </span>
             </div>
@@ -508,8 +545,8 @@ export function SubscriptionDashboardView({
         </div>
 
         {source === 'admin_assigned' && entitlement.invoices.length === 0 && (
-          <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] text-xs text-[#111111] flex items-center gap-2.5">
-            <Info className="w-4 h-4 text-black shrink-0" />
+          <div className="p-3.5 rounded-xl bg-[#0284C7]/8 dark:bg-[#38BDF8]/10 border border-[#0284C7]/25 dark:border-[#38BDF8]/25 text-xs text-[#172033] dark:text-[#F8FAFC] flex items-center gap-2.5">
+            <Info className="w-4 h-4 text-[#0284C7] dark:text-[#38BDF8] shrink-0" />
             <span>
               Admin Assigned — No payment invoice generated. Access is authorized directly by an
               administrator
@@ -525,14 +562,14 @@ export function SubscriptionDashboardView({
           subscription.status === 'suspended' ||
           subscription.status === 'cancelled' ||
           subscription.status === 'payment_failed') && (
-          <div className="p-4 rounded-xl bg-[#F7F7F7] border border-black text-xs text-[#111111] flex flex-wrap items-center justify-between gap-3">
+          <div className="p-4 rounded-xl bg-rose-500/8 dark:bg-rose-500/12 border border-rose-500/30 text-xs text-[#172033] dark:text-[#F8FAFC] flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-start gap-2.5">
-              <ShieldAlert className="w-4 h-4 text-black shrink-0 mt-0.5" />
+              <ShieldAlert className="w-4 h-4 text-rose-600 dark:text-rose-400 shrink-0 mt-0.5" />
               <div>
-                <div className="font-semibold text-black">
+                <div className="font-semibold text-rose-700 dark:text-rose-300">
                   Subscription Status: {formatSubscriptionStatusLabel(subscription.status)}
                 </div>
-                <div className="text-[#666666] mt-0.5">
+                <div className="text-[#596579] dark:text-[#A7B1C5] mt-0.5">
                   {subscription.status === 'suspended'
                     ? 'Your subscription is currently suspended by an administrator. Contact support or wait for reactivation.'
                     : 'Premium scanners and report exports are locked until you renew or revert to the Free tier.'}
@@ -564,7 +601,7 @@ export function SubscriptionDashboardView({
         )}
 
         {subscription.status === 'active' && subscription.planId !== 'plan_free' && (
-          <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-[#E5E5E5] text-xs">
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-3 border-t border-[#E4E8F0] dark:border-[#293650] text-xs">
             {source === 'payment' && (
               <MpButton
                 type="button"
@@ -596,29 +633,33 @@ export function SubscriptionDashboardView({
         <MpCard className="p-6 space-y-5">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h3 className="text-sm font-semibold text-black">
+              <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
                 Monthly Usage & Remaining Quotas
               </h3>
-              <p className="text-xs text-[#666666] font-mono">Billing period: {usage.periodKey}</p>
+              <p className="text-xs text-[#596579] dark:text-[#A7B1C5] font-mono">
+                Billing period: {usage.periodKey}
+              </p>
             </div>
           </div>
 
           <div className="space-y-4 text-xs">
             <div className="space-y-1.5">
               <div className="flex justify-between">
-                <span className="text-[#444444]">Monthly Total Scans</span>
+                <span className="text-[#596579] dark:text-[#A7B1C5]">Monthly Total Scans</span>
                 <span
                   className={`font-mono tabular-nums ${
-                    scanPct >= 90 ? 'text-black font-semibold' : 'text-[#111111]'
+                    scanPct >= 90
+                      ? 'text-amber-600 dark:text-amber-400 font-semibold'
+                      : 'text-[#172033] dark:text-[#F8FAFC]'
                   }`}
                 >
                   {usage.totalScans} / {features.monthlyScanLimit} (
                   {Math.max(0, features.monthlyScanLimit - usage.totalScans)} remaining)
                 </span>
               </div>
-              <div className="h-2 rounded-full bg-[#EFEFEF] overflow-hidden">
+              <div className="h-2 rounded-full bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] overflow-hidden">
                 <div
-                  className="h-full bg-black transition-all duration-300"
+                  className="h-full bg-gradient-to-r from-[#7C3AED] to-[#38BDF8] transition-all duration-300 rounded-full"
                   style={{ width: `${scanPct}%` }}
                 />
               </div>
@@ -626,14 +667,14 @@ export function SubscriptionDashboardView({
 
             <div className="space-y-1.5">
               <div className="flex justify-between">
-                <span className="text-[#444444]">Monthly Reports Generated</span>
-                <span className="font-mono text-[#111111] tabular-nums">
+                <span className="text-[#596579] dark:text-[#A7B1C5]">Monthly Reports Generated</span>
+                <span className="font-mono text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   {usage.reportsGenerated} / {features.reportGenerationLimit}
                 </span>
               </div>
-              <div className="h-2 rounded-full bg-[#EFEFEF] overflow-hidden">
+              <div className="h-2 rounded-full bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] overflow-hidden">
                 <div
-                  className="h-full bg-[#444444] transition-all duration-300"
+                  className="h-full bg-[#0284C7] dark:bg-[#38BDF8] transition-all duration-300 rounded-full"
                   style={{ width: `${reportPct}%` }}
                 />
               </div>
@@ -641,22 +682,24 @@ export function SubscriptionDashboardView({
 
             <div className="space-y-1.5">
               <div className="flex justify-between">
-                <span className="text-[#444444]">Monitored Websites</span>
-                <span className="font-mono text-[#111111] tabular-nums">
+                <span className="text-[#596579] dark:text-[#A7B1C5]">Monitored Websites</span>
+                <span className="font-mono text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   {entitlement.monitoredWebsitesCount} / {features.monitoredWebsitesLimit}
                 </span>
               </div>
-              <div className="h-2 rounded-full bg-[#EFEFEF] overflow-hidden">
+              <div className="h-2 rounded-full bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] overflow-hidden">
                 <div
-                  className="h-full bg-[#777777] transition-all duration-300"
+                  className="h-full bg-emerald-500 dark:bg-emerald-400 transition-all duration-300 rounded-full"
                   style={{ width: `${monitorPct}%` }}
                 />
               </div>
             </div>
           </div>
 
-          <div className="pt-3 border-t border-[#E5E5E5] space-y-2">
-            <div className="text-xs font-semibold text-[#111111]">Per-Tool Monthly Allowances</div>
+          <div className="pt-3 border-t border-[#E4E8F0] dark:border-[#293650] space-y-2">
+            <div className="text-xs font-semibold text-[#172033] dark:text-[#F8FAFC]">
+              Per-Tool Monthly Allowances
+            </div>
             <div className="grid grid-cols-2 gap-2 text-xs">
               {ALL_SCAN_TOOLS.map((toolId) => {
                 const allowed = entitlement.toolsAllowed.includes(toolId);
@@ -667,8 +710,8 @@ export function SubscriptionDashboardView({
                     key={toolId}
                     className={`p-2.5 rounded-lg border flex items-center justify-between gap-2 ${
                       allowed
-                        ? 'bg-[#F7F7F7] border-[#E5E5E5] text-[#111111]'
-                        : 'bg-white border-[#EFEFEF] text-[#888888]'
+                        ? 'bg-[#F7F8FC] dark:bg-[#10182B] border-[#E4E8F0] dark:border-[#293650] text-[#172033] dark:text-[#F8FAFC]'
+                        : 'bg-white dark:bg-[#151F35] border-[#E4E8F0]/70 dark:border-[#293650]/70 text-[#8791A3] dark:text-[#75819A]'
                     }`}
                   >
                     <span className="truncate">{TOOL_ID_TO_NAME[toolId]}</span>
@@ -684,10 +727,12 @@ export function SubscriptionDashboardView({
 
         <MpCard className="p-6 space-y-4">
           <div className="flex items-center gap-2">
-            <Shield className="w-4 h-4 text-black" />
-            <h3 className="text-sm font-semibold text-black">Plan Feature Access Matrix</h3>
+            <Shield className="w-4 h-4 text-[#7C3AED] dark:text-[#8B5CF6]" />
+            <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
+              Plan Feature Access Matrix
+            </h3>
           </div>
-          <div className="divide-y divide-[#E5E5E5] text-xs">
+          <div className="divide-y divide-[#E4E8F0] dark:divide-[#293650] text-xs">
             {[
               {
                 label: 'Diagnostic Scanners Included',
@@ -733,17 +778,25 @@ export function SubscriptionDashboardView({
               },
             ].map((row) => (
               <div key={row.label} className="py-2.5 flex items-center justify-between gap-4">
-                <div className="flex items-center gap-2 text-[#111111]">
+                <div className="flex items-center gap-2 text-[#172033] dark:text-[#F8FAFC]">
                   {row.enabled ? (
-                    <CheckCircle2 className="w-3.5 h-3.5 text-black shrink-0" />
+                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
                   ) : (
-                    <XCircle className="w-3.5 h-3.5 text-[#AAAAAA] shrink-0" />
+                    <XCircle className="w-3.5 h-3.5 text-[#8791A3] dark:text-[#75819A] shrink-0" />
                   )}
-                  <span className={row.enabled ? 'text-[#111111]' : 'text-[#888888]'}>
+                  <span
+                    className={
+                      row.enabled
+                        ? 'text-[#172033] dark:text-[#F8FAFC]'
+                        : 'text-[#8791A3] dark:text-[#75819A]'
+                    }
+                  >
                     {row.label}
                   </span>
                 </div>
-                <span className="font-mono text-[#444444] tabular-nums">{row.detail}</span>
+                <span className="font-mono text-[#596579] dark:text-[#A7B1C5] tabular-nums">
+                  {row.detail}
+                </span>
               </div>
             ))}
           </div>
@@ -755,19 +808,21 @@ export function SubscriptionDashboardView({
         <MpCard className="p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="text-sm font-semibold text-black">Available Subscription Plans</h3>
-              <p className="text-xs text-[#666666] mt-0.5">
+              <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                Available Subscription Plans
+              </h3>
+              <p className="text-xs text-[#596579] dark:text-[#A7B1C5] mt-0.5">
                 Compare database-configured plan limits and upgrade or switch billing cycles.
               </p>
             </div>
-            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] text-xs">
+            <div className="flex items-center gap-1 p-1 rounded-xl bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] text-xs">
               <button
                 type="button"
                 onClick={() => setBillingCycle('monthly')}
                 className={`px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer ${
                   billingCycle === 'monthly'
-                    ? 'bg-black text-white'
-                    : 'text-[#666666] hover:text-black'
+                    ? 'bg-[#7C3AED] dark:bg-[#8B5CF6] text-white'
+                    : 'text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
                 }`}
               >
                 Monthly
@@ -777,8 +832,8 @@ export function SubscriptionDashboardView({
                 onClick={() => setBillingCycle('annual')}
                 className={`px-3 py-1.5 rounded-lg font-medium transition-colors cursor-pointer ${
                   billingCycle === 'annual'
-                    ? 'bg-black text-white'
-                    : 'text-[#666666] hover:text-black'
+                    ? 'bg-[#7C3AED] dark:bg-[#8B5CF6] text-white'
+                    : 'text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
                 }`}
               >
                 Annual
@@ -800,29 +855,33 @@ export function SubscriptionDashboardView({
                     key={p.id}
                     className={`p-4 rounded-xl border flex flex-col justify-between gap-4 transition-colors ${
                       isCurrent
-                        ? 'bg-[#F7F7F7] border-black ring-1 ring-black'
-                        : 'bg-white border-[#E5E5E5] hover:border-[#BDBDBD]'
+                        ? 'bg-[#7C3AED]/8 dark:bg-[#8B5CF6]/12 border-[#7C3AED] dark:border-[#8B5CF6] ring-1 ring-[#7C3AED] dark:ring-[#8B5CF6]'
+                        : 'bg-[#F7F8FC] dark:bg-[#10182B] border-[#E4E8F0] dark:border-[#293650] hover:border-[#7C3AED]/45 dark:hover:border-[#8B5CF6]/45'
                     }`}
                   >
                     <div className="space-y-2">
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold text-sm text-black">{p.name}</span>
+                        <span className="font-semibold text-sm text-[#172033] dark:text-[#F8FAFC]">
+                          {p.name}
+                        </span>
                         {isCurrent && (
                           <MpBadge tone="black" className="font-mono uppercase text-[10px]">
                             Current
                           </MpBadge>
                         )}
                       </div>
-                      <div className="font-mono text-lg font-bold text-black tabular-nums">
+                      <div className="font-mono text-lg font-bold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                         {isFreeTier ? 'Free' : formatInr(priceInr)}
                         {!isFreeTier && (
-                          <span className="text-[11px] font-normal text-[#666666]">/mo</span>
+                          <span className="text-[11px] font-normal text-[#596579] dark:text-[#A7B1C5]">
+                            /mo
+                          </span>
                         )}
                       </div>
-                      <div className="text-[#666666] leading-relaxed line-clamp-2">
+                      <div className="text-[#596579] dark:text-[#A7B1C5] leading-relaxed line-clamp-2">
                         {p.audience || p.description}
                       </div>
-                      <ul className="space-y-1 pt-2 border-t border-[#E5E5E5] text-[#444444]">
+                      <ul className="space-y-1 pt-2 border-t border-[#E4E8F0] dark:border-[#293650] text-[#596579] dark:text-[#A7B1C5]">
                         <li>{p.toolsIncluded.length}/8 Diagnostic Tools</li>
                         <li>{p.monthlyScanLimit} scans / month</li>
                         <li>{p.monitoredWebsitesLimit} monitored targets</li>
@@ -831,7 +890,7 @@ export function SubscriptionDashboardView({
                     </div>
 
                     {isCurrent ? (
-                      <div className="text-center py-2 rounded-lg bg-white text-black font-semibold border border-black">
+                      <div className="text-center py-2 rounded-lg bg-white dark:bg-[#151F35] text-[#7C3AED] dark:text-[#C4B5FD] font-semibold border border-[#7C3AED]/40 dark:border-[#8B5CF6]/40">
                         Active Plan
                       </div>
                     ) : isFreeTier ? (
@@ -847,7 +906,7 @@ export function SubscriptionDashboardView({
                           Switch to Free
                         </MpButton>
                       ) : (
-                        <div className="text-center py-2 rounded-lg bg-[#F7F7F7] text-[#666666] border border-[#E5E5E5]">
+                        <div className="text-center py-2 rounded-lg bg-white dark:bg-[#151F35] text-[#596579] dark:text-[#A7B1C5] border border-[#E4E8F0] dark:border-[#293650]">
                           Baseline Tier
                         </div>
                       )
@@ -870,100 +929,135 @@ export function SubscriptionDashboardView({
       )}
 
       {/* Verified Invoices & Payment History */}
-      <MpCard className="overflow-hidden">
-        <div className="px-6 py-4 border-b border-[#E5E5E5] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <CreditCard className="w-4 h-4 text-black" />
-            <h3 className="text-sm font-semibold text-black">
-              Invoices & Verified Razorpay Payments ({entitlement.invoices.length})
-            </h3>
+      <div id="billing-invoices-section" ref={billingRef}>
+        <MpCard className="overflow-hidden">
+          <div className="px-6 py-4 border-b border-[#E4E8F0] dark:border-[#293650] flex items-center justify-between gap-2 bg-[#F7F8FC]/60 dark:bg-[#10182B]/70">
+            <div className="flex items-center gap-2">
+              <CreditCard className="w-4 h-4 text-[#7C3AED] dark:text-[#8B5CF6]" />
+              <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                Invoices & Verified Razorpay Payments ({entitlement.invoices.length})
+              </h3>
+            </div>
           </div>
-        </div>
 
-        {entitlement.invoices.length === 0 ? (
-          <div className="p-8 text-center text-xs text-[#666666]">
-            {source === 'admin_assigned'
-              ? 'Admin Assigned — No payment invoice generated. Admin-assigned subscriptions authorize access directly without billing receipts.'
-              : 'No paid invoices recorded yet.'}
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-xs">
-              <thead>
-                <tr className="border-b border-[#E5E5E5] bg-[#F7F7F7] text-[#666666]">
-                  <th className="py-3 px-4 font-semibold">Invoice #</th>
-                  <th className="py-3 px-4 font-semibold">Plan</th>
-                  <th className="py-3 px-4 font-semibold">Cycle</th>
-                  <th className="py-3 px-4 font-semibold">Payment ID</th>
-                  <th className="py-3 px-4 font-semibold text-right">Amount</th>
-                  <th className="py-3 px-4 font-semibold text-right">Issued</th>
-                  <th className="py-3 px-4 font-semibold text-right">Download</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#E5E5E5]">
-                {entitlement.invoices.map((inv) => (
-                  <tr key={inv.id} className="hover:bg-[#F7F7F7]">
-                    <td className="py-3 px-4 font-mono text-black">{inv.invoiceNumber}</td>
-                    <td className="py-3 px-4 text-[#111111]">{inv.planName}</td>
-                    <td className="py-3 px-4 font-mono text-[#444444]">{inv.billingCycle}</td>
-                    <td className="py-3 px-4 font-mono text-[#666666]">{inv.paymentId}</td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-black font-semibold">
-                      {formatInr(inv.totalInr)}
-                    </td>
-                    <td className="py-3 px-4 text-right font-mono tabular-nums text-[#666666]">
-                      {inv.issuedAt.slice(0, 10)}
-                    </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        <MpButton
-                          type="button"
-                          variant="outline"
-                          size="xs"
-                          disabled={downloadingInvoiceId !== null}
-                          onClick={() =>
-                            void handleDownloadInvoice(inv.id, inv.invoiceNumber, 'html')
-                          }
-                        >
-                          {downloadingInvoiceId === `${inv.id}_html` ? (
-                            <Loader2 className="w-3 h-3 animate-spin" />
-                          ) : (
-                            <Download className="w-3 h-3" />
-                          )}
-                          <span>HTML</span>
-                        </MpButton>
-                        <MpButton
-                          type="button"
-                          variant="secondary"
-                          size="xs"
-                          disabled={downloadingInvoiceId !== null}
-                          onClick={() =>
-                            void handleDownloadInvoice(inv.id, inv.invoiceNumber, 'json')
-                          }
-                        >
-                          <span className="font-mono">JSON</span>
-                        </MpButton>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </MpCard>
+          {entitlement.invoices.length === 0 ? (
+            <div className="p-6">
+              <MpEmptyState
+                icon={<Receipt className="w-5 h-5" />}
+                title={
+                  source === 'admin_assigned'
+                    ? 'Admin-Assigned Plan Active'
+                    : 'No billing invoices yet'
+                }
+                description={
+                  source === 'admin_assigned'
+                    ? 'Admin Assigned — No payment invoice generated. Admin-assigned subscriptions authorize access directly without billing receipts.'
+                    : 'Verified payment receipts and downloadable invoices will appear here after your first subscription upgrade.'
+                }
+              />
+            </div>
+          ) : (
+            <div className="space-y-3 p-4 sm:p-0">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[#E4E8F0] dark:border-[#293650] bg-[#F7F8FC] dark:bg-[#10182B] text-[#596579] dark:text-[#A7B1C5]">
+                      <th className="py-3 px-4 font-semibold">Invoice #</th>
+                      <th className="py-3 px-4 font-semibold">Plan</th>
+                      <th className="py-3 px-4 font-semibold">Cycle</th>
+                      <th className="py-3 px-4 font-semibold">Payment ID</th>
+                      <th className="py-3 px-4 font-semibold text-right">Amount</th>
+                      <th className="py-3 px-4 font-semibold text-right">Issued</th>
+                      <th className="py-3 px-4 font-semibold text-right">Download</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
+                    {pagedInvoices.map((inv) => (
+                      <tr
+                        key={inv.id}
+                        className="hover:bg-[#F7F8FC] dark:hover:bg-[#1B2740]/50 transition-colors"
+                      >
+                        <td className="py-3 px-4 font-mono text-[#172033] dark:text-[#F8FAFC]">
+                          {inv.invoiceNumber}
+                        </td>
+                        <td className="py-3 px-4 text-[#172033] dark:text-[#F8FAFC]">{inv.planName}</td>
+                        <td className="py-3 px-4 font-mono text-[#596579] dark:text-[#A7B1C5]">
+                          {inv.billingCycle}
+                        </td>
+                        <td className="py-3 px-4 font-mono text-[#596579] dark:text-[#A7B1C5]">
+                          {inv.paymentId}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-[#172033] dark:text-[#F8FAFC] font-semibold">
+                          {formatInr(inv.totalInr)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono tabular-nums text-[#596579] dark:text-[#A7B1C5]">
+                          {inv.issuedAt.slice(0, 10)}
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <div className="inline-flex items-center gap-1.5">
+                            <MpButton
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                              disabled={downloadingInvoiceId !== null}
+                              onClick={() =>
+                                void handleDownloadInvoice(inv.id, inv.invoiceNumber, 'html')
+                              }
+                            >
+                              {downloadingInvoiceId === `${inv.id}_html` ? (
+                                <Loader2 className="w-3 h-3 animate-spin" />
+                              ) : (
+                                <Download className="w-3 h-3" />
+                              )}
+                              <span>HTML</span>
+                            </MpButton>
+                            <MpButton
+                              type="button"
+                              variant="secondary"
+                              size="xs"
+                              disabled={downloadingInvoiceId !== null}
+                              onClick={() =>
+                                void handleDownloadInvoice(inv.id, inv.invoiceNumber, 'json')
+                              }
+                            >
+                              <span className="font-mono">JSON</span>
+                            </MpButton>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              {totalInvoicePages > 1 && (
+                <div className="px-4 pb-4">
+                  <MpPagination
+                    page={safeInvoicePage}
+                    totalPages={totalInvoicePages}
+                    totalItems={entitlement.invoices.length}
+                    onPageChange={setInvoicePage}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+        </MpCard>
+      </div>
 
       {/* Subscription Status & Assignment Timeline */}
       {entitlement.statusHistory.length > 0 && (
         <MpCard className="p-6 space-y-4">
           <div className="flex items-center gap-2">
-            <History className="w-4 h-4 text-black" />
-            <h3 className="text-sm font-semibold text-black">Subscription Activity Timeline</h3>
+            <History className="w-4 h-4 text-[#0284C7] dark:text-[#38BDF8]" />
+            <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
+              Subscription Activity Timeline
+            </h3>
           </div>
-          <div className="divide-y divide-[#E5E5E5] text-xs">
+          <div className="divide-y divide-[#E4E8F0] dark:divide-[#293650] text-xs">
             {entitlement.statusHistory.slice(0, 12).map((evt) => (
               <div key={evt.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
                 <div className="space-y-0.5">
-                  <div className="text-[#111111] font-medium">
+                  <div className="text-[#172033] dark:text-[#F8FAFC] font-medium">
                     {evt.planName} ·{' '}
                     {evt.fromStatus
                       ? `${formatSubscriptionStatusLabel(evt.fromStatus)} → ${formatSubscriptionStatusLabel(
@@ -971,11 +1065,11 @@ export function SubscriptionDashboardView({
                         )}`
                       : formatSubscriptionStatusLabel(evt.toStatus)}
                   </div>
-                  <div className="text-[#666666]">
+                  <div className="text-[#596579] dark:text-[#A7B1C5]">
                     {evt.reason} ({formatSubscriptionSourceLabel(evt.source)})
                   </div>
                 </div>
-                <div className="font-mono text-[#888888] tabular-nums">
+                <div className="font-mono text-[#8791A3] dark:text-[#75819A] tabular-nums">
                   {new Date(evt.createdAt).toLocaleString()}
                 </div>
               </div>
@@ -994,8 +1088,8 @@ export function SubscriptionDashboardView({
       >
         <div className="p-6 space-y-5 text-xs">
           {!entitlement.razorpayConfigured && (
-            <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-black text-[#111111] flex items-start gap-2.5">
-              <Info className="w-4 h-4 text-black shrink-0 mt-0.5" />
+            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[#172033] dark:text-[#F8FAFC] flex items-start gap-2.5">
+              <Info className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
               <div>
                 Online Razorpay payment keys (<span className="font-mono">RAZORPAY_KEY_ID</span> /{' '}
                 <span className="font-mono">RAZORPAY_KEY_SECRET</span>) are not configured on this
@@ -1004,14 +1098,14 @@ export function SubscriptionDashboardView({
             </div>
           )}
 
-          <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] w-fit">
+          <div className="flex items-center gap-1.5 p-1 rounded-xl bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] w-fit">
             <button
               type="button"
               onClick={() => setBillingCycle('monthly')}
               className={`px-3.5 py-1.5 rounded-lg font-medium cursor-pointer transition-colors ${
                 billingCycle === 'monthly'
-                  ? 'bg-black text-white'
-                  : 'text-[#666666] hover:text-black'
+                  ? 'bg-[#7C3AED] dark:bg-[#8B5CF6] text-white'
+                  : 'text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
               }`}
             >
               Monthly
@@ -1021,8 +1115,8 @@ export function SubscriptionDashboardView({
               onClick={() => setBillingCycle('annual')}
               className={`px-3.5 py-1.5 rounded-lg font-medium cursor-pointer transition-colors ${
                 billingCycle === 'annual'
-                  ? 'bg-black text-white'
-                  : 'text-[#666666] hover:text-black'
+                  ? 'bg-[#7C3AED] dark:bg-[#8B5CF6] text-white'
+                  : 'text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
               }`}
             >
               Annual (Save ~17%)
@@ -1041,20 +1135,22 @@ export function SubscriptionDashboardView({
                   onClick={() => setSelectedPlanId(p.id)}
                   className={`text-left p-4 rounded-xl border transition-all space-y-1.5 cursor-pointer ${
                     isSelected
-                      ? 'bg-[#F7F7F7] border-black ring-1 ring-black'
-                      : 'bg-white border-[#E5E5E5] hover:border-[#BDBDBD]'
+                      ? 'bg-[#7C3AED]/8 dark:bg-[#8B5CF6]/15 border-[#7C3AED] dark:border-[#8B5CF6] ring-1 ring-[#7C3AED] dark:ring-[#8B5CF6]'
+                      : 'bg-[#F7F8FC] dark:bg-[#10182B] border-[#E4E8F0] dark:border-[#293650] hover:border-[#7C3AED]/45'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-sm text-black">{p.name}</span>
-                    <span className="font-mono font-bold text-black tabular-nums">
+                    <span className="font-semibold text-sm text-[#172033] dark:text-[#F8FAFC]">
+                      {p.name}
+                    </span>
+                    <span className="font-mono font-bold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                       {formatInr(displayAmt)}
-                      <span className="text-[11px] font-normal text-[#666666]">
+                      <span className="text-[11px] font-normal text-[#596579] dark:text-[#A7B1C5]">
                         {billingCycle === 'annual' ? '/yr' : '/mo'}
                       </span>
                     </span>
                   </div>
-                  <div className="text-[#666666]">
+                  <div className="text-[#596579] dark:text-[#A7B1C5]">
                     {p.toolsIncluded.length}/8 tools · {p.monthlyScanLimit} scans/mo ·{' '}
                     {p.monitoredWebsitesLimit} monitors
                   </div>
@@ -1065,10 +1161,12 @@ export function SubscriptionDashboardView({
 
           {/* Coupon Code */}
           <div className="space-y-2">
-            <label className="block text-[#111111] font-medium">Promo / Coupon Code</label>
+            <label className="block text-[#172033] dark:text-[#F8FAFC] font-medium">
+              Promo / Coupon Code
+            </label>
             <div className="flex gap-2">
               <div className="relative flex-1">
-                <Tag className="w-3.5 h-3.5 text-[#888888] absolute left-3 top-3" />
+                <Tag className="w-3.5 h-3.5 text-[#8791A3] dark:text-[#75819A] absolute left-3 top-3" />
                 <input
                   type="text"
                   value={couponInput}
@@ -1088,31 +1186,37 @@ export function SubscriptionDashboardView({
               </MpButton>
             </div>
             {couponStatus && (
-              <div className={appliedCoupon ? 'text-black font-semibold' : 'text-[#666666]'}>
+              <div
+                className={
+                  appliedCoupon
+                    ? 'text-emerald-600 dark:text-emerald-400 font-semibold'
+                    : 'text-[#596579] dark:text-[#A7B1C5]'
+                }
+              >
                 {couponStatus}
               </div>
             )}
           </div>
 
           {selectedPlan && (
-            <div className="p-4 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] space-y-2">
-              <div className="flex justify-between text-[#666666]">
+            <div className="p-4 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] space-y-2">
+              <div className="flex justify-between text-[#596579] dark:text-[#A7B1C5]">
                 <span>
                   {selectedPlan.name} ({billingCycle})
                 </span>
-                <span className="font-mono tabular-nums text-[#111111]">
+                <span className="font-mono tabular-nums text-[#172033] dark:text-[#F8FAFC]">
                   {formatInr(basePriceInr)}
                 </span>
               </div>
               {appliedCoupon && (
-                <div className="flex justify-between text-black font-medium">
+                <div className="flex justify-between text-emerald-600 dark:text-emerald-400 font-medium">
                   <span>Discount ({appliedCoupon.code})</span>
                   <span className="font-mono tabular-nums">
                     -{formatInr(appliedCoupon.discountAmountInr)}
                   </span>
                 </div>
               )}
-              <div className="flex justify-between text-sm font-semibold text-black pt-2 border-t border-[#E5E5E5]">
+              <div className="flex justify-between text-sm font-semibold text-[#172033] dark:text-[#F8FAFC] pt-2 border-t border-[#E4E8F0] dark:border-[#293650]">
                 <span>Total Payable (INR)</span>
                 <span className="font-mono tabular-nums">
                   {formatInr(appliedCoupon ? appliedCoupon.finalAmountInr : basePriceInr)}
@@ -1121,7 +1225,7 @@ export function SubscriptionDashboardView({
             </div>
           )}
 
-          <div className="flex justify-end gap-2 pt-3 border-t border-[#E5E5E5]">
+          <div className="flex justify-end gap-2 pt-3 border-t border-[#E4E8F0] dark:border-[#293650]">
             <MpButton
               type="button"
               variant="outline"

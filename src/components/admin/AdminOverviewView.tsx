@@ -259,14 +259,16 @@ export function AdminOverviewView({
             type="button"
             data-gsap="widget"
             onClick={() => onNavigate('users')}
-            className="text-left bg-white hover:border-[#BDBDBD] hover:shadow-[0_6px_20px_rgba(0,0,0,0.04)] border border-[#E5E5E5] rounded-xl p-5 transition-all cursor-pointer"
+            className="text-left bg-white dark:bg-[#151F35] hover:border-[#7C3AED]/45 dark:hover:border-[#8B5CF6]/55 hover:shadow-[0_10px_28px_rgba(124,58,237,0.08)] border border-[#E4E8F0] dark:border-[#293650] rounded-xl p-5 transition-all cursor-pointer"
           >
-            <div className="text-xs font-medium text-[#666666]">Total Users</div>
-            <div className="mt-2 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
+            <div className="text-xs font-medium text-[#596579] dark:text-[#A7B1C5]">Total Users</div>
+            <div className="mt-2 font-mono text-2xl font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
               {animatedUsers}
             </div>
-            <div className="mt-1.5 text-xs text-[#666666] tabular-nums">
-              <span className="font-medium text-[#111111]">{metrics.activeUsers} active</span>
+            <div className="mt-1.5 text-xs text-[#596579] dark:text-[#A7B1C5] tabular-nums">
+              <span className="font-medium text-emerald-600 dark:text-emerald-400">
+                {metrics.activeUsers} active
+              </span>
               {' · '}
               <span>{users.length - metrics.activeUsers} suspended</span>
             </div>
@@ -276,14 +278,16 @@ export function AdminOverviewView({
             type="button"
             data-gsap="widget"
             onClick={() => onNavigate('subscriptions')}
-            className="text-left bg-white hover:border-[#BDBDBD] hover:shadow-[0_6px_20px_rgba(0,0,0,0.04)] border border-[#E5E5E5] rounded-xl p-5 transition-all cursor-pointer"
+            className="text-left bg-white dark:bg-[#151F35] hover:border-[#7C3AED]/45 dark:hover:border-[#8B5CF6]/55 hover:shadow-[0_10px_28px_rgba(124,58,237,0.08)] border border-[#E4E8F0] dark:border-[#293650] rounded-xl p-5 transition-all cursor-pointer"
           >
-            <div className="text-xs font-medium text-[#666666]">Subscriptions</div>
-            <div className="mt-2 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
+            <div className="text-xs font-medium text-[#596579] dark:text-[#A7B1C5]">Subscriptions</div>
+            <div className="mt-2 font-mono text-2xl font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
               {animatedSubs}
             </div>
-            <div className="mt-1.5 text-xs text-[#666666] tabular-nums">
-              <span className="font-medium text-[#111111]">{metrics.paidSubs} paid active</span>
+            <div className="mt-1.5 text-xs text-[#596579] dark:text-[#A7B1C5] tabular-nums">
+              <span className="font-medium text-[#7C3AED] dark:text-[#38BDF8]">
+                {metrics.paidSubs} paid active
+              </span>
               {' · '}
               <span>{metrics.freeSubs} free</span>
             </div>
@@ -294,15 +298,23 @@ export function AdminOverviewView({
               type="button"
               data-gsap="widget"
               onClick={() => onNavigate('scans')}
-              className="text-left bg-white hover:border-[#BDBDBD] hover:shadow-[0_6px_20px_rgba(0,0,0,0.04)] border border-[#E5E5E5] rounded-xl p-5 transition-all cursor-pointer"
+              className="text-left bg-white dark:bg-[#151F35] hover:border-[#7C3AED]/45 dark:hover:border-[#8B5CF6]/55 hover:shadow-[0_10px_28px_rgba(124,58,237,0.08)] border border-[#E4E8F0] dark:border-[#293650] rounded-xl p-5 transition-all cursor-pointer"
             >
-              <div className="text-xs font-medium text-[#666666]">Total Scans Executed</div>
-              <div className="mt-2 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
+              <div className="text-xs font-medium text-[#596579] dark:text-[#A7B1C5]">
+                Total Scans Executed
+              </div>
+              <div className="mt-2 font-mono text-2xl font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                 {animatedScans}
               </div>
-              <div className="mt-1.5 text-xs text-[#666666] tabular-nums">
+              <div className="mt-1.5 text-xs text-[#596579] dark:text-[#A7B1C5] tabular-nums">
                 {metrics.scansToday} today · {metrics.scansThisMonth} this month ·{' '}
-                <span className={metrics.failedScans > 0 ? 'font-semibold text-black' : 'text-[#888888]'}>
+                <span
+                  className={
+                    metrics.failedScans > 0
+                      ? 'font-semibold text-rose-600 dark:text-rose-400'
+                      : 'text-[#8791A3] dark:text-[#75819A]'
+                  }
+                >
                   {metrics.failedScans} failed
                 </span>
               </div>
@@ -314,13 +326,15 @@ export function AdminOverviewView({
               type="button"
               data-gsap="widget"
               onClick={() => onNavigate('reports')}
-              className="text-left bg-white hover:border-[#BDBDBD] hover:shadow-[0_6px_20px_rgba(0,0,0,0.04)] border border-[#E5E5E5] rounded-xl p-5 transition-all cursor-pointer"
+              className="text-left bg-white dark:bg-[#151F35] hover:border-[#7C3AED]/45 dark:hover:border-[#8B5CF6]/55 hover:shadow-[0_10px_28px_rgba(124,58,237,0.08)] border border-[#E4E8F0] dark:border-[#293650] rounded-xl p-5 transition-all cursor-pointer"
             >
-              <div className="text-xs font-medium text-[#666666]">Generated Reports & Websites</div>
-              <div className="mt-2 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
+              <div className="text-xs font-medium text-[#596579] dark:text-[#A7B1C5]">
+                Generated Reports & Websites
+              </div>
+              <div className="mt-2 font-mono text-2xl font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                 {animatedReports}
               </div>
-              <div className="mt-1.5 text-xs text-[#666666] tabular-nums">
+              <div className="mt-1.5 text-xs text-[#596579] dark:text-[#A7B1C5] tabular-nums">
                 {websites.length} monitored websites tracked
               </div>
             </button>
@@ -332,13 +346,15 @@ export function AdminOverviewView({
                 type="button"
                 data-gsap="widget"
                 onClick={() => onNavigate('revenue')}
-                className="text-left bg-white hover:border-[#BDBDBD] hover:shadow-[0_6px_20px_rgba(0,0,0,0.04)] border border-[#E5E5E5] rounded-xl p-5 transition-all cursor-pointer"
+                className="text-left bg-white dark:bg-[#151F35] hover:border-[#7C3AED]/45 dark:hover:border-[#8B5CF6]/55 hover:shadow-[0_10px_28px_rgba(124,58,237,0.08)] border border-[#E4E8F0] dark:border-[#293650] rounded-xl p-5 transition-all cursor-pointer"
               >
-                <div className="text-xs font-medium text-[#666666]">Collected Net Revenue</div>
-                <div className="mt-2 font-mono text-2xl font-semibold text-black tabular-nums">
+                <div className="text-xs font-medium text-[#596579] dark:text-[#A7B1C5]">
+                  Collected Net Revenue
+                </div>
+                <div className="mt-2 font-mono text-2xl font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
                   {formatInr(metrics.netCollectedRevenue)}
                 </div>
-                <div className="mt-1.5 text-xs text-[#666666] tabular-nums">
+                <div className="mt-1.5 text-xs text-[#596579] dark:text-[#A7B1C5] tabular-nums">
                   This month: {formatInr(metrics.monthCaptured)} · Projected MRR:{' '}
                   {formatInr(metrics.projectedMrr)}
                 </div>
@@ -348,24 +364,28 @@ export function AdminOverviewView({
                 type="button"
                 data-gsap="widget"
                 onClick={() => onNavigate('api')}
-                className="text-left bg-white hover:border-[#BDBDBD] hover:shadow-[0_6px_20px_rgba(0,0,0,0.04)] border border-[#E5E5E5] rounded-xl p-5 transition-all cursor-pointer"
+                className="text-left bg-white dark:bg-[#151F35] hover:border-[#7C3AED]/45 dark:hover:border-[#8B5CF6]/55 hover:shadow-[0_10px_28px_rgba(124,58,237,0.08)] border border-[#E4E8F0] dark:border-[#293650] rounded-xl p-5 transition-all cursor-pointer"
               >
-                <div className="text-xs font-medium text-[#666666]">Geekflare API Credits & Latency</div>
-                <div className="mt-2 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
+                <div className="text-xs font-medium text-[#596579] dark:text-[#A7B1C5]">
+                  Geekflare API Credits & Latency
+                </div>
+                <div className="mt-2 font-mono text-2xl font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   {metrics.totalCreditsFromDb} cr
                 </div>
-                <div className="mt-1.5 text-xs text-[#666666] tabular-nums">
+                <div className="mt-1.5 text-xs text-[#596579] dark:text-[#A7B1C5] tabular-nums">
                   {metrics.totalApiCalls} calls · {metrics.apiFailures} failed ·{' '}
                   {metrics.avgApiLatencyMs !== null ? `${metrics.avgApiLatencyMs} ms avg` : 'No recent calls'}
                 </div>
               </button>
 
               <MpCard data-gsap="widget" className="p-5">
-                <div className="text-xs font-medium text-[#666666]">Provider Credit Balance Header</div>
-                <div className="mt-2 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
+                <div className="text-xs font-medium text-[#596579] dark:text-[#A7B1C5]">
+                  Provider Credit Balance Header
+                </div>
+                <div className="mt-2 font-mono text-2xl font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                   {lastCreditsRemaining !== null ? lastCreditsRemaining : '—'}
                 </div>
-                <div className="mt-1.5 text-xs text-[#666666]">
+                <div className="mt-1.5 text-xs text-[#596579] dark:text-[#A7B1C5]">
                   {lastCreditsRemaining !== null
                     ? 'Reported by Geekflare response headers'
                     : 'Shown when provider returns remaining quota header'}
@@ -378,13 +398,15 @@ export function AdminOverviewView({
             type="button"
             data-gsap="widget"
             onClick={() => onNavigate('tickets')}
-            className="text-left bg-white hover:border-[#BDBDBD] hover:shadow-[0_6px_20px_rgba(0,0,0,0.04)] border border-[#E5E5E5] rounded-xl p-5 transition-all cursor-pointer"
+            className="text-left bg-white dark:bg-[#151F35] hover:border-[#7C3AED]/45 dark:hover:border-[#8B5CF6]/55 hover:shadow-[0_10px_28px_rgba(124,58,237,0.08)] border border-[#E4E8F0] dark:border-[#293650] rounded-xl p-5 transition-all cursor-pointer"
           >
-            <div className="text-xs font-medium text-[#666666]">Open Support Tickets</div>
-            <div className="mt-2 font-mono text-2xl font-semibold text-[#111111] tabular-nums">
+            <div className="text-xs font-medium text-[#596579] dark:text-[#A7B1C5]">
+              Open Support Tickets
+            </div>
+            <div className="mt-2 font-mono text-2xl font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
               {animatedTickets}
             </div>
-            <div className="mt-1.5 text-xs text-[#666666] tabular-nums">
+            <div className="mt-1.5 text-xs text-[#596579] dark:text-[#A7B1C5] tabular-nums">
               {tickets.length} total tickets logged
             </div>
           </button>
@@ -397,7 +419,7 @@ export function AdminOverviewView({
           title="User Registrations (Last 7 Days)"
           subtitle="New operator & customer accounts persisted in Firestore"
           buckets={userGrowthBuckets}
-          barColor="#111111"
+          barColor="#7C3AED"
         />
 
         {!isSupportOnly && (
@@ -405,7 +427,7 @@ export function AdminOverviewView({
             title="Diagnostic Scan Activity (Last 7 Days)"
             subtitle="Live Geekflare scan executions across all workspaces"
             buckets={scanVolumeBuckets}
-            barColor="#000000"
+            barColor="#38BDF8"
           />
         )}
 
@@ -415,7 +437,7 @@ export function AdminOverviewView({
             subtitle="Verified Razorpay captured transactions minus refunds (INR)"
             buckets={revenueBuckets}
             valueFormatter={formatInr}
-            barColor="#111111"
+            barColor="#10B981"
           />
         )}
 

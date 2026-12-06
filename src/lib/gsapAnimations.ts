@@ -44,7 +44,6 @@ export function useGsapReveal(
     const lowPower = isLowPowerViewport();
 
     const ctx = gsap.context(() => {
-      // 1. Hero / above-the-fold staggered entrance
       const heroItems = root.querySelectorAll<HTMLElement>('[data-gsap="hero-stagger"]');
       if (heroItems.length > 0) {
         gsap.fromTo(
@@ -53,7 +52,7 @@ export function useGsapReveal(
           {
             opacity: 1,
             y: 0,
-            duration: 0.65,
+            duration: 0.62,
             stagger: 0.08,
             ease: 'power3.out',
             clearProps: 'transform,opacity',
@@ -61,7 +60,6 @@ export function useGsapReveal(
         );
       }
 
-      // 2. Subtle floating / lifted hero showcase reveal
       const heroVisuals = root.querySelectorAll<HTMLElement>('[data-gsap="hero-visual"]');
       if (heroVisuals.length > 0) {
         gsap.fromTo(
@@ -71,15 +69,14 @@ export function useGsapReveal(
             opacity: 1,
             y: 0,
             scale: 1,
-            duration: 0.75,
-            delay: 0.16,
+            duration: 0.72,
+            delay: 0.14,
             ease: 'power3.out',
             clearProps: 'transform,opacity',
           }
         );
       }
 
-      // 3. Scroll-triggered section fade-ups (disabled on low-power devices)
       if (!lowPower) {
         const scrollSections = root.querySelectorAll<HTMLElement>('[data-gsap="fade-up"]');
         scrollSections.forEach((el) => {
@@ -89,7 +86,7 @@ export function useGsapReveal(
             {
               opacity: 1,
               y: 0,
-              duration: 0.58,
+              duration: 0.56,
               ease: 'power3.out',
               clearProps: 'transform,opacity',
               scrollTrigger: {
@@ -101,7 +98,6 @@ export function useGsapReveal(
           );
         });
 
-        // 4. Staggered card / widget groups
         const staggerGroups = root.querySelectorAll<HTMLElement>('[data-gsap="stagger-group"]');
         staggerGroups.forEach((group) => {
           const items = group.querySelectorAll<HTMLElement>('[data-gsap="stagger-item"]');
@@ -112,8 +108,8 @@ export function useGsapReveal(
             {
               opacity: 1,
               y: 0,
-              duration: 0.48,
-              stagger: Math.min(0.06, 0.45 / Math.max(items.length, 1)),
+              duration: 0.46,
+              stagger: Math.min(0.06, 0.44 / Math.max(items.length, 1)),
               ease: 'power3.out',
               clearProps: 'transform,opacity',
               scrollTrigger: {
@@ -125,7 +121,6 @@ export function useGsapReveal(
           );
         });
 
-        // 5. Subtle horizontal drift or parallax accent panels
         const subtleShifts = root.querySelectorAll<HTMLElement>('[data-gsap="parallax-y"]');
         subtleShifts.forEach((el) => {
           gsap.fromTo(
@@ -171,21 +166,21 @@ export function useGsapPageTransition(
         {
           opacity: 1,
           y: 0,
-          duration: 0.28,
+          duration: 0.26,
           ease: 'power2.out',
           clearProps: 'transform,opacity',
         }
       );
 
       const widgets = el.querySelectorAll<HTMLElement>('[data-gsap="widget"]');
-      if (widgets.length > 0 && widgets.length <= 12) {
+      if (widgets.length > 0 && widgets.length <= 14) {
         gsap.fromTo(
           widgets,
           { opacity: 0, y: 10 },
           {
             opacity: 1,
             y: 0,
-            duration: 0.36,
+            duration: 0.34,
             stagger: 0.04,
             ease: 'power2.out',
             clearProps: 'transform,opacity',
@@ -198,6 +193,87 @@ export function useGsapPageTransition(
       ctx.revert();
     };
   }, [containerRef, transitionKey]);
+}
+
+/**
+ * Animates chart bar elements using compositor-friendly scale transforms.
+ */
+export function useGsapBarReveal(
+  containerRef: RefObject<HTMLElement | null>,
+  deps: ReadonlyArray<unknown> = []
+): void {
+  useEffect(() => {
+    const root = containerRef.current;
+    if (!root || prefersReducedMotion()) return;
+
+    const ctx = gsap.context(() => {
+      const barsX = root.querySelectorAll<HTMLElement>('[data-gsap="bar-x"]');
+      if (barsX.length > 0) {
+        gsap.fromTo(
+          barsX,
+          { scaleX: 0, transformOrigin: 'left center' },
+          {
+            scaleX: 1,
+            duration: 0.52,
+            stagger: 0.035,
+            ease: 'power3.out',
+            clearProps: 'transform',
+          }
+        );
+      }
+
+      const barsY = root.querySelectorAll<HTMLElement>('[data-gsap="bar-y"]');
+      if (barsY.length > 0) {
+        gsap.fromTo(
+          barsY,
+          { scaleY: 0, transformOrigin: 'bottom center' },
+          {
+            scaleY: 1,
+            duration: 0.52,
+            stagger: 0.03,
+            ease: 'power3.out',
+            clearProps: 'transform',
+          }
+        );
+      }
+    }, root);
+
+    return () => {
+      ctx.revert();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, deps);
+}
+
+/**
+ * Subtle scanning pulse animation using compositor transform & opacity only.
+ */
+export function useGsapScanningPulse(
+  active: boolean,
+  ringRef: RefObject<HTMLElement | null>
+): void {
+  useEffect(() => {
+    const el = ringRef.current;
+    if (!active || !el || prefersReducedMotion()) return;
+
+    const ctx = gsap.context(() => {
+      gsap.fromTo(
+        el,
+        { scale: 0.92, opacity: 0.75 },
+        {
+          scale: 1.35,
+          opacity: 0,
+          duration: 1.5,
+          repeat: -1,
+          ease: 'power2.out',
+        }
+      );
+    }, el);
+
+    return () => {
+      ctx.revert();
+    };
+  }, [active, ringRef]);
 }
 
 /**

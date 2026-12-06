@@ -21,7 +21,12 @@ import type {
   MaintenanceServiceState,
   PublicSystemStatus,
 } from '../../shared/types.ts';
-import { MpButton } from '../ui/MonochromePrimitives.tsx';
+import {
+  MpButton,
+  SemanticBadge,
+  ThemeToggleButton,
+  type SemanticTone,
+} from '../ui/MonochromePrimitives.tsx';
 import type { PublicRoute } from './publicTypes.ts';
 
 interface MaintenancePageProps {
@@ -129,42 +134,21 @@ function getSafeSupportTarget(raw?: string): {
   return { type: 'internal', href: '/contact' };
 }
 
-function renderServiceStatusBadge(state: MaintenanceServiceState | null | undefined): {
+function getServiceStatusPresentation(state: MaintenanceServiceState | null | undefined): {
   label: string;
-  indicatorClass: string;
-  textClass: string;
+  tone: SemanticTone;
 } {
   switch (state) {
     case 'operational':
-      return {
-        label: 'Operational',
-        indicatorClass: 'bg-black border border-black',
-        textClass: 'text-black font-medium',
-      };
+      return { label: 'Operational', tone: 'operational' };
     case 'degraded':
-      return {
-        label: 'Degraded Performance',
-        indicatorClass: 'bg-[#666666] border border-black',
-        textClass: 'text-[#111111] font-medium',
-      };
+      return { label: 'Degraded Performance', tone: 'warning' };
     case 'maintenance':
-      return {
-        label: 'Under Maintenance',
-        indicatorClass: 'bg-black/20 border-2 border-black',
-        textClass: 'text-black font-medium',
-      };
+      return { label: 'Under Maintenance', tone: 'info' };
     case 'outage':
-      return {
-        label: 'Offline / Paused',
-        indicatorClass: 'bg-white border-2 border-[#666666]',
-        textClass: 'text-[#666666] font-medium',
-      };
+      return { label: 'Offline / Paused', tone: 'critical' };
     default:
-      return {
-        label: 'Status unavailable',
-        indicatorClass: 'bg-transparent border border-dashed border-[#888888]',
-        textClass: 'text-[#888888]',
-      };
+      return { label: 'Status unavailable', tone: 'neutral' };
   }
 }
 
@@ -225,7 +209,7 @@ export function MaintenancePage({
   );
   const retryLater = status.maintenanceRetryLater !== false;
 
-  // GSAP Entrance + Subtle Monochrome Infrastructure Motion
+  // GSAP Entrance + Subtle Midnight Indigo Infrastructure Motion
   useEffect(() => {
     const root = rootRef.current;
     if (!root || prefersReducedMotion()) return;
@@ -304,7 +288,7 @@ export function MaintenancePage({
       if (pulseCoreRef.current) {
         gsap.to(pulseCoreRef.current, {
           scale: 1.12,
-          opacity: 0.72,
+          opacity: 0.78,
           duration: 1.8,
           repeat: -1,
           yoyo: true,
@@ -458,35 +442,34 @@ export function MaintenancePage({
   return (
     <div
       ref={rootRef}
-      className="min-h-screen bg-[#FFFFFF] text-[#000000] flex flex-col selection:bg-black selection:text-white"
+      className="min-h-screen bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] flex flex-col selection:bg-[#7C3AED] selection:text-white transition-colors"
     >
       {/* 1. Minimal Top Navigation */}
-      <header className="sticky top-0 z-30 bg-[#FFFFFF]/95 backdrop-blur-sm border-b border-[#E5E5E5]">
+      <header className="sticky top-0 z-30 bg-[#FFFFFF]/90 dark:bg-[#0B1020]/90 backdrop-blur-md border-b border-[#E4E8F0] dark:border-[#293650]">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-8 h-8 rounded-lg bg-black border border-black overflow-hidden flex items-center justify-center shrink-0">
+            <div className="w-8 h-8 rounded-lg bg-[#10182B] border border-[#293650] overflow-hidden flex items-center justify-center shrink-0">
               <img
                 src="/assets/aistudio/logo-128_8b9eedd3.png"
                 alt={status.platformName || 'MeshPilot'}
-                className="w-full h-full object-cover grayscale contrast-125"
+                className="w-full h-full object-cover"
               />
             </div>
-            <span className="text-base font-bold tracking-tight text-black truncate">
+            <span className="text-base font-bold tracking-tight text-[#172033] dark:text-[#F8FAFC] truncate">
               {status.platformName || 'MeshPilot'}
             </span>
           </div>
 
-          <div className="flex items-center gap-4 sm:gap-6 shrink-0">
-            <div className="inline-flex items-center gap-2 text-[11px] font-mono uppercase tracking-[0.12em] text-[#666666]">
-              <span className="w-2 h-2 rounded-full bg-black inline-block" aria-hidden="true" />
-              <span>MAINTENANCE MODE</span>
-            </div>
+          <div className="flex items-center gap-3 sm:gap-5 shrink-0">
+            <SemanticBadge tone="info" label="MAINTENANCE MODE" showIcon={false} className="font-mono tracking-[0.08em]" />
+
+            <ThemeToggleButton compact />
 
             {supportTarget.type === 'internal' ? (
               <button
                 type="button"
                 onClick={handleSupportClick}
-                className="inline-flex items-center gap-1.5 min-h-[40px] px-2 text-xs font-medium text-[#666666] hover:text-black transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black rounded-md"
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-2 text-xs font-medium text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED] dark:focus-visible:ring-[#8B5CF6] rounded-md"
               >
                 <HelpCircle className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Help &amp; Contact</span>
@@ -497,7 +480,7 @@ export function MaintenancePage({
                 href={supportTarget.href}
                 target={supportTarget.href.startsWith('http') ? '_blank' : undefined}
                 rel={supportTarget.href.startsWith('http') ? 'noopener noreferrer' : undefined}
-                className="inline-flex items-center gap-1.5 min-h-[40px] px-2 text-xs font-medium text-[#666666] hover:text-black transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black rounded-md"
+                className="inline-flex items-center gap-1.5 min-h-[40px] px-2 text-xs font-medium text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED] dark:focus-visible:ring-[#8B5CF6] rounded-md"
               >
                 <HelpCircle className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Help &amp; Contact</span>
@@ -511,28 +494,35 @@ export function MaintenancePage({
       {/* Main Content */}
       <main className="flex-1">
         {/* 2. Hero Section */}
-        <section className="border-b border-[#E5E5E5]">
-          <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 lg:py-24">
+        <section className="relative overflow-hidden border-b border-[#E4E8F0] dark:border-[#293650] bg-white dark:bg-[#10182B]">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -top-28 right-1/4 w-[420px] h-[280px] rounded-full bg-[#7C3AED]/10 dark:bg-[#8B5CF6]/15 blur-3xl"
+          />
+          <div className="relative max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 lg:py-24">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
               <div className="lg:col-span-8 space-y-6">
                 <div
                   data-maint-hero
-                  className="inline-flex items-center gap-2.5 text-xs font-mono uppercase tracking-[0.14em] text-[#666666]"
+                  className="inline-flex items-center gap-2.5 text-xs font-mono uppercase tracking-[0.14em] text-[#7C3AED] dark:text-[#38BDF8]"
                 >
-                  <span className="w-2 h-2 rounded-full bg-black" aria-hidden="true" />
+                  <span
+                    className="w-2 h-2 rounded-full bg-[#7C3AED] dark:bg-[#38BDF8]"
+                    aria-hidden="true"
+                  />
                   <span>Scheduled Infrastructure Maintenance</span>
                 </div>
 
                 <h1
                   data-maint-hero
-                  className="text-3xl sm:text-5xl lg:text-[52px] font-bold tracking-[-0.035em] leading-[1.05] text-black"
+                  className="text-3xl sm:text-5xl lg:text-[52px] font-bold tracking-[-0.035em] leading-[1.05] text-[#172033] dark:text-[#F8FAFC]"
                 >
                   {heading}
                 </h1>
 
                 <p
                   data-maint-hero
-                  className="text-base sm:text-lg text-[#666666] leading-relaxed max-w-2xl"
+                  className="text-base sm:text-lg text-[#596579] dark:text-[#A7B1C5] leading-relaxed max-w-2xl"
                 >
                   {description}
                 </p>
@@ -540,11 +530,13 @@ export function MaintenancePage({
                 {formattedEnd && (
                   <div
                     data-maint-hero
-                    className="inline-flex flex-wrap items-center gap-2.5 px-4 py-2.5 rounded-lg bg-[#F8F8F8] border border-[#E5E5E5] text-xs"
+                    className="inline-flex flex-wrap items-center gap-2.5 px-4 py-2.5 rounded-lg bg-[#F7F8FC] dark:bg-[#151F35] border border-[#E4E8F0] dark:border-[#293650] text-xs"
                   >
-                    <Clock className="w-3.5 h-3.5 text-black shrink-0" />
-                    <span className="text-[#666666]">Estimated completion:</span>
-                    <span className="font-mono font-semibold text-black tabular-nums">
+                    <Clock className="w-3.5 h-3.5 text-[#7C3AED] dark:text-[#38BDF8] shrink-0" />
+                    <span className="text-[#596579] dark:text-[#A7B1C5]">
+                      Estimated completion:
+                    </span>
+                    <span className="font-mono font-semibold text-[#172033] dark:text-[#F8FAFC] tabular-nums">
                       {formattedEnd}
                     </span>
                   </div>
@@ -579,7 +571,7 @@ export function MaintenancePage({
                       href={supportTarget.href}
                       target={supportTarget.href.startsWith('http') ? '_blank' : undefined}
                       rel={supportTarget.href.startsWith('http') ? 'noopener noreferrer' : undefined}
-                      className="inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[44px] text-sm font-medium rounded-lg border border-[#E5E5E5] bg-white hover:bg-[#F7F7F7] hover:border-[#CCCCCC] text-black transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black"
+                      className="inline-flex items-center justify-center gap-2 px-6 py-3 min-h-[44px] text-sm font-medium rounded-lg border border-[#E4E8F0] dark:border-[#293650] bg-white dark:bg-[#151F35] hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740] text-[#172033] dark:text-[#F8FAFC] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#7C3AED] dark:focus-visible:ring-[#8B5CF6]"
                     >
                       <span>Contact Support</span>
                       <ArrowRight className="w-4 h-4 shrink-0" />
@@ -593,13 +585,15 @@ export function MaintenancePage({
                     aria-live="polite"
                     className={`flex items-start gap-2.5 px-4 py-3 rounded-lg border text-xs ${
                       feedback.tone === 'error'
-                        ? 'bg-[#0A0A0A] text-white border-black'
-                        : 'bg-[#F8F8F8] text-[#111111] border-[#E5E5E5]'
+                        ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300 border-rose-500/30'
+                        : 'bg-[#F7F8FC] dark:bg-[#151F35] text-[#172033] dark:text-[#F8FAFC] border-[#E4E8F0] dark:border-[#293650]'
                     }`}
                   >
                     <AlertCircle
                       className={`w-4 h-4 shrink-0 mt-0.5 ${
-                        feedback.tone === 'error' ? 'text-white' : 'text-black'
+                        feedback.tone === 'error'
+                          ? 'text-rose-600 dark:text-rose-400'
+                          : 'text-[#7C3AED] dark:text-[#38BDF8]'
                       }`}
                     />
                     <span>{feedback.message}</span>
@@ -607,23 +601,19 @@ export function MaintenancePage({
                 )}
               </div>
 
-              {/* Minimalist Monochrome Infrastructure Ring & Node Visual */}
+              {/* Minimalist Midnight Indigo Infrastructure Ring & Node Visual */}
               <div className="lg:col-span-4 flex justify-center lg:justify-end">
                 <div
                   data-maint-hero
                   aria-hidden="true"
-                  className="relative w-52 h-52 sm:w-60 sm:h-60 rounded-2xl bg-[#F8F8F8] border border-[#E5E5E5] flex items-center justify-center overflow-hidden"
+                  className="relative w-52 h-52 sm:w-60 sm:h-60 rounded-2xl bg-[#F7F8FC] dark:bg-[#151F35] border border-[#E4E8F0] dark:border-[#293650] shadow-[0_18px_42px_rgba(124,58,237,0.1)] dark:shadow-[0_22px_54px_rgba(0,0,0,0.45)] flex items-center justify-center overflow-hidden"
                 >
-                  <svg
-                    viewBox="0 0 200 200"
-                    className="w-44 h-44 text-black"
-                    fill="none"
-                  >
+                  <svg viewBox="0 0 200 200" className="w-44 h-44" fill="none">
                     <circle
                       cx="100"
                       cy="100"
                       r="78"
-                      stroke="#E5E5E5"
+                      className="stroke-[#E4E8F0] dark:stroke-[#293650]"
                       strokeWidth="1.25"
                     />
                     <g ref={outerRingRef}>
@@ -631,13 +621,23 @@ export function MaintenancePage({
                         cx="100"
                         cy="100"
                         r="78"
-                        stroke="#000000"
-                        strokeWidth="1.5"
+                        className="stroke-[#7C3AED] dark:stroke-[#8B5CF6]"
+                        strokeWidth="1.75"
                         strokeDasharray="18 14 4 14"
                         strokeLinecap="round"
                       />
-                      <circle cx="100" cy="22" r="3" fill="#000000" />
-                      <circle cx="178" cy="100" r="2.5" fill="#666666" />
+                      <circle
+                        cx="100"
+                        cy="22"
+                        r="3.2"
+                        className="fill-[#7C3AED] dark:fill-[#8B5CF6]"
+                      />
+                      <circle
+                        cx="178"
+                        cy="100"
+                        r="2.8"
+                        className="fill-[#0284C7] dark:fill-[#38BDF8]"
+                      />
                     </g>
 
                     <g ref={innerRingRef}>
@@ -645,7 +645,7 @@ export function MaintenancePage({
                         cx="100"
                         cy="100"
                         r="50"
-                        stroke="#888888"
+                        className="stroke-[#0284C7]/70 dark:stroke-[#38BDF8]/70"
                         strokeWidth="1.25"
                         strokeDasharray="8 10"
                       />
@@ -655,7 +655,7 @@ export function MaintenancePage({
                         width="6"
                         height="6"
                         rx="1.5"
-                        fill="#000000"
+                        className="fill-[#0284C7] dark:fill-[#38BDF8]"
                       />
                       <rect
                         x="97"
@@ -663,7 +663,7 @@ export function MaintenancePage({
                         width="6"
                         height="6"
                         rx="1.5"
-                        fill="#000000"
+                        className="fill-[#7C3AED] dark:fill-[#8B5CF6]"
                       />
                     </g>
 
@@ -671,15 +671,14 @@ export function MaintenancePage({
                       cx="100"
                       cy="100"
                       r="24"
-                      fill="#FFFFFF"
-                      stroke="#E5E5E5"
+                      className="fill-white dark:fill-[#10182B] stroke-[#E4E8F0] dark:stroke-[#293650]"
                       strokeWidth="1.25"
                     />
                   </svg>
 
                   <div
                     ref={pulseCoreRef}
-                    className="absolute w-7 h-7 rounded-lg bg-[#0A0A0A] border border-black flex items-center justify-center shadow-sm"
+                    className="absolute w-7 h-7 rounded-lg bg-[#7C3AED] dark:bg-[#8B5CF6] border border-[#6D28D9] dark:border-[#C4B5FD]/40 flex items-center justify-center shadow-[0_0_20px_rgba(139,92,246,0.45)]"
                   >
                     <span className="w-2 h-2 rounded-full bg-white" />
                   </div>
@@ -693,19 +692,19 @@ export function MaintenancePage({
         <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-12">
           <div
             data-maint-card
-            className="rounded-2xl bg-[#F8F8F8] border border-[#E5E5E5] p-6 sm:p-8 space-y-5"
+            className="rounded-2xl bg-white dark:bg-[#151F35] border border-[#E4E8F0] dark:border-[#293650] p-6 sm:p-8 space-y-5"
           >
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-1">
-                <div className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#888888]">
+                <div className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#7C3AED] dark:text-[#38BDF8]">
                   Maintenance Progress
                 </div>
-                <h2 className="text-lg font-semibold tracking-tight text-black">
+                <h2 className="text-lg font-semibold tracking-tight text-[#172033] dark:text-[#F8FAFC]">
                   Platform Upgrade in Progress
                 </h2>
               </div>
 
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono text-[#666666] tabular-nums">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono text-[#596579] dark:text-[#A7B1C5] tabular-nums">
                 {formattedEnd && <span>ETA: {formattedEnd}</span>}
                 {formattedUpdated && (
                   <>
@@ -716,20 +715,21 @@ export function MaintenancePage({
                 {clampedProgress !== null && (
                   <>
                     {(formattedEnd || formattedUpdated) && <span aria-hidden="true">·</span>}
-                    <span className="text-black font-semibold">{clampedProgress}%</span>
+                    <span className="text-[#7C3AED] dark:text-[#C4B5FD] font-semibold">
+                      {clampedProgress}%
+                    </span>
                   </>
                 )}
               </div>
             </div>
 
-            <p className="text-sm text-[#666666] leading-relaxed">
+            <p className="text-sm text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
               {status.maintenanceLatestUpdate?.trim() || description}
             </p>
 
-            {/* Real progress bar if numeric %, neutral monochrome activity indicator otherwise */}
             <div className="space-y-2">
               <div
-                className="relative h-2 w-full rounded-full bg-[#E5E5E5] overflow-hidden"
+                className="relative h-2 w-full rounded-full bg-[#E4E8F0] dark:bg-[#1B2740] overflow-hidden"
                 role="progressbar"
                 aria-valuemin={clampedProgress !== null ? 0 : undefined}
                 aria-valuemax={clampedProgress !== null ? 100 : undefined}
@@ -740,16 +740,16 @@ export function MaintenancePage({
                   <div
                     ref={progressBarRef}
                     style={{ width: `${clampedProgress}%` }}
-                    className="h-full rounded-full bg-black transition-[width] duration-300"
+                    className="h-full rounded-full bg-gradient-to-r from-[#7C3AED] to-[#0284C7] dark:from-[#8B5CF6] dark:to-[#38BDF8] transition-[width] duration-300"
                   />
                 ) : (
                   <div
                     ref={activityBarRef}
-                    className="h-full w-1/3 rounded-full bg-[#0A0A0A]"
+                    className="h-full w-1/3 rounded-full bg-gradient-to-r from-[#7C3AED] to-[#38BDF8]"
                   />
                 )}
               </div>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#888888]">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono text-[#8791A3] dark:text-[#75819A]">
                 <span>
                   {clampedProgress !== null
                     ? 'Reported maintenance completion'
@@ -766,14 +766,14 @@ export function MaintenancePage({
           <div data-maint-card className="space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2">
               <div className="space-y-1">
-                <div className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#888888]">
+                <div className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#7C3AED] dark:text-[#38BDF8]">
                   Component Visibility
                 </div>
-                <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-black">
+                <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#172033] dark:text-[#F8FAFC]">
                   WHAT&apos;S HAPPENING?
                 </h2>
               </div>
-              <p className="text-xs text-[#666666]">
+              <p className="text-xs text-[#596579] dark:text-[#A7B1C5]">
                 Component statuses reflect live administrator configuration.
               </p>
             </div>
@@ -781,33 +781,29 @@ export function MaintenancePage({
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {SERVICE_CARDS.map(({ key, label, description: svcDesc, Icon }) => {
                 const rawState = status.maintenanceServiceStatuses?.[key];
-                const badge = renderServiceStatusBadge(rawState);
+                const badge = getServiceStatusPresentation(rawState);
                 return (
                   <div
                     key={key}
                     data-maint-service
-                    className="rounded-xl bg-white border border-[#E5E5E5] p-5 flex flex-col justify-between gap-4 transition-colors duration-150 hover:border-[#CCCCCC]"
+                    className="rounded-xl bg-white dark:bg-[#151F35] border border-[#E4E8F0] dark:border-[#293650] p-5 flex flex-col justify-between gap-4 transition-colors duration-150 hover:border-[#7C3AED]/40 dark:hover:border-[#8B5CF6]/45"
                   >
                     <div className="flex items-start justify-between gap-3">
                       <div className="space-y-1 min-w-0">
-                        <h3 className="text-sm font-semibold text-black truncate">
+                        <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC] truncate">
                           {label}
                         </h3>
-                        <p className="text-xs text-[#666666] leading-relaxed">
+                        <p className="text-xs text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
                           {svcDesc}
                         </p>
                       </div>
-                      <div className="w-8 h-8 rounded-lg bg-[#F8F8F8] border border-[#E5E5E5] flex items-center justify-center shrink-0">
-                        <Icon className="w-4 h-4 text-black" />
+                      <div className="w-8 h-8 rounded-lg bg-[#7C3AED]/10 dark:bg-[#8B5CF6]/15 border border-[#7C3AED]/20 dark:border-[#8B5CF6]/25 flex items-center justify-center shrink-0">
+                        <Icon className="w-4 h-4 text-[#7C3AED] dark:text-[#C4B5FD]" />
                       </div>
                     </div>
 
-                    <div className="pt-3 border-t border-[#E5E5E5] flex items-center gap-2 text-xs">
-                      <span
-                        className={`w-2 h-2 rounded-full shrink-0 ${badge.indicatorClass}`}
-                        aria-hidden="true"
-                      />
-                      <span className={badge.textClass}>{badge.label}</span>
+                    <div className="pt-3 border-t border-[#E4E8F0] dark:border-[#293650] flex items-center">
+                      <SemanticBadge tone={badge.tone} label={badge.label} />
                     </div>
                   </div>
                 );
@@ -820,19 +816,19 @@ export function MaintenancePage({
         <section className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-12">
           <div
             data-maint-card
-            className="rounded-2xl bg-[#0A0A0A] text-white border border-[#1E1E1E] p-6 sm:p-8 space-y-6"
+            className="rounded-2xl bg-[#10182B] dark:bg-[#151F35] text-[#F8FAFC] border border-[#293650] p-6 sm:p-8 space-y-6 shadow-[0_18px_40px_rgba(11,16,32,0.18)]"
           >
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-white/15">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-[#293650]">
               <div>
-                <div className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#888888]">
+                <div className="text-[11px] font-mono uppercase tracking-[0.14em] text-[#38BDF8]">
                   Maintenance Advisory
                 </div>
-                <h2 className="text-lg font-semibold tracking-tight text-white mt-0.5">
+                <h2 className="text-lg font-semibold tracking-tight text-[#F8FAFC] mt-0.5">
                   Maintenance Information
                 </h2>
               </div>
               {formattedUpdated && (
-                <div className="text-xs font-mono text-[#888888] tabular-nums">
+                <div className="text-xs font-mono text-[#A7B1C5] tabular-nums">
                   Last updated {formattedUpdated}
                 </div>
               )}
@@ -841,10 +837,10 @@ export function MaintenancePage({
             <dl className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-5 text-sm">
               {status.maintenanceReason && (
                 <div className="md:col-span-2 space-y-1">
-                  <dt className="text-[11px] font-mono uppercase tracking-wider text-[#888888]">
+                  <dt className="text-[11px] font-mono uppercase tracking-wider text-[#75819A]">
                     Reason for Maintenance
                   </dt>
-                  <dd className="text-white leading-relaxed">
+                  <dd className="text-[#F8FAFC] leading-relaxed">
                     {status.maintenanceReason}
                   </dd>
                 </div>
@@ -852,38 +848,38 @@ export function MaintenancePage({
 
               {formattedStart && (
                 <div className="space-y-1">
-                  <dt className="text-[11px] font-mono uppercase tracking-wider text-[#888888]">
+                  <dt className="text-[11px] font-mono uppercase tracking-wider text-[#75819A]">
                     Maintenance Start Time
                   </dt>
-                  <dd className="font-mono text-white tabular-nums">{formattedStart}</dd>
+                  <dd className="font-mono text-[#F8FAFC] tabular-nums">{formattedStart}</dd>
                 </div>
               )}
 
               {formattedEnd && (
                 <div className="space-y-1">
-                  <dt className="text-[11px] font-mono uppercase tracking-wider text-[#888888]">
+                  <dt className="text-[11px] font-mono uppercase tracking-wider text-[#75819A]">
                     Expected Completion Time
                   </dt>
-                  <dd className="font-mono text-white tabular-nums">{formattedEnd}</dd>
+                  <dd className="font-mono text-[#F8FAFC] tabular-nums">{formattedEnd}</dd>
                 </div>
               )}
 
               {status.maintenanceLatestUpdate && (
                 <div className="md:col-span-2 space-y-1">
-                  <dt className="text-[11px] font-mono uppercase tracking-wider text-[#888888]">
+                  <dt className="text-[11px] font-mono uppercase tracking-wider text-[#75819A]">
                     Latest Administrator Update
                   </dt>
-                  <dd className="text-[#E5E5E5] leading-relaxed">
+                  <dd className="text-[#A7B1C5] leading-relaxed">
                     {status.maintenanceLatestUpdate}
                   </dd>
                 </div>
               )}
 
               <div className="md:col-span-2 space-y-1">
-                <dt className="text-[11px] font-mono uppercase tracking-wider text-[#888888]">
+                <dt className="text-[11px] font-mono uppercase tracking-wider text-[#75819A]">
                   Retry Guidance
                 </dt>
-                <dd className="text-[#CCCCCC] leading-relaxed">
+                <dd className="text-[#A7B1C5] leading-relaxed">
                   {retryLater
                     ? 'Please retry later or leave this window open. MeshPilot will automatically redirect you once maintenance concludes.'
                     : hasInfoDetails
@@ -897,25 +893,25 @@ export function MaintenancePage({
       </main>
 
       {/* 6. Minimal Footer */}
-      <footer className="bg-white border-t border-[#E5E5E5]">
+      <footer className="bg-white dark:bg-[#10182B] border-t border-[#E4E8F0] dark:border-[#293650]">
         <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2.5">
-              <div className="w-6 h-6 rounded-md bg-black border border-black overflow-hidden flex items-center justify-center shrink-0">
+              <div className="w-6 h-6 rounded-md bg-[#10182B] border border-[#293650] overflow-hidden flex items-center justify-center shrink-0">
                 <img
                   src="/assets/aistudio/logo-128_8b9eedd3.png"
                   alt={status.platformName || 'MeshPilot'}
-                  className="w-full h-full object-cover grayscale contrast-125"
+                  className="w-full h-full object-cover"
                 />
               </div>
-              <span className="text-sm font-bold tracking-tight text-black">
+              <span className="text-sm font-bold tracking-tight text-[#172033] dark:text-[#F8FAFC]">
                 {status.platformName || 'MeshPilot'}
               </span>
             </div>
-            <p className="text-xs text-[#666666]">
+            <p className="text-xs text-[#596579] dark:text-[#A7B1C5]">
               Complete Visibility. Smarter Website Security.
             </p>
-            <p className="text-xs text-[#888888]">
+            <p className="text-xs text-[#8791A3] dark:text-[#75819A]">
               © {new Date().getFullYear()} {status.platformName || 'MeshPilot'}. All rights reserved.
             </p>
           </div>
@@ -925,7 +921,7 @@ export function MaintenancePage({
               <button
                 type="button"
                 onClick={handleSupportClick}
-                className="text-[#666666] hover:text-black transition-colors cursor-pointer"
+                className="text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors cursor-pointer"
               >
                 Contact Support
               </button>
@@ -934,7 +930,7 @@ export function MaintenancePage({
                 href={supportTarget.href}
                 target={supportTarget.href.startsWith('http') ? '_blank' : undefined}
                 rel={supportTarget.href.startsWith('http') ? 'noopener noreferrer' : undefined}
-                className="text-[#666666] hover:text-black transition-colors"
+                className="text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors"
               >
                 Contact Support
               </a>
@@ -942,21 +938,21 @@ export function MaintenancePage({
             <button
               type="button"
               onClick={() => onNavigate('/privacy')}
-              className="text-[#666666] hover:text-black transition-colors cursor-pointer"
+              className="text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors cursor-pointer"
             >
               Privacy Policy
             </button>
             <button
               type="button"
               onClick={() => onNavigate('/terms')}
-              className="text-[#666666] hover:text-black transition-colors cursor-pointer"
+              className="text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] transition-colors cursor-pointer"
             >
               Terms of Service
             </button>
             <button
               type="button"
               onClick={() => onNavigate('/admin/login')}
-              className="text-[#888888] hover:text-black transition-colors cursor-pointer"
+              className="text-[#8791A3] dark:text-[#75819A] hover:text-[#7C3AED] dark:hover:text-[#A78BFA] transition-colors cursor-pointer"
             >
               Admin Portal
             </button>

@@ -45,36 +45,36 @@ export function ConfirmationModal({
 
   return (
     <MpModal open={open} onClose={onCancel} maxWidthClass="max-w-md">
-      <div className="p-6 space-y-4 text-[#111111]">
+      <div className="p-6 space-y-4 text-[#172033] dark:text-[#F8FAFC]">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div
               className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 border ${
                 tone === 'danger'
-                  ? 'bg-black text-white border-black'
-                  : 'bg-[#F7F7F7] text-[#111111] border-[#E5E5E5]'
+                  ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400 border-rose-500/30'
+                  : 'bg-[#F0F2FA] dark:bg-[#1B2740] text-[#7C3AED] dark:text-[#8B5CF6] border-[#E4E8F0] dark:border-[#293650]'
               }`}
             >
               <AlertTriangle className="w-4 h-4 shrink-0" />
             </div>
-            <h3 className="text-base font-semibold text-[#111111]">{title}</h3>
+            <h3 className="text-base font-semibold text-[#172033] dark:text-[#F8FAFC]">{title}</h3>
           </div>
           <button
             type="button"
             onClick={onCancel}
             aria-label="Close confirmation"
-            className="p-1.5 rounded-lg text-[#666666] hover:text-black hover:bg-[#F7F7F7] transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740] transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <p className="text-xs text-[#666666] leading-relaxed">{description}</p>
+        <p className="text-xs text-[#596579] dark:text-[#A7B1C5] leading-relaxed">{description}</p>
 
         {requireTypedText && onTypedChange && (
           <div className="space-y-1.5">
-            <label className="block text-xs text-[#666666]">
-              Type <span className="font-mono font-semibold text-[#111111]">{requireTypedText}</span> to confirm:
+            <label className="block text-xs text-[#596579] dark:text-[#A7B1C5]">
+              Type <span className="font-mono font-semibold text-[#172033] dark:text-[#F8FAFC]">{requireTypedText}</span> to confirm:
             </label>
             <input
               type="text"
@@ -86,12 +86,12 @@ export function ConfirmationModal({
           </div>
         )}
 
-        <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#E5E5E5]">
+        <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#E4E8F0] dark:border-[#293650]">
           <MpButton variant="secondary" size="sm" onClick={onCancel} disabled={busy}>
             {cancelLabel}
           </MpButton>
           <MpButton
-            variant="primary"
+            variant={tone === 'danger' ? 'danger' : 'primary'}
             size="sm"
             loading={busy}
             disabled={confirmDisabled}
@@ -116,11 +116,11 @@ export function AdminEmptyState({
 }) {
   return (
     <MpCard className="p-10 text-center space-y-3">
-      <div className="w-10 h-10 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] flex items-center justify-center mx-auto">
-        <Info className="w-4 h-4 text-[#666666]" />
+      <div className="w-10 h-10 rounded-xl bg-[#7C3AED]/10 dark:bg-[#8B5CF6]/15 border border-[#7C3AED]/20 dark:border-[#8B5CF6]/25 flex items-center justify-center mx-auto">
+        <Info className="w-4 h-4 text-[#7C3AED] dark:text-[#8B5CF6]" />
       </div>
-      <div className="text-sm font-semibold text-[#111111]">{title}</div>
-      <p className="text-xs text-[#666666] max-w-md mx-auto leading-relaxed">{description}</p>
+      <div className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">{title}</div>
+      <p className="text-xs text-[#596579] dark:text-[#A7B1C5] max-w-md mx-auto leading-relaxed">{description}</p>
       {action && <div className="pt-1">{action}</div>}
     </MpCard>
   );
@@ -141,17 +141,21 @@ export function HorizontalDistributionChart({
 }) {
   const maxVal = Math.max(1, ...items.map((i) => i.value));
   const barColor =
-    accent === 'blue' ? 'bg-[#333333]' : accent === 'amber' ? 'bg-[#666666]' : 'bg-black';
+    accent === 'blue'
+      ? 'bg-gradient-to-r from-[#0284C7] to-[#38BDF8]'
+      : accent === 'amber'
+        ? 'bg-gradient-to-r from-amber-500 to-amber-400'
+        : 'bg-gradient-to-r from-[#7C3AED] to-[#38BDF8]';
 
   return (
     <MpCard className="p-5 space-y-4">
       <div>
-        <h3 className="text-sm font-semibold text-[#111111]">{title}</h3>
-        {subtitle && <p className="text-xs text-[#666666] mt-0.5">{subtitle}</p>}
+        <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">{title}</h3>
+        {subtitle && <p className="text-xs text-[#596579] dark:text-[#A7B1C5] mt-0.5">{subtitle}</p>}
       </div>
 
       {items.length === 0 ? (
-        <div className="py-6 text-center text-xs text-[#888888]">
+        <div className="py-6 text-center text-xs text-[#8791A3] dark:text-[#75819A]">
           No persisted records available for this distribution yet.
         </div>
       ) : (
@@ -161,13 +165,17 @@ export function HorizontalDistributionChart({
             return (
               <div key={item.label} className="space-y-1.5 text-xs">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="text-[#111111] font-medium truncate">{item.label}</span>
+                  <span className="text-[#172033] dark:text-[#F8FAFC] font-medium truncate">{item.label}</span>
                   <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums">
-                    {item.secondary && <span className="text-[#888888]">{item.secondary}</span>}
-                    <span className="text-[#111111] font-semibold">{valueFormatter(item.value)}</span>
+                    {item.secondary && (
+                      <span className="text-[#8791A3] dark:text-[#75819A]">{item.secondary}</span>
+                    )}
+                    <span className="text-[#172033] dark:text-[#F8FAFC] font-semibold">
+                      {valueFormatter(item.value)}
+                    </span>
                   </div>
                 </div>
-                <div className="h-2 rounded-full bg-[#F7F7F7] overflow-hidden border border-[#E5E5E5]">
+                <div className="h-2 rounded-full bg-[#F0F2FA] dark:bg-[#10182B] overflow-hidden border border-[#E4E8F0] dark:border-[#293650]">
                   <div
                     className={`h-full rounded-full transition-all duration-500 ${barColor}`}
                     style={{ width: `${pct}%` }}
@@ -187,7 +195,7 @@ export function TimelineColumnChart({
   subtitle,
   buckets,
   valueFormatter = (v) => String(v),
-  barColor = '#111111',
+  barColor = '#7C3AED',
 }: {
   title: string;
   subtitle?: string;
@@ -197,26 +205,26 @@ export function TimelineColumnChart({
 }) {
   const maxVal = Math.max(1, ...buckets.map((b) => b.value));
   const total = buckets.reduce((acc, b) => acc + b.value, 0);
-  const resolvedBarColor = barColor.startsWith('#') ? barColor : '#111111';
+  const resolvedBarColor = barColor.startsWith('#') ? barColor : '#7C3AED';
 
   return (
     <MpCard className="p-5 space-y-4">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold text-[#111111]">{title}</h3>
-          {subtitle && <p className="text-xs text-[#666666] mt-0.5">{subtitle}</p>}
+          <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">{title}</h3>
+          {subtitle && <p className="text-xs text-[#596579] dark:text-[#A7B1C5] mt-0.5">{subtitle}</p>}
         </div>
-        <span className="font-mono text-xs font-medium text-[#111111] tabular-nums shrink-0">
+        <span className="font-mono text-xs font-medium text-[#172033] dark:text-[#F8FAFC] tabular-nums shrink-0">
           Total: {valueFormatter(total)}
         </span>
       </div>
 
       {buckets.length === 0 ? (
-        <div className="h-36 flex items-center justify-center text-xs text-[#888888]">
+        <div className="h-36 flex items-center justify-center text-xs text-[#8791A3] dark:text-[#75819A]">
           No historical points recorded yet.
         </div>
       ) : (
-        <div className="h-36 flex items-end gap-2 pt-4 border-b border-[#E5E5E5] pb-2">
+        <div className="h-36 flex items-end gap-2 pt-4 border-b border-[#E4E8F0] dark:border-[#293650] pb-2">
           {buckets.map((b) => {
             const hPct = b.value === 0 ? 4 : Math.max(8, Math.round((b.value / maxVal) * 100));
             return (
@@ -225,19 +233,21 @@ export function TimelineColumnChart({
                 className="flex-1 flex flex-col items-center justify-end gap-1.5 h-full min-w-0"
                 title={`${b.label}: ${valueFormatter(b.value)}`}
               >
-                <span className="text-[10px] font-mono text-[#666666] tabular-nums truncate">
+                <span className="text-[10px] font-mono text-[#596579] dark:text-[#A7B1C5] tabular-nums truncate">
                   {b.value > 0 ? valueFormatter(b.value) : '0'}
                 </span>
                 <div className="w-full flex-1 flex items-end justify-center">
                   <div
-                    className="w-full max-w-[32px] rounded-t-md transition-all duration-300"
+                    className={`w-full max-w-[32px] rounded-t-md transition-all duration-300 ${
+                      b.value > 0 ? '' : 'bg-[#E4E8F0] dark:bg-[#1B2740]'
+                    }`}
                     style={{
                       height: `${hPct}%`,
-                      backgroundColor: b.value > 0 ? resolvedBarColor : '#EAEAEA',
+                      ...(b.value > 0 ? { backgroundColor: resolvedBarColor } : {}),
                     }}
                   />
                 </div>
-                <span className="text-[10px] font-mono text-[#888888] truncate w-full text-center">
+                <span className="text-[10px] font-mono text-[#8791A3] dark:text-[#75819A] truncate w-full text-center">
                   {b.label}
                 </span>
               </div>
@@ -268,17 +278,17 @@ export function ToastStack({
       {toasts.map((t) => (
         <div
           key={t.id}
-          className={`p-3.5 rounded-xl border text-xs flex items-start justify-between gap-3 shadow-[0_14px_34px_rgba(0,0,0,0.14)] ${
+          className={`p-3.5 rounded-xl border text-xs flex items-start justify-between gap-3 shadow-[0_14px_34px_rgba(0,0,0,0.2)] backdrop-blur-md ${
             t.tone === 'success'
-              ? 'bg-[#111111] border-black text-white'
-              : 'bg-white border-black text-[#111111]'
+              ? 'bg-white dark:bg-[#151F35] border-emerald-500/35 text-[#172033] dark:text-[#F8FAFC]'
+              : 'bg-white dark:bg-[#151F35] border-rose-500/40 text-[#172033] dark:text-[#F8FAFC]'
           }`}
         >
           <div className="flex items-start gap-2.5">
             {t.tone === 'success' ? (
-              <CheckCircle2 className="w-4 h-4 text-white shrink-0 mt-0.5" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-500 dark:text-emerald-400 shrink-0 mt-0.5" />
             ) : (
-              <AlertTriangle className="w-4 h-4 text-black shrink-0 mt-0.5" />
+              <AlertTriangle className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0 mt-0.5" />
             )}
             <span className="leading-relaxed font-medium">{t.message}</span>
           </div>
@@ -286,11 +296,7 @@ export function ToastStack({
             type="button"
             onClick={() => onDismiss(t.id)}
             aria-label="Dismiss notification"
-            className={`shrink-0 p-0.5 rounded transition-colors cursor-pointer ${
-              t.tone === 'success'
-                ? 'text-[#AAAAAA] hover:text-white'
-                : 'text-[#666666] hover:text-black'
-            }`}
+            className="shrink-0 p-0.5 rounded transition-colors cursor-pointer text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC]"
           >
             <X className="w-3.5 h-3.5" />
           </button>

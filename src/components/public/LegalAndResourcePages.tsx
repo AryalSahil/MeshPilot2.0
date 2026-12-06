@@ -56,12 +56,14 @@ export function LegalAndResourcePages({ route, onNavigate }: LegalAndResourcePag
   });
 
   return (
-    <div ref={pageRef} className="bg-white text-[#111111] py-16 lg:py-24">
+    <div
+      ref={pageRef}
+      className="bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] py-16 lg:py-24"
+    >
       <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-        {/* Cross-Links */}
         <nav
           aria-label="Legal documents navigation"
-          className="flex flex-wrap gap-2 border-b border-[#E5E5E5] pb-4 text-xs"
+          className="flex flex-wrap gap-2 border-b border-[#E4E8F0] dark:border-[#293650] pb-4 text-xs"
         >
           {LEGAL_NAV_LINKS.map((item) => {
             const active = item.route === route;
@@ -72,8 +74,8 @@ export function LegalAndResourcePages({ route, onNavigate }: LegalAndResourcePag
                 onClick={() => onNavigate(item.route)}
                 className={`px-3.5 py-1.5 rounded-lg font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   active
-                    ? 'bg-black text-white'
-                    : 'text-[#666666] hover:text-black hover:bg-[#F7F7F7]'
+                    ? 'bg-[#7C3AED] dark:bg-[#8B5CF6] text-white'
+                    : 'text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#151F35]'
                 }`}
               >
                 {item.label}
@@ -82,56 +84,58 @@ export function LegalAndResourcePages({ route, onNavigate }: LegalAndResourcePag
           })}
         </nav>
 
-        {/* Header */}
-        <header className="space-y-3 border-b border-[#E5E5E5] pb-6">
+        <header className="space-y-3 border-b border-[#E4E8F0] dark:border-[#293650] pb-6">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono">
-            <span className="uppercase tracking-wider text-black inline-flex items-center gap-1.5 font-semibold">
+            <span className="uppercase tracking-wider text-[#7C3AED] dark:text-[#38BDF8] inline-flex items-center gap-1.5 font-semibold">
               <FileText className="w-3.5 h-3.5" />
               Legal Documentation
             </span>
-            <span className="text-[#666666]">Last Updated: {doc.lastUpdated}</span>
+            <span className="text-[#596579] dark:text-[#A7B1C5]">
+              Last Updated: {doc.lastUpdated}
+            </span>
           </div>
           <h1
             data-gsap="hero-stagger"
-            className="text-3xl sm:text-4xl font-bold tracking-tight text-black"
+            className="text-3xl sm:text-4xl font-bold tracking-tight"
           >
             {doc.title}
           </h1>
-          <p data-gsap="hero-stagger" className="text-sm text-[#555555] leading-relaxed">
+          <p data-gsap="hero-stagger" className="text-sm text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
             {doc.subtitle}
           </p>
           {doc.draftNotice && (
-            <div className="p-3.5 rounded-lg bg-[#F7F7F7] border border-[#CCCCCC] text-xs font-mono text-[#333333] inline-flex items-center gap-2">
-              <Shield className="w-3.5 h-3.5 shrink-0 text-black" />
+            <div className="p-3.5 rounded-lg bg-white dark:bg-[#151F35] border border-[#E4E8F0] dark:border-[#293650] text-xs font-mono text-[#596579] dark:text-[#A7B1C5] inline-flex items-center gap-2">
+              <Shield className="w-3.5 h-3.5 shrink-0 text-[#7C3AED] dark:text-[#8B5CF6]" />
               <span>{doc.draftNotice}</span>
             </div>
           )}
         </header>
 
-        {/* Sections */}
-        <div className="space-y-5 text-sm text-[#333333] leading-relaxed">
+        <div className="space-y-5 text-sm leading-relaxed">
           {doc.sections.map((section) => (
             <MpCard key={section.heading} className="p-6 space-y-2.5">
-              <h2 className="text-base font-semibold text-black">{section.heading}</h2>
-              <p className="text-[#444444] leading-relaxed whitespace-pre-wrap">{section.body}</p>
+              <h2 className="text-base font-semibold">{section.heading}</h2>
+              <p className="text-[#596579] dark:text-[#A7B1C5] leading-relaxed whitespace-pre-wrap">
+                {section.body}
+              </p>
             </MpCard>
           ))}
         </div>
 
-        <footer className="pt-4 border-t border-[#E5E5E5] flex flex-wrap items-center justify-between gap-4 text-xs text-[#666666]">
+        <footer className="pt-4 border-t border-[#E4E8F0] dark:border-[#293650] flex flex-wrap items-center justify-between gap-4 text-xs text-[#596579] dark:text-[#A7B1C5]">
           <span>Questions regarding platform terms or data handling?</span>
           <div className="flex gap-4">
             <button
               type="button"
               onClick={() => onNavigate('/security')}
-              className="text-black hover:underline font-semibold cursor-pointer"
+              className="text-[#7C3AED] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer"
             >
               Security Center
             </button>
             <button
               type="button"
               onClick={() => onNavigate('/contact')}
-              className="text-black hover:underline font-semibold cursor-pointer"
+              className="text-[#7C3AED] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer"
             >
               Contact Us
             </button>

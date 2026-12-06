@@ -67,26 +67,28 @@ export function PricingPage({ user, onNavigate }: PricingPageProps) {
   }, []);
 
   return (
-    <div ref={pageRef} className="bg-white text-[#111111] py-16 lg:py-24">
+    <div
+      ref={pageRef}
+      className="bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] py-16 lg:py-24"
+    >
       <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 space-y-14">
-        {/* Header + Billing Toggle */}
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6">
           <div className="max-w-2xl space-y-4">
             <div
               data-gsap="hero-stagger"
-              className="text-xs font-mono uppercase tracking-[0.14em] text-[#666666]"
+              className="text-xs font-mono uppercase tracking-[0.14em] text-[#7C3AED] dark:text-[#38BDF8]"
             >
               Transparent Plans
             </div>
             <h1
               data-gsap="hero-stagger"
-              className="text-3xl sm:text-4xl lg:text-[48px] font-bold tracking-[-0.03em] leading-[1.08] text-black"
+              className="text-3xl sm:text-4xl lg:text-[48px] font-bold tracking-[-0.03em] leading-[1.08]"
             >
               Predictable Plans for Every Infrastructure Stage
             </h1>
             <p
               data-gsap="hero-stagger"
-              className="text-base sm:text-lg text-[#666666] leading-relaxed"
+              className="text-base sm:text-lg text-[#596579] dark:text-[#A7B1C5] leading-relaxed"
             >
               Start free with core diagnostics or scale across multi-domain monitoring, longer scan
               history retention, and full tool coverage.
@@ -95,15 +97,15 @@ export function PricingPage({ user, onNavigate }: PricingPageProps) {
 
           <div
             data-gsap="hero-stagger"
-            className="inline-flex items-center p-1 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] self-start lg:self-auto"
+            className="inline-flex items-center p-1 rounded-xl bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] self-start lg:self-auto"
           >
             <button
               type="button"
               onClick={() => setBillingCycle('monthly')}
               className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                 billingCycle === 'monthly'
-                  ? 'bg-black text-white'
-                  : 'text-[#666666] hover:text-black'
+                  ? 'bg-[#7C3AED] dark:bg-[#8B5CF6] text-white'
+                  : 'text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
               }`}
             >
               Monthly Billing
@@ -113,8 +115,8 @@ export function PricingPage({ user, onNavigate }: PricingPageProps) {
               onClick={() => setBillingCycle('annual')}
               className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
                 billingCycle === 'annual'
-                  ? 'bg-black text-white'
-                  : 'text-[#666666] hover:text-black'
+                  ? 'bg-[#7C3AED] dark:bg-[#8B5CF6] text-white'
+                  : 'text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC]'
               }`}
             >
               Annual Billing (Save ~17%)
@@ -122,7 +124,6 @@ export function PricingPage({ user, onNavigate }: PricingPageProps) {
           </div>
         </div>
 
-        {/* Plan Cards */}
         <div
           data-gsap="stagger-group"
           className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-4"
@@ -136,8 +137,8 @@ export function PricingPage({ user, onNavigate }: PricingPageProps) {
                 data-gsap="stagger-item"
                 className={`rounded-2xl p-6 flex flex-col justify-between gap-6 border transition-all duration-150 ${
                   highlighted
-                    ? 'bg-[#111111] text-white border-black shadow-[0_16px_40px_rgba(0,0,0,0.14)]'
-                    : 'bg-white text-[#111111] border-[#E5E5E5] hover:border-[#BDBDBD]'
+                    ? 'bg-[#10182B] text-white border-[#8B5CF6] shadow-[0_20px_50px_rgba(124,58,237,0.22)]'
+                    : 'bg-white dark:bg-[#151F35] text-[#172033] dark:text-[#F8FAFC] border-[#E4E8F0] dark:border-[#293650] hover:border-[#7C3AED]/40 dark:hover:border-[#8B5CF6]/45'
                 }`}
               >
                 <div className="space-y-4">
@@ -145,16 +146,16 @@ export function PricingPage({ user, onNavigate }: PricingPageProps) {
                     <div className="flex items-center justify-between gap-2">
                       <h2
                         className={`text-lg font-bold tracking-tight ${
-                          highlighted ? 'text-white' : 'text-black'
+                          highlighted ? 'text-white' : ''
                         }`}
                       >
                         {plan.name}
                       </h2>
-                      {highlighted && <MpBadge tone="inverted">Popular</MpBadge>}
+                      {highlighted && <MpBadge tone="cyan">Popular</MpBadge>}
                     </div>
                     <p
                       className={`text-xs min-h-[32px] ${
-                        highlighted ? 'text-[#BBBBBB]' : 'text-[#666666]'
+                        highlighted ? 'text-[#A7B1C5]' : 'text-[#596579] dark:text-[#A7B1C5]'
                       }`}
                     >
                       {plan.audience}
@@ -163,26 +164,28 @@ export function PricingPage({ user, onNavigate }: PricingPageProps) {
 
                   <div
                     className={`pt-3 border-t ${
-                      highlighted ? 'border-[#2E2E2E]' : 'border-[#E5E5E5]'
+                      highlighted ? 'border-[#293650]' : 'border-[#E4E8F0] dark:border-[#293650]'
                     }`}
                   >
                     <div className="flex items-baseline gap-1">
                       <span
                         className={`font-mono text-3xl font-bold tabular-nums ${
-                          highlighted ? 'text-white' : 'text-black'
+                          highlighted ? 'text-white' : ''
                         }`}
                       >
                         ₹{formatInr(price)}
                       </span>
                       <span
-                        className={`text-xs ${highlighted ? 'text-[#AAAAAA]' : 'text-[#666666]'}`}
+                        className={`text-xs ${
+                          highlighted ? 'text-[#A7B1C5]' : 'text-[#596579] dark:text-[#A7B1C5]'
+                        }`}
                       >
                         /mo
                       </span>
                     </div>
                     <div
                       className={`text-[11px] mt-1 ${
-                        highlighted ? 'text-[#999999]' : 'text-[#888888]'
+                        highlighted ? 'text-[#75819A]' : 'text-[#8791A3] dark:text-[#75819A]'
                       }`}
                     >
                       {price === 0
@@ -195,54 +198,38 @@ export function PricingPage({ user, onNavigate }: PricingPageProps) {
 
                   <dl
                     className={`space-y-2.5 text-xs pt-3 border-t ${
-                      highlighted ? 'border-[#2E2E2E]' : 'border-[#E5E5E5]'
+                      highlighted ? 'border-[#293650]' : 'border-[#E4E8F0] dark:border-[#293650]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <dt className={highlighted ? 'text-[#BBBBBB]' : 'text-[#666666]'}>
+                      <dt className={highlighted ? 'text-[#A7B1C5]' : 'text-[#596579] dark:text-[#A7B1C5]'}>
                         Tools Available
                       </dt>
-                      <dd
-                        className={`font-mono font-medium tabular-nums ${
-                          highlighted ? 'text-white' : 'text-black'
-                        }`}
-                      >
+                      <dd className="font-mono font-medium tabular-nums">
                         {plan.toolsIncluded.length} / 8
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <dt className={highlighted ? 'text-[#BBBBBB]' : 'text-[#666666]'}>
+                      <dt className={highlighted ? 'text-[#A7B1C5]' : 'text-[#596579] dark:text-[#A7B1C5]'}>
                         Monthly Scans
                       </dt>
-                      <dd
-                        className={`font-mono font-medium tabular-nums ${
-                          highlighted ? 'text-white' : 'text-black'
-                        }`}
-                      >
+                      <dd className="font-mono font-medium tabular-nums">
                         {formatInr(plan.monthlyScanLimit)}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <dt className={highlighted ? 'text-[#BBBBBB]' : 'text-[#666666]'}>
+                      <dt className={highlighted ? 'text-[#A7B1C5]' : 'text-[#596579] dark:text-[#A7B1C5]'}>
                         Monitored Sites
                       </dt>
-                      <dd
-                        className={`font-mono font-medium tabular-nums ${
-                          highlighted ? 'text-white' : 'text-black'
-                        }`}
-                      >
+                      <dd className="font-mono font-medium tabular-nums">
                         {formatInr(plan.monitoredWebsitesLimit)}
                       </dd>
                     </div>
                     <div className="flex items-center justify-between gap-2">
-                      <dt className={highlighted ? 'text-[#BBBBBB]' : 'text-[#666666]'}>
+                      <dt className={highlighted ? 'text-[#A7B1C5]' : 'text-[#596579] dark:text-[#A7B1C5]'}>
                         Scan History
                       </dt>
-                      <dd
-                        className={`font-mono font-medium tabular-nums ${
-                          highlighted ? 'text-white' : 'text-black'
-                        }`}
-                      >
+                      <dd className="font-mono font-medium tabular-nums">
                         {plan.scanHistoryDays} days
                       </dd>
                     </div>
@@ -250,20 +237,22 @@ export function PricingPage({ user, onNavigate }: PricingPageProps) {
 
                   <div
                     className={`space-y-1 text-xs pt-3 border-t ${
-                      highlighted ? 'border-[#2E2E2E]' : 'border-[#E5E5E5]'
+                      highlighted ? 'border-[#293650]' : 'border-[#E4E8F0] dark:border-[#293650]'
                     }`}
                   >
-                    <div className={`font-medium ${highlighted ? 'text-white' : 'text-[#111111]'}`}>
-                      {plan.reportAvailability}
-                    </div>
-                    <div className={highlighted ? 'text-[#999999]' : 'text-[#666666]'}>
+                    <div className="font-medium">{plan.reportAvailability}</div>
+                    <div
+                      className={
+                        highlighted ? 'text-[#A7B1C5]' : 'text-[#596579] dark:text-[#A7B1C5]'
+                      }
+                    >
                       {plan.supportLevel}
                     </div>
                   </div>
                 </div>
 
                 <MpButton
-                  variant={highlighted ? 'inverted' : 'primary'}
+                  variant={highlighted ? 'primary' : 'outline'}
                   size="sm"
                   fullWidth
                   onClick={() => onNavigate(user ? '/dashboard' : '/register')}
@@ -282,16 +271,13 @@ export function PricingPage({ user, onNavigate }: PricingPageProps) {
           })}
         </div>
 
-        {/* Detailed Comparison Table */}
         <section
           data-gsap="fade-up"
-          className="rounded-2xl bg-white border border-[#E5E5E5] overflow-hidden"
+          className="rounded-2xl bg-white dark:bg-[#151F35] border border-[#E4E8F0] dark:border-[#293650] overflow-hidden"
         >
-          <div className="px-6 py-4 bg-[#F7F7F7] border-b border-[#E5E5E5] flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-semibold text-black">
-              Full Plan Comparison Matrix
-            </h2>
-            <span className="text-xs font-mono text-[#666666]">
+          <div className="px-6 py-4 bg-[#F0F2FA] dark:bg-[#10182B] border-b border-[#E4E8F0] dark:border-[#293650] flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold">Full Plan Comparison Matrix</h2>
+            <span className="text-xs font-mono text-[#596579] dark:text-[#A7B1C5]">
               Catalog source:{' '}
               {planSource === 'api'
                 ? 'Live Platform Plan Catalog'
@@ -303,68 +289,71 @@ export function PricingPage({ user, onNavigate }: PricingPageProps) {
 
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs min-w-[780px]">
-              <thead className="bg-white border-b border-[#E5E5E5] text-[#666666]">
+              <thead className="bg-white dark:bg-[#151F35] border-b border-[#E4E8F0] dark:border-[#293650] text-[#596579] dark:text-[#A7B1C5]">
                 <tr>
                   <th className="px-6 py-3.5 font-semibold">Capability / Limit</th>
                   {plans.map((p) => (
-                    <th key={p.id} className="px-4 py-3.5 font-semibold text-black">
+                    <th
+                      key={p.id}
+                      className="px-4 py-3.5 font-semibold text-[#172033] dark:text-[#F8FAFC]"
+                    >
                       {p.name}
                     </th>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#E5E5E5]">
+              <tbody className="divide-y divide-[#E4E8F0] dark:divide-[#293650]">
                 <tr>
-                  <td className="px-6 py-3 text-[#111111] font-medium">Monthly Scan Limit</td>
+                  <td className="px-6 py-3 font-medium">Monthly Scan Limit</td>
                   {plans.map((p) => (
-                    <td key={p.id} className="px-4 py-3 font-mono text-black tabular-nums">
+                    <td key={p.id} className="px-4 py-3 font-mono tabular-nums">
                       {formatInr(p.monthlyScanLimit)}
                     </td>
                   ))}
                 </tr>
                 <tr>
-                  <td className="px-6 py-3 text-[#111111] font-medium">Monitored Websites</td>
+                  <td className="px-6 py-3 font-medium">Monitored Websites</td>
                   {plans.map((p) => (
-                    <td key={p.id} className="px-4 py-3 font-mono text-black tabular-nums">
+                    <td key={p.id} className="px-4 py-3 font-mono tabular-nums">
                       {formatInr(p.monitoredWebsitesLimit)}
                     </td>
                   ))}
                 </tr>
                 <tr>
-                  <td className="px-6 py-3 text-[#111111] font-medium">Scan History Retention</td>
+                  <td className="px-6 py-3 font-medium">Scan History Retention</td>
                   {plans.map((p) => (
-                    <td key={p.id} className="px-4 py-3 font-mono text-black tabular-nums">
+                    <td key={p.id} className="px-4 py-3 font-mono tabular-nums">
                       {p.scanHistoryDays} days
                     </td>
                   ))}
                 </tr>
                 <tr>
-                  <td className="px-6 py-3 text-[#111111] font-medium">Report Availability</td>
+                  <td className="px-6 py-3 font-medium">Report Availability</td>
                   {plans.map((p) => (
-                    <td key={p.id} className="px-4 py-3 text-[#555555]">
+                    <td key={p.id} className="px-4 py-3 text-[#596579] dark:text-[#A7B1C5]">
                       {p.reportAvailability}
                     </td>
                   ))}
                 </tr>
                 <tr>
-                  <td className="px-6 py-3 text-[#111111] font-medium">Support Level</td>
+                  <td className="px-6 py-3 font-medium">Support Level</td>
                   {plans.map((p) => (
-                    <td key={p.id} className="px-4 py-3 text-[#555555]">
+                    <td key={p.id} className="px-4 py-3 text-[#596579] dark:text-[#A7B1C5]">
                       {p.supportLevel}
                     </td>
                   ))}
                 </tr>
                 {ALL_TOOL_NAMES.map((toolName) => (
                   <tr key={toolName}>
-                    <td className="px-6 py-3 text-[#111111]">{toolName}</td>
+                    <td className="px-6 py-3">{toolName}</td>
                     {plans.map((p) => {
                       const included = p.toolsIncluded.includes(toolName);
                       return (
                         <td key={p.id} className="px-4 py-3">
                           {included ? (
-                            <Check className="w-4 h-4 text-black" />
+                            <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                           ) : (
-                            <Minus className="w-4 h-4 text-[#CCCCCC]" />
+                            <Minus className="w-4 h-4 text-[#CBD5E1] dark:text-[#3A4D70]" />
                           )}
                         </td>
                       );
@@ -376,12 +365,11 @@ export function PricingPage({ user, onNavigate }: PricingPageProps) {
           </div>
         </section>
 
-        {/* Billing & Entitlement Notice */}
         <div
           data-gsap="fade-up"
-          className="p-5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] flex items-start gap-3 text-xs text-[#555555]"
+          className="p-5 rounded-xl bg-white dark:bg-[#151F35] border border-[#E4E8F0] dark:border-[#293650] flex items-start gap-3 text-xs text-[#596579] dark:text-[#A7B1C5]"
         >
-          <Info className="w-4 h-4 text-black shrink-0 mt-0.5" />
+          <Info className="w-4 h-4 text-[#7C3AED] dark:text-[#38BDF8] shrink-0 mt-0.5" />
           <p className="leading-relaxed">
             New accounts start strictly on the Free tier with backend-enforced scan and feature
             limits. Plan prices, quotas, and capabilities are managed dynamically by Super Admins.{' '}

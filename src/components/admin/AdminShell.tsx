@@ -92,7 +92,7 @@ import type {
   SystemSettingsConfig,
   UserSubscriptionRecord,
 } from '../../shared/types.ts';
-import { MpBadge, MpButton, MpSkeleton } from '../ui/MonochromePrimitives.tsx';
+import { MpBadge, MpButton, MpSkeleton, ThemeToggleButton } from '../ui/MonochromePrimitives.tsx';
 import {
   ADMIN_NAV_ITEMS,
   ADMIN_ROLE_LABELS,
@@ -652,19 +652,21 @@ export function AdminShell({
   }, [permittedNavItems]);
 
   const sidebarBody = (
-    <div className="flex flex-col h-full bg-white border-r border-[#E5E5E5] w-[264px]">
-      <div className="h-16 px-4 border-b border-[#E5E5E5] flex items-center justify-between gap-2 shrink-0">
+    <div className="flex flex-col h-full bg-white dark:bg-[#10182B] border-r border-[#E4E8F0] dark:border-[#293650] w-[264px]">
+      <div className="h-16 px-4 border-b border-[#E4E8F0] dark:border-[#293650] flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-black border border-[#E5E5E5] overflow-hidden shrink-0">
+          <div className="w-8 h-8 rounded-lg bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] overflow-hidden shrink-0">
             <img
               src="/assets/aistudio/logo-128_8b9eedd3.png"
               alt="MeshPilot logo"
-              className="w-full h-full object-cover grayscale contrast-125"
+              className="w-full h-full object-cover"
             />
           </div>
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-[#111111] truncate">MeshPilot Admin</div>
-            <div className="text-[11px] font-mono text-[#666666] truncate">
+            <div className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC] truncate">
+              MeshPilot Admin
+            </div>
+            <div className="text-[11px] font-mono text-[#7C3AED] dark:text-[#38BDF8] truncate">
               {ADMIN_ROLE_LABELS[session.role]}
             </div>
           </div>
@@ -672,7 +674,7 @@ export function AdminShell({
         <button
           type="button"
           onClick={() => setMobileNavOpen(false)}
-          className="lg:hidden p-1.5 rounded-md text-[#666666] hover:text-black hover:bg-[#F7F7F7] cursor-pointer"
+          className="lg:hidden p-1.5 rounded-md text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740] cursor-pointer"
           aria-label="Close navigation"
         >
           <X className="w-4 h-4" />
@@ -682,7 +684,7 @@ export function AdminShell({
       <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
         {navGroups.map((group) => (
           <div key={group.name} className="space-y-1">
-            <div className="px-2.5 text-[11px] font-semibold uppercase tracking-wider text-[#888888]">
+            <div className="px-2.5 text-[11px] font-semibold uppercase tracking-wider text-[#8791A3] dark:text-[#75819A]">
               {group.name}
             </div>
             {group.items.map((item) => {
@@ -697,8 +699,8 @@ export function AdminShell({
                   }}
                   className={`w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-all duration-150 text-left cursor-pointer ${
                     active
-                      ? 'bg-black text-white shadow-[0_1px_2px_rgba(0,0,0,0.08)]'
-                      : 'text-[#666666] hover:text-black hover:bg-[#F7F7F7]'
+                      ? 'bg-[#7C3AED] dark:bg-[#8B5CF6] text-white shadow-[0_2px_8px_rgba(124,58,237,0.3)]'
+                      : 'text-[#596579] dark:text-[#A7B1C5] hover:text-[#172033] dark:hover:text-[#F8FAFC] hover:bg-[#F0F2FA] dark:hover:bg-[#1B2740]'
                   }`}
                 >
                   {renderNavIcon(item.id)}
@@ -710,7 +712,7 @@ export function AdminShell({
         ))}
       </nav>
 
-      <div className="p-3 border-t border-[#E5E5E5] space-y-2 text-xs shrink-0">
+      <div className="p-3 border-t border-[#E4E8F0] dark:border-[#293650] space-y-2 text-xs shrink-0">
         <MpButton variant="outline" size="sm" fullWidth onClick={onGoPublic}>
           <ArrowLeft className="w-3.5 h-3.5" />
           <span>Back to MeshPilot Site</span>
@@ -735,14 +737,14 @@ export function AdminShell({
   );
 
   return (
-    <div className="min-h-screen bg-[#F7F7F7] text-[#111111] flex">
+    <div className="min-h-screen bg-[#F7F8FC] dark:bg-[#0B1020] text-[#172033] dark:text-[#F8FAFC] flex">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:block shrink-0 sticky top-0 h-screen">{sidebarBody}</aside>
 
       {/* Mobile Drawer */}
       {mobileNavOpen && (
         <div
-          className="fixed inset-0 z-50 lg:hidden bg-black/50 backdrop-blur-[2px] flex"
+          className="fixed inset-0 z-50 lg:hidden bg-[#0B1020]/65 backdrop-blur-[2px] flex"
           onClick={() => setMobileNavOpen(false)}
         >
           <div onClick={(e) => e.stopPropagation()}>{sidebarBody}</div>
@@ -751,31 +753,32 @@ export function AdminShell({
 
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Header Bar */}
-        <header className="h-16 px-4 sm:px-6 lg:px-8 border-b border-[#E5E5E5] bg-white/95 backdrop-blur-sm flex items-center justify-between gap-4 sticky top-0 z-30">
+        <header className="h-16 px-4 sm:px-6 lg:px-8 border-b border-[#E4E8F0] dark:border-[#293650] bg-white/95 dark:bg-[#0B1020]/90 backdrop-blur-md flex items-center justify-between gap-4 sticky top-0 z-30">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
               aria-label="Open admin navigation"
-              className="lg:hidden p-2 rounded-lg bg-[#F7F7F7] hover:bg-[#EDEDED] border border-[#E5E5E5] text-[#111111] cursor-pointer"
+              className="lg:hidden p-2 rounded-lg bg-[#F0F2FA] dark:bg-[#151F35] hover:bg-[#E4E8F0] dark:hover:bg-[#1B2740] border border-[#E4E8F0] dark:border-[#293650] text-[#172033] dark:text-[#F8FAFC] cursor-pointer"
             >
               <Menu className="w-4 h-4" />
             </button>
             <div className="min-w-0">
-              <h1 className="text-sm font-semibold text-[#111111] truncate">
+              <h1 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC] truncate">
                 {currentNav?.label}
               </h1>
-              <p className="text-xs text-[#666666] truncate hidden sm:block">
+              <p className="text-xs text-[#596579] dark:text-[#A7B1C5] truncate hidden sm:block">
                 {currentNav?.description}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0 text-xs">
+          <div className="flex items-center gap-2.5 shrink-0 text-xs">
             <div className="hidden md:flex items-center gap-2.5">
-              <span className="font-mono text-[#666666]">{session.email}</span>
-              <MpBadge tone="soft">{ADMIN_ROLE_LABELS[session.role]}</MpBadge>
+              <span className="font-mono text-[#596579] dark:text-[#A7B1C5]">{session.email}</span>
+              <MpBadge tone="accent">{ADMIN_ROLE_LABELS[session.role]}</MpBadge>
             </div>
+            <ThemeToggleButton />
             <MpButton
               variant="outline"
               size="sm"

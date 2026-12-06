@@ -35,10 +35,10 @@ import type {
 import { PremiumBadge } from './PremiumBadge.tsx';
 import {
   MP_INPUT_CLASS,
-  MpBadge,
   MpButton,
   MpCard,
   MpSkeleton,
+  SemanticBadge,
 } from './ui/MonochromePrimitives.tsx';
 
 interface ProfileViewProps {
@@ -308,27 +308,30 @@ export function ProfileView({
   return (
     <div className="space-y-6">
       {loadError && (
-        <MpCard className="p-4 border-black bg-[#F7F7F7] text-xs text-[#111111] font-medium flex items-center gap-2.5">
-          <AlertTriangle className="w-4 h-4 shrink-0 text-black" />
+        <div
+          role="alert"
+          className="rounded-xl p-4 border border-rose-500/30 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300 font-medium flex items-center gap-2.5"
+        >
+          <AlertTriangle className="w-4 h-4 shrink-0" />
           <span>{loadError}</span>
-        </MpCard>
+        </div>
       )}
 
       {/* Account Overview Header Card */}
       <MpCard className="p-6 space-y-5">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div className="flex items-start sm:items-center gap-4 min-w-0">
-            <div className="w-16 h-16 rounded-2xl bg-[#F7F7F7] border border-[#E5E5E5] overflow-hidden flex items-center justify-center shrink-0">
+            <div className="w-16 h-16 rounded-2xl bg-[#F0F2FA] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] overflow-hidden flex items-center justify-center shrink-0">
               {effectivePhoto && !avatarFailed ? (
                 <img
                   src={effectivePhoto}
                   alt={displayName || user.email || 'Profile avatar'}
                   referrerPolicy="no-referrer"
                   onError={() => setAvatarFailed(true)}
-                  className="w-full h-full object-cover grayscale"
+                  className="w-full h-full object-cover"
                 />
               ) : (
-                <span className="text-lg font-bold text-black font-mono">
+                <span className="text-lg font-bold text-[#7C3AED] dark:text-[#C4B5FD] font-mono">
                   {computeInitials(displayName || user.displayName, user.email)}
                 </span>
               )}
@@ -336,30 +339,29 @@ export function ProfileView({
 
             <div className="min-w-0 space-y-1.5">
               <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="text-xl font-bold text-black tracking-tight truncate">
+                <h2 className="text-xl font-bold text-[#172033] dark:text-[#F8FAFC] tracking-tight truncate">
                   {profile?.displayName || displayName || user.displayName || 'Operator'}
                 </h2>
                 <PremiumBadge badge={entitlement?.badge} size="md" showVerifiedSubtext />
-                <MpBadge
-                  tone={(profile?.status || 'active') === 'active' ? 'black' : 'outline'}
+                <SemanticBadge
+                  tone={(profile?.status || 'active') === 'active' ? 'operational' : 'neutral'}
+                  label={profile?.status || 'active'}
                   className="font-mono uppercase"
-                >
-                  {profile?.status || 'active'}
-                </MpBadge>
+                />
               </div>
 
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#666666]">
-                <span className="inline-flex items-center gap-1.5 text-[#111111]">
-                  <Mail className="w-3.5 h-3.5 text-[#888888]" />
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-[#596579] dark:text-[#A7B1C5]">
+                <span className="inline-flex items-center gap-1.5 text-[#172033] dark:text-[#F8FAFC]">
+                  <Mail className="w-3.5 h-3.5 text-[#8791A3] dark:text-[#75819A]" />
                   {profile?.email || user.email}
                 </span>
                 {(profile?.emailVerified ?? user.emailVerified) && (
-                  <span className="inline-flex items-center gap-1 text-black font-medium">
+                  <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
                     <ShieldCheck className="w-3.5 h-3.5" />
                     Verified Email
                   </span>
                 )}
-                <span className="font-mono text-[#888888]">
+                <span className="font-mono text-[#8791A3] dark:text-[#75819A]">
                   UID: {profile?.uid || user.uid}
                 </span>
               </div>
@@ -367,12 +369,12 @@ export function ProfileView({
           </div>
 
           <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <div className="px-4 py-2.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] text-xs">
-              <div className="text-[#666666]">Current Plan</div>
-              <div className="mt-0.5 font-semibold text-black flex items-center gap-2">
+            <div className="px-4 py-2.5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] text-xs">
+              <div className="text-[#596579] dark:text-[#A7B1C5]">Current Plan</div>
+              <div className="mt-0.5 font-semibold text-[#172033] dark:text-[#F8FAFC] flex items-center gap-2">
                 <span>{activePlan?.name || 'Free'}</span>
                 {activeSub && (
-                  <span className="text-[11px] font-mono text-[#666666]">
+                  <span className="text-[11px] font-mono text-[#596579] dark:text-[#A7B1C5]">
                     ({formatSubscriptionStatusLabel(activeSub.status)} ·{' '}
                     {formatSubscriptionSourceLabel(activeSub.source || 'free_default')})
                   </span>
@@ -386,33 +388,33 @@ export function ProfileView({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-[#E5E5E5] text-xs">
-          <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
-            <div className="text-[#666666]">Auth Method</div>
-            <div className="mt-1 font-medium text-black">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-3 border-t border-[#E4E8F0] dark:border-[#293650] text-xs">
+          <div className="p-3.5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650]">
+            <div className="text-[#596579] dark:text-[#A7B1C5]">Auth Method</div>
+            <div className="mt-1 font-medium text-[#172033] dark:text-[#F8FAFC]">
               {(profile?.provider || user.provider) === 'google'
                 ? 'Google Single Sign-On'
                 : 'Email & Password'}
             </div>
           </div>
-          <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
-            <div className="text-[#666666]">Account Role</div>
-            <div className="mt-1 font-mono text-black uppercase">
+          <div className="p-3.5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650]">
+            <div className="text-[#596579] dark:text-[#A7B1C5]">Account Role</div>
+            <div className="mt-1 font-mono text-[#172033] dark:text-[#F8FAFC] uppercase">
               {profile?.role || user.role || 'user'}
             </div>
           </div>
-          <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
-            <div className="text-[#666666] flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-[#888888]" />
+          <div className="p-3.5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650]">
+            <div className="text-[#596579] dark:text-[#A7B1C5] flex items-center gap-1.5">
+              <Calendar className="w-3.5 h-3.5 text-[#8791A3] dark:text-[#75819A]" />
               <span>Member Since</span>
             </div>
-            <div className="mt-1 font-mono text-black tabular-nums">
+            <div className="mt-1 font-mono text-[#172033] dark:text-[#F8FAFC] tabular-nums">
               {profile?.createdAt ? new Date(profile.createdAt).toLocaleDateString() : '—'}
             </div>
           </div>
-          <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5]">
-            <div className="text-[#666666]">Last Login</div>
-            <div className="mt-1 font-mono text-black tabular-nums">
+          <div className="p-3.5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650]">
+            <div className="text-[#596579] dark:text-[#A7B1C5]">Last Login</div>
+            <div className="mt-1 font-mono text-[#172033] dark:text-[#F8FAFC] tabular-nums">
               {profile?.lastLoginAt ? new Date(profile.lastLoginAt).toLocaleString() : 'Active session'}
             </div>
           </div>
@@ -422,14 +424,14 @@ export function ProfileView({
       <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
         {/* Editable Profile Form */}
         <MpCard className="xl:col-span-2 p-6 space-y-5">
-          <div className="flex items-center justify-between gap-2 border-b border-[#E5E5E5] pb-4">
+          <div className="flex items-center justify-between gap-2 border-b border-[#E4E8F0] dark:border-[#293650] pb-4">
             <div className="flex items-center gap-2.5">
-              <UserIcon className="w-4 h-4 text-black" />
+              <UserIcon className="w-4 h-4 text-[#7C3AED] dark:text-[#8B5CF6]" />
               <div>
-                <h3 className="text-sm font-semibold text-black">
+                <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
                   Personal & Organization Details
                 </h3>
-                <p className="text-xs text-[#666666] mt-0.5">
+                <p className="text-xs text-[#596579] dark:text-[#A7B1C5] mt-0.5">
                   Update how your operator identity appears across workspaces and exported reports.
                 </p>
               </div>
@@ -440,8 +442,8 @@ export function ProfileView({
             <div
               className={`p-3.5 rounded-xl border text-xs flex items-center gap-2 ${
                 profileFeedback.tone === 'success'
-                  ? 'bg-[#F7F7F7] border-[#111111] text-black'
-                  : 'bg-[#F7F7F7] border-black text-black font-medium'
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                  : 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300 font-medium'
               }`}
             >
               {profileFeedback.tone === 'success' ? (
@@ -456,8 +458,8 @@ export function ProfileView({
           <form onSubmit={(e) => void handleSaveProfile(e)} className="space-y-4 text-xs">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <label className="block font-medium text-[#111111]">
-                  Full / Display Name <span className="text-black">*</span>
+                <label className="block font-medium text-[#172033] dark:text-[#F8FAFC]">
+                  Full / Display Name <span className="text-rose-500">*</span>
                 </label>
                 <input
                   type="text"
@@ -471,7 +473,9 @@ export function ProfileView({
               </div>
 
               <div className="space-y-1.5">
-                <label className="block font-medium text-[#111111]">Account Email</label>
+                <label className="block font-medium text-[#172033] dark:text-[#F8FAFC]">
+                  Account Email
+                </label>
                 <input
                   type="email"
                   disabled
@@ -482,7 +486,9 @@ export function ProfileView({
             </div>
 
             <div className="space-y-1.5">
-              <label className="block font-medium text-[#111111]">Profile Photo URL</label>
+              <label className="block font-medium text-[#172033] dark:text-[#F8FAFC]">
+                Profile Photo URL
+              </label>
               <input
                 type="url"
                 maxLength={512}
@@ -495,8 +501,8 @@ export function ProfileView({
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <label className="flex items-center gap-1.5 font-medium text-[#111111]">
-                  <Phone className="w-3.5 h-3.5 text-[#888888]" />
+                <label className="flex items-center gap-1.5 font-medium text-[#172033] dark:text-[#F8FAFC]">
+                  <Phone className="w-3.5 h-3.5 text-[#8791A3] dark:text-[#75819A]" />
                   <span>Phone Number</span>
                 </label>
                 <input
@@ -510,8 +516,8 @@ export function ProfileView({
               </div>
 
               <div className="space-y-1.5">
-                <label className="flex items-center gap-1.5 font-medium text-[#111111]">
-                  <Building2 className="w-3.5 h-3.5 text-[#888888]" />
+                <label className="flex items-center gap-1.5 font-medium text-[#172033] dark:text-[#F8FAFC]">
+                  <Building2 className="w-3.5 h-3.5 text-[#8791A3] dark:text-[#75819A]" />
                   <span>Company / Organization</span>
                 </label>
                 <input
@@ -527,7 +533,9 @@ export function ProfileView({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               <div className="space-y-1.5">
-                <label className="block font-medium text-[#111111]">Job Title / Role</label>
+                <label className="block font-medium text-[#172033] dark:text-[#F8FAFC]">
+                  Job Title / Role
+                </label>
                 <input
                   type="text"
                   maxLength={120}
@@ -539,8 +547,8 @@ export function ProfileView({
               </div>
 
               <div className="space-y-1.5">
-                <label className="flex items-center gap-1.5 font-medium text-[#111111]">
-                  <Globe2 className="w-3.5 h-3.5 text-[#888888]" />
+                <label className="flex items-center gap-1.5 font-medium text-[#172033] dark:text-[#F8FAFC]">
+                  <Globe2 className="w-3.5 h-3.5 text-[#8791A3] dark:text-[#75819A]" />
                   <span>Country / Region</span>
                 </label>
                 <input
@@ -554,7 +562,9 @@ export function ProfileView({
               </div>
 
               <div className="space-y-1.5">
-                <label className="block font-medium text-[#111111]">Timezone</label>
+                <label className="block font-medium text-[#172033] dark:text-[#F8FAFC]">
+                  Timezone
+                </label>
                 <input
                   list="meshpilot-timezones"
                   maxLength={64}
@@ -571,7 +581,7 @@ export function ProfileView({
               </div>
             </div>
 
-            <div className="pt-3 border-t border-[#E5E5E5] flex items-center justify-end gap-3">
+            <div className="pt-3 border-t border-[#E4E8F0] dark:border-[#293650] flex items-center justify-end gap-3">
               <MpButton type="submit" variant="primary" size="md" loading={savingProfile}>
                 <span>{savingProfile ? 'Saving...' : 'Save Profile Changes'}</span>
               </MpButton>
@@ -583,11 +593,13 @@ export function ProfileView({
         <div className="space-y-6">
           {/* Password Change Card */}
           <MpCard className="p-6 space-y-4">
-            <div className="flex items-center gap-2 border-b border-[#E5E5E5] pb-3.5">
-              <KeyRound className="w-4 h-4 text-black" />
+            <div className="flex items-center gap-2 border-b border-[#E4E8F0] dark:border-[#293650] pb-3.5">
+              <KeyRound className="w-4 h-4 text-[#0284C7] dark:text-[#38BDF8]" />
               <div>
-                <h3 className="text-sm font-semibold text-black">Password & Credentials</h3>
-                <p className="text-xs text-[#666666] mt-0.5">
+                <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                  Password & Credentials
+                </h3>
+                <p className="text-xs text-[#596579] dark:text-[#A7B1C5] mt-0.5">
                   {profile?.hasPassword
                     ? 'Rotate your account password and refresh your session.'
                     : 'Signed in with Google Single Sign-On.'}
@@ -599,8 +611,8 @@ export function ProfileView({
               <div
                 className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
                   passwordFeedback.tone === 'success'
-                    ? 'bg-[#F7F7F7] border-[#111111] text-black'
-                    : 'bg-[#F7F7F7] border-black text-black font-medium'
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300 font-medium'
                 }`}
               >
                 {passwordFeedback.tone === 'success' ? (
@@ -615,7 +627,9 @@ export function ProfileView({
             {profile?.hasPassword ? (
               <form onSubmit={(e) => void handleChangePassword(e)} className="space-y-3.5 text-xs">
                 <div className="space-y-1">
-                  <label className="block font-medium text-[#111111]">Current Password</label>
+                  <label className="block font-medium text-[#172033] dark:text-[#F8FAFC]">
+                    Current Password
+                  </label>
                   <div className="relative">
                     <input
                       type={showCurrentPw ? 'text' : 'password'}
@@ -629,7 +643,7 @@ export function ProfileView({
                       type="button"
                       onClick={() => setShowCurrentPw((v) => !v)}
                       aria-label={showCurrentPw ? 'Hide password' : 'Show password'}
-                      className="absolute right-2.5 top-2.5 text-[#888888] hover:text-black cursor-pointer"
+                      className="absolute right-2.5 top-2.5 text-[#8791A3] dark:text-[#75819A] hover:text-[#172033] dark:hover:text-[#F8FAFC] cursor-pointer"
                     >
                       {showCurrentPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -637,7 +651,9 @@ export function ProfileView({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="block font-medium text-[#111111]">New Password</label>
+                  <label className="block font-medium text-[#172033] dark:text-[#F8FAFC]">
+                    New Password
+                  </label>
                   <div className="relative">
                     <input
                       type={showNewPw ? 'text' : 'password'}
@@ -651,7 +667,7 @@ export function ProfileView({
                       type="button"
                       onClick={() => setShowNewPw((v) => !v)}
                       aria-label={showNewPw ? 'Hide password' : 'Show password'}
-                      className="absolute right-2.5 top-2.5 text-[#888888] hover:text-black cursor-pointer"
+                      className="absolute right-2.5 top-2.5 text-[#8791A3] dark:text-[#75819A] hover:text-[#172033] dark:hover:text-[#F8FAFC] cursor-pointer"
                     >
                       {showNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -661,7 +677,9 @@ export function ProfileView({
                       <div
                         key={rule.label}
                         className={`flex items-center gap-1 ${
-                          rule.ok ? 'text-black font-medium' : 'text-[#888888]'
+                          rule.ok
+                            ? 'text-emerald-600 dark:text-emerald-400 font-medium'
+                            : 'text-[#8791A3] dark:text-[#75819A]'
                         }`}
                       >
                         <CheckCircle2 className="w-3 h-3 shrink-0" />
@@ -672,7 +690,9 @@ export function ProfileView({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="block font-medium text-[#111111]">Confirm New Password</label>
+                  <label className="block font-medium text-[#172033] dark:text-[#F8FAFC]">
+                    Confirm New Password
+                  </label>
                   <div className="relative">
                     <input
                       type={showConfirmPw ? 'text' : 'password'}
@@ -686,7 +706,7 @@ export function ProfileView({
                       type="button"
                       onClick={() => setShowConfirmPw((v) => !v)}
                       aria-label={showConfirmPw ? 'Hide password' : 'Show password'}
-                      className="absolute right-2.5 top-2.5 text-[#888888] hover:text-black cursor-pointer"
+                      className="absolute right-2.5 top-2.5 text-[#8791A3] dark:text-[#75819A] hover:text-[#172033] dark:hover:text-[#F8FAFC] cursor-pointer"
                     >
                       {showConfirmPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
@@ -704,14 +724,14 @@ export function ProfileView({
                 </MpButton>
               </form>
             ) : (
-              <div className="p-3.5 rounded-xl bg-[#F7F7F7] border border-[#E5E5E5] text-xs text-[#666666] leading-relaxed">
+              <div className="p-3.5 rounded-xl bg-[#F7F8FC] dark:bg-[#10182B] border border-[#E4E8F0] dark:border-[#293650] text-xs text-[#596579] dark:text-[#A7B1C5] leading-relaxed">
                 This account authenticates via Google Identity. Password management and 2FA are
                 handled through your Google Account security settings.
               </div>
             )}
 
             {profile?.passwordUpdatedAt && (
-              <div className="text-[11px] text-[#888888] font-mono">
+              <div className="text-[11px] text-[#8791A3] dark:text-[#75819A] font-mono">
                 Password updated: {new Date(profile.passwordUpdatedAt).toLocaleString()}
               </div>
             )}
@@ -720,15 +740,17 @@ export function ProfileView({
           {/* Session Controls Card */}
           <MpCard className="p-6 space-y-4">
             <div className="space-y-1">
-              <h3 className="text-sm font-semibold text-black">Active Session Controls</h3>
-              <p className="text-xs text-[#666666]">
+              <h3 className="text-sm font-semibold text-[#172033] dark:text-[#F8FAFC]">
+                Active Session Controls
+              </h3>
+              <p className="text-xs text-[#596579] dark:text-[#A7B1C5]">
                 Sign out from this browser or invalidate all active MeshPilot session tokens across
                 devices.
               </p>
             </div>
 
             {sessionFeedback && (
-              <div className="p-3 rounded-xl border border-black bg-[#F7F7F7] text-xs text-[#111111]">
+              <div className="p-3 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs text-rose-700 dark:text-rose-300">
                 {sessionFeedback.text}
               </div>
             )}
